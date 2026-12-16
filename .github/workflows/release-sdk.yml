@@ -16,15 +16,15 @@ jobs:
     if: ${{ !github.event.deleted }}
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/sunfleck-dotnet
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Package the Windows SDK
@@ -36,7 +36,7 @@ jobs:
           python tools/sdk/package.py out/release-windows/candidate --evidence out/release-windows/evidence
           Move-Item -LiteralPath out/release-windows/candidate/sdk.zip -Destination out/release-windows/Sunfleck-SDK-windows-x64.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdk-windows-x64
           path: |
@@ -55,10 +55,10 @@ jobs:
             platform: macos-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/sunfleck-dotnet
         with:
@@ -84,7 +84,7 @@ jobs:
           dotnet publish "$consumer/Consumer.csproj" -c Release "-p:SunfleckSdkRoot=$sdk" -o "$consumer/publish"
           dotnet "$consumer/publish/Consumer.dll"
           tar -czf "out/release-native/Sunfleck-SDK-${{ matrix.platform }}.tar.gz" -C "$sdk" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdk-${{ matrix.platform }}
           path: |
@@ -97,9 +97,13 @@ jobs:
     env:
       EMSDK_VERSION: '3.1.56'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
       - name: Install Emscripten
         run: |
           git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
@@ -108,6 +112,8 @@ jobs:
       - name: Install and validate the Wasm SDK
         shell: bash
         run: |
+          # Keep the test runtime independent of the Node bundled with emsdk.
+          node_runtime="$(command -v node)"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           sdk="$PWD/out/release-web/Sunfleck SDK"
           consumer="$RUNNER_TEMP/sunfleck-web-consumer"
@@ -117,11 +123,12 @@ jobs:
           cmake --build out/release-web/build --target sunfleck --parallel 2
           cmake --install out/release-web/build --prefix "$sdk"
           emcmake cmake -S "$consumer" -B "$consumer/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CROSSCOMPILING_EMULATOR="$node_runtime" \
             -DSunfleck_DIR="$sdk/lib/cmake/Sunfleck"
           cmake --build "$consumer/build" --parallel 2
           ctest --test-dir "$consumer/build" --output-on-failure
           tar -czf out/release-web/Sunfleck-SDK-web-wasm32.tar.gz -C "$sdk" .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdk-web-wasm32
           path: out/release-web/Sunfleck-SDK-web-wasm32.tar.gz
@@ -133,7 +140,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: sdk-*
           path: release-assets

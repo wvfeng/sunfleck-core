@@ -8,21 +8,26 @@ jobs:
         preset: [debug, release]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/checkout@v6
+      - name: Build and test with MSVC
         if: runner.os == 'Windows'
-        with:
-          arch: x64
-      - run: cmake --preset ${{ matrix.preset }}
-        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC desktop tools are required.' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          cmake --preset ${{ matrix.preset }}
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --preset ${{ matrix.preset }} -LE interactive
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxext-dev libxtst6 xvfb xauth libegl-dev libgles-dev libegl-mesa0 libfreetype-dev fonts-dejavu-core fonts-noto-cjk
           cmake --preset ${{ matrix.preset }} -DUI_ENABLE_GLES3=ON
-      - run: cmake --build --preset ${{ matrix.preset }}
-      - if: runner.os == 'Windows'
-        run: ctest --preset ${{ matrix.preset }} -LE interactive
+          cmake --build --preset ${{ matrix.preset }}
       - if: runner.os == 'Linux'
         run: ctest --preset ${{ matrix.preset }}
         env:
