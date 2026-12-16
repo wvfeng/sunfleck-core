@@ -1333,9 +1333,7 @@ struct ui_app : ui_window_context, ui_window_session {
                         return;
                     }
                     replace_selection();
-                    if (node.text.size() < 4096) {
-                        node.text.insert(node.caret++, 1, L'\n');
-                    }
+                    node.text.insert(node.caret++, 1, L'\n');
                     node.clear_selection();
                     node.caret_trailing=false;
                     publish_editor_text(node);
@@ -1346,23 +1344,28 @@ struct ui_app : ui_window_context, ui_window_session {
             if (character == 22 && OpenClipboard(hwnd)) {
                 if (auto memory = GetClipboardData(CF_UNICODETEXT)) {
                     if (auto* text = static_cast<const wchar_t*>(GlobalLock(memory))) {
-                        wchar_t buffer[4096];
-                        const auto capacity = std::min<std::size_t>(GlobalSize(memory) / sizeof(wchar_t), 4096);
+                        const auto capacity = GlobalSize(memory) / sizeof(wchar_t);
                         std::size_t length = 0;
                         const bool multiline = allows_line_breaks(node);
                         while (length < capacity && (text[length] >= L' ' ||
                             (multiline && (text[length] == L'\r' || text[length] == L'\n')))) {
-                            buffer[length] = text[length];
                             ++length;
+                        }
+                        std::wstring buffer;
+                        try {
+                            buffer.assign(text, length);
+                        } catch (...) {
+                            GlobalUnlock(memory);
+                            CloseClipboard();
+                            throw;
                         }
                         GlobalUnlock(memory);
                         CloseClipboard();
                         replace_selection();
-                        length = std::min(length, 4096 - node.text.size());
                         if (length && buffer[length - 1] >= 0xd800 && buffer[length - 1] <= 0xdbff) {
                             --length;
                         }
-                        node.text.insert(node.caret, buffer, length);
+                        node.text.insert(node.caret, buffer.data(), length);
                         node.caret += length;
                         node.clear_selection();
                         node.caret_trailing=false;
@@ -1389,12 +1392,12 @@ struct ui_app : ui_window_context, ui_window_session {
                 }
                 replace_selection();
                 if (character >= 0xdc00 && character <= 0xdfff) {
-                    if (node.pending_surrogate && node.text.size() <= 4094) {
+                    if (node.pending_surrogate) {
                         const wchar_t pair[] = {node.pending_surrogate, character};
                         node.text.insert(node.caret, pair, 2);
                         node.caret += 2;
                     }
-                } else if (node.text.size() < 4096) {
+                } else {
                     node.text.insert(node.caret++, 1, character);
                 }
             } else {
@@ -1489,7 +1492,7 @@ struct ui_app : ui_window_context, ui_window_session {
         int format = 0;
         unsigned long size = 0, remaining = 0;
         unsigned char* bytes = nullptr;
-        const int status = XGetWindowProperty(display, window, paste_property, 0, 4096, True,
+        const int status = XGetWindowProperty(display, window, paste_property, 0, std::numeric_limits<int>::max() / 4, True,
             utf8, &type, &format, &size, &remaining, &bytes);
         const auto release = [](unsigned char* data) { XFree(data); };
         std::unique_ptr<unsigned char, decltype(release)> storage(bytes, release);
@@ -1506,7 +1509,6 @@ struct ui_app : ui_window_context, ui_window_session {
             });
             value.erase(end, value.end());
             erase_selection(*node);
-            value.resize(std::min(value.size(), 4096 - node->text.size()));
             node->text.insert(node->caret, value);
             node->caret += value.size();
             node->clear_selection();
@@ -1525,13 +1527,17 @@ struct ui_app : ui_window_context, ui_window_session {
             return;
         }
         auto& node = *focus;
-        char buffer[4096];
+        std::string buffer(256, '\0');
         KeySym symbol{};
         Status lookup = XLookupNone;
-        const int size = input_context
-            ? Xutf8LookupString(input_context, &event, buffer, sizeof(buffer), &symbol, &lookup)
-            : XLookupString(&event, buffer, sizeof(buffer), &symbol, nullptr);
-        if (lookup == XBufferOverflow || size > static_cast<int>(sizeof(buffer))) {
+        int size = input_context
+            ? Xutf8LookupString(input_context, &event, buffer.data(), int(buffer.size()), &symbol, &lookup)
+            : XLookupString(&event, buffer.data(), int(buffer.size()), &symbol, nullptr);
+        if (lookup == XBufferOverflow && size > 0) {
+            buffer.resize(size);
+            size = Xutf8LookupString(input_context, &event, buffer.data(), size, &symbol, &lookup);
+        }
+        if (lookup == XBufferOverflow || size > int(buffer.size())) {
             return;
         }
         const auto key = event.keycode ? XLookupKeysym(&event, 0) : NoSymbol;
@@ -1591,14 +1597,13 @@ struct ui_app : ui_window_context, ui_window_session {
                     if (size <= 0) {
                         return;
                     }
-                    text = utf8_text::decode({buffer, static_cast<std::size_t>(size)});
+                    text = utf8_text::decode({buffer.data(), static_cast<std::size_t>(size)});
                     if (text.empty() || text.front() < L' ' ||
                         (!allows_line_breaks(node) && text.find_first_of(L"\r\n") != std::wstring::npos)) {
                         return;
                     }
                 }
                 erase_selection(node);
-                text.resize(std::min(text.size(), 4096 - node.text.size()));
                 node.text.insert(node.caret, text);
                 node.caret += text.size();
             }
@@ -2253,7 +2258,6 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
                 return true;
             }
             app.erase_selection(*editor);
-            value.resize(std::min(value.size(), size_t(4096) - std::min(size_t(4096), editor->text.size())));
             editor->text.insert(editor->caret, value);
             editor->caret += value.size();
         }
@@ -2282,24 +2286,7 @@ ui_result check(const ui_app* app)
 
 std::wstring decode_ui_text(const char* utf8)
 {
-#ifdef _WIN32
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, nullptr, 0);
-    if (size <= 0 || size > 4097) {
-        throw std::range_error("Invalid UTF-8 or text too long");
-    }
-    std::wstring text(size, L'\0');
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, text.data(), size)) {
-        throw std::range_error("Invalid UTF-8");
-    }
-    text.pop_back();
-    return text;
-#else
-    auto text = utf8_text::decode(utf8);
-    if (text.size() > 4096) {
-        throw std::range_error("Text too long");
-    }
-    return text;
-#endif
+    return utf8_text::decode(utf8);
 }
 
 bool indexed(ui_node_kind kind);
@@ -7065,9 +7052,6 @@ ui_result ui_node_bind_text(ui_node* node, ui_text_source* source, ui_binding_mo
         return UI_OK;
     }
     try {
-        // Reserve the editor limit before attaching so live propagation needs no allocations.
-        node->text.reserve(4096);
-        source->value.reserve(4096);
         app->replace_node_text(*node, source->value);
         binding_detach(*node, UI_PROPERTY_TEXT);
         properties::written(*node, UI_PROPERTY_TEXT);
@@ -7892,7 +7876,7 @@ ui_result ui_app_set_debug_picking(ui_app* app, uint32_t enabled)
     return UI_OK;
 }
 
-static ui_result debug_snapshot_json(ui_app* app, std::string& output)
+ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
 {
     try {
         using docking::json::quote;
@@ -8056,7 +8040,7 @@ ui_result ui_app_get_debug_snapshot(ui_app* app, char* output, size_t* size)
 {
     if (const auto status = check(app); status != UI_OK) { return status; }
     std::string json;
-    const auto status = debug_snapshot_json(app, json);
+    const auto status = devtools::debug_snapshot_json(app, json);
     return status == UI_OK ? devtools::copy_json(json, output, size) : status;
 }
 std::vector<std::unique_ptr<ui_command>>& async_app_commands(ui_app* app) { return app->commands; }

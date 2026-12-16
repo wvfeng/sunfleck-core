@@ -4,6 +4,7 @@
 #include "timeline.h"
 #include "affine.h"
 #include "layout_cache.h"
+#include "text_pages.h"
 #include "grid_layout.h"
 #include "border.h"
 #include "geometry.h"
@@ -200,6 +201,7 @@ struct ui_node {
     bool clip_to_bounds = true;
     std::vector<ui_node*> layout_children;
     LayoutCache layout_cache;
+    std::unique_ptr<TextPages> text_pages;
     unsigned weight = 1;
     ui_dock_edge dock = UI_DOCK_LEFT;
     ui_dock* workspace = nullptr;

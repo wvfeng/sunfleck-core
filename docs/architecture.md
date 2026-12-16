@@ -144,9 +144,24 @@ CPU rasterize 按命令顺序执行 source-over 混合，输出 RGBA；Win32 软
 
 Windows 原生与 Windows Headless 共用 DirectWrite 测量、塑形和栅格化。Linux 在检测到 FreeType 时启用文字后端，HarfBuzz 可选。Web 同时链接 FreeType 和 HarfBuzz。Linux 可使用 FriBidi，Web 使用 SheenBidi 解析混排方向。各平台的字体、回退和编辑边界见 [字体与文字服务](../../docs/guides/fonts.md)。
 
+[TextPages](../src/text_pages.cpp) 对长 TextBlock 分块测量。自动高度需要先遍历文本确定滚动范围，固定高度的换行文本按视口向下测量。分块以 1024 个 wchar_t 为目标，优先在硬换行处分隔，长段落使用排版后端的视觉行边界，超长单行按水平方向分块。节点缓存两种可用宽度的分块位置，供 ScrollView 显隐滚动条时复用。绘制和选择命中只处理与视口相交的块，Run 样式和选区按原文偏移映射。原始文本、属性值和布局快照仍随内容增长。回归用例见 [long_text.cpp](../tests/long_text.cpp)。
+
 编辑器保存文本位置、选择和 TextStop 几何，平台 IME 使用当前光标位置。旋转标签按整段横排字形结果旋转，保留背景混合及裁剪，避免逐 UTF-16 单元绘制。
 
 Liquid Glass 在记录命令时采样窗口内已绘制背景，经 CPU 模糊和着色生成扫描段，叠加高光及边缘。它不采样桌面，也不调用 Apple 材质接口。材质与背景复杂度会影响 CPU 时间，不能仅凭 GPU 后端标记推断成本。
+
+### 大小限制检查
+
+运行时 Text、Content、绑定字符串、文本源及原生编辑输入取消了 4096 字符和 16 KiB 的内容检查。TextBox 和 TextArea 仍维护完整编辑几何，单行编辑器仍校验换行。模型路径、标识符和格式模板各自保留语法约束。以下项目保留原有行为。
+
+| 范围 | 当前约束与影响 |
+| --- | --- |
+| [布局](../src/visual_layout.h) 和 [旧版高度接口](../include/sunfleck/ui.h) | 通用 Height 最大 1000 万逻辑像素，旧版整数接口最大 4096。大尺寸使用通用属性或 Auto，旧接口有兼容性测试。 |
+| [文档](../src/document.cpp) 和 [JSON 解析](../src/dock_json.h) | DocumentView 入口检查 16 MiB，共享 JSON 解析器上限为 8 MiB，实际以 8 MiB 为准。文档单个 JSON 字符串上限为 1 MiB。调整时需区分文档和 Dock 布局的解析预算。 |
+| [Fleck](../src/fleck.cpp) 和 [编译资源](../src/compiled_fleck.cpp) | XML 文件最大 1 MiB，二进制资源最大 9 MiB，资源字符串写入上限 1 MiB。更大的正文通过运行时属性或绑定加载。 |
+| [应用](../src/app.cpp) 和 [模型](../src/binding.cpp) | 每个应用的文本源、命令和模型各限 512 个，每个模型注册属性最多 512 个。大量独立绑定应检查这些配额。 |
+| 窗口、位图和表格 | 窗口创建尺寸、位图每边和 DataGrid 列宽最大 4096。窗口初始尺寸对超宽屏有影响。位图还涉及像素缓冲区和渲染后端的分配预算。 |
+| [主题覆盖](../src/theme.cpp) 和 [Dock](../src/dock.cpp) | 旧主题覆盖字符串及 Dock 标题各限 4096 字节。它们使用独立输入格式。 |
 
 ## 6. Fleck 与语言绑定
 

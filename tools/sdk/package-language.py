@@ -23,6 +23,9 @@ copy(a.sdk/'share/sunfleck/LICENSE', sdk/'LICENSE')
 if a.language in ('c', 'cpp'):
     for file in ['bin/fleckc.exe', 'bin/sunfleck_native.dll', 'lib/sunfleck.lib', 'lib/sunfleck_native.lib', 'lib/cmake']:
         copy(a.sdk/file, sdk/file)
+    if (a.sdk/'lib/sunfleck_mt.lib').is_file():
+        for file in ['lib/sunfleck_mt.lib', 'lib/sunfleck_native_mt.lib', 'bin/sunfleck_native_mt.dll']:
+            copy(a.sdk/file, sdk/file)
     headers = ['ui.h', 'elements.h', 'component_attributes.h'] if a.language == 'c' else [p.name for p in (a.sdk/'include/sunfleck').iterdir() if p.suffix == '.hpp'] + ['ui.h']
     for file in headers: copy(a.sdk/'include/sunfleck'/file, sdk/'include/sunfleck'/file)
     source = 'include/sunfleck/elements.' + ('h' if a.language == 'c' else 'hpp')

@@ -305,10 +305,7 @@ ui_result binding_copy_value(const ui_binding_value& input, BindingValue& output
     }
     if (expected == UI_VALUE_STRING) {
         if (!input.string) return UI_ERROR_INVALID_ARGUMENT;
-        size_t length = 0;
-        while (length <= 16384 && input.string[length]) ++length;
-        if (length > 16384) return UI_ERROR_INVALID_ARGUMENT;
-        next.text.assign(input.string, length);
+        next.text.assign(input.string);
     }
     output = std::move(next);
     return UI_OK;

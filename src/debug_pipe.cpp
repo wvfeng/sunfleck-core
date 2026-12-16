@@ -56,13 +56,10 @@ struct DebugPipe::State {
                 return "{\"protocol\":1,\"session\":" + quote(session) + ",\"methods\":[\"snapshot\",\"request\"]}";
             }
             if (method == "snapshot") {
-                size_t size = 0;
-                auto result = ui_app_get_debug_snapshot(app, nullptr, &size);
-                if (result != UI_OK) { throw std::runtime_error("Debug snapshot is unavailable."); }
-                std::string snapshot(size, '\0');
-                result = ui_app_get_debug_snapshot(app, snapshot.data(), &size);
-                if (result != UI_OK) { throw std::runtime_error("Debug snapshot is unavailable."); }
-                snapshot.resize(size - 1);
+                std::string snapshot;
+                if (debug_snapshot_json(app, snapshot) != UI_OK) {
+                    throw std::runtime_error("Debug snapshot is unavailable.");
+                }
                 snapshot.pop_back();
                 return "{\"result\":" + snapshot + ",\"debugSession\":" + quote(session) +
                     ",\"processId\":" + std::to_string(GetCurrentProcessId()) +
@@ -96,7 +93,9 @@ struct DebugPipe::State {
                     if (newline != std::string::npos) {
                         output = response(app, input.substr(0, newline)) + '\n';
                         input.erase(0, newline + 1);
-                        written = 0; phase = write;
+                        written = 0;
+                        phase = write;
+                        deadline = GetTickCount64() + 2000;
                     }
                 }
                 ResetEvent(operation.hEvent);

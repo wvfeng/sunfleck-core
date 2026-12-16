@@ -348,7 +348,7 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT: {
         auto text = utf8_text::decode(value.string);
-        if (text.size() > 4096 || (is_editor(node.kind) && node.kind != UI_TEXT_AREA && text.find_first_of(L"\r\n") != text.npos)) return UI_ERROR_INVALID_ARGUMENT;
+        if (is_editor(node.kind) && node.kind != UI_TEXT_AREA && text.find_first_of(L"\r\n") != text.npos) return UI_ERROR_INVALID_ARGUMENT;
         if (decoded) *decoded = std::move(text);
         return UI_OK;
     }

@@ -34,6 +34,7 @@ void freetype_document_style(unsigned flags);
 ui_result freetype_document_font(unsigned role, const void* bytes, size_t size);
 int freetype_text_width(const wchar_t* text, unsigned dpi);
 int freetype_text_height(unsigned dpi);
+size_t freetype_last_line_start(const wchar_t* text, unsigned dpi, int width);
 int freetype_paragraph_height(const wchar_t* text, unsigned dpi, int width);
 void append_freetype_text(std::vector<FillRectCommand>& commands, layout::Rect bounds,
                           layout::Rect clip, std::array<std::uint8_t, 4> color, unsigned dpi,

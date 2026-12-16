@@ -1427,9 +1427,6 @@ private:
                 (spacing?node.spacing:node.padding)=value.number;
             } else if ((text && a.name == "Text") ||
                        (has_content(node.kind) && a.name == "Content")) {
-                if (a.value.size() > 16384) {
-                    throw Failure{a.offset, UI_FLECK_LIMIT, "Text exceeds the Fleck limit"};
-                }
                 node.text = a.value;
             } else if (a.name == "Id" || a.name == "Anchor") {
                 if (a.value.empty() || a.value.size() > 64 || !letter(a.value.front()) ||

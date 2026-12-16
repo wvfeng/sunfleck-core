@@ -28,6 +28,13 @@ $result = [ordered]@{ status='running'; startedUtc=[DateTime]::UtcNow.ToString('
 try {
     Invoke-Checked python @("$PSScriptRoot/package.py", "$output/build-inputs.json", '--snapshot')
     $rendererOptions = @()
+    $extraTargets = @()
+    $testOptions = @('-DSUNFLECK_TEST_SHARED=ON')
+    if (!$SkiaRoot) {
+        $rendererOptions += '-DUI_BUILD_MSVC_MT=ON'
+        $extraTargets += 'sunfleck_mt', 'sunfleck_native_mt'
+        $testOptions += '-DSUNFLECK_TEST_MSVC_MT=ON'
+    }
     if ($SkiaLibraryDirectory -and !$SkiaRoot) { throw 'SkiaLibraryDirectory requires SkiaRoot.' }
     if ($SkiaRoot) {
         $rendererOptions += '-DUI_ENABLE_SKIA_D3D12=ON', "-DUI_SKIA_ROOT=$([IO.Path]::GetFullPath($SkiaRoot))"
@@ -36,7 +43,7 @@ try {
     }
     Invoke-Checked $cmake (@('-S',$root,'-B',$build,'-G','Ninja',"-DCMAKE_MAKE_PROGRAM=$ninja",'-DCMAKE_BUILD_TYPE=Release',
         '-DUI_INSTALL_SDK=ON','-DUI_BUILD_CSHARP=ON','-DUI_BUILD_EXAMPLES=OFF','-DUI_BUILD_DEMOS=OFF','-DBUILD_TESTING=OFF') + $rendererOptions)
-    Invoke-Checked $cmake @('--build',$build,'--target','sunfleck','sunfleck_native','fleckc','sunfleck_sdk_managed','-j','1')
+    Invoke-Checked $cmake (@('--build',$build,'--target','sunfleck','sunfleck_native','fleckc','sunfleck_sdk_managed') + $extraTargets + @('-j','4'))
     Invoke-Checked $cmake @('--install',$build,'--prefix',$prefix)
     # Both absolute paths are verified inside this newly created output before moving.
     foreach ($target in @($prefix,$relocated)) {
@@ -44,7 +51,7 @@ try {
     }
     Move-Item -LiteralPath $prefix -Destination $relocated
     Copy-Item -LiteralPath (Join-Path $relocated 'share/sunfleck/examples') -Destination $consumer -Recurse
-    Invoke-Checked $cmake @('-S',$consumer,'-B',"$consumer/build",'-G','Ninja',"-DCMAKE_MAKE_PROGRAM=$ninja",'-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_PREFIX_PATH=$relocated")
+    Invoke-Checked $cmake (@('-S',$consumer,'-B',"$consumer/build",'-G','Ninja',"-DCMAKE_MAKE_PROGRAM=$ninja",'-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_PREFIX_PATH=$relocated") + $testOptions)
     Invoke-Checked $cmake @('--build',"$consumer/build",'-j','1')
     $dependencies = & $ninja -C "$consumer/build" -t deps CMakeFiles/consumer_cpp.dir/main.cpp.obj
     if ($LASTEXITCODE -or !($dependencies -match 'sunfleck[/\\]fleck_page\.hpp')) {
@@ -64,6 +71,34 @@ try {
             if ($LASTEXITCODE) { throw 'PE import inspection failed.' }
             $imports[$file.Name] = @($dump | Where-Object { $_ -match '^\s+[\w.-]+\.dll\s*$' } | ForEach-Object { $_.Trim() })
         }
+    }
+    if (!$SkiaRoot) {
+        $crt = '^(?:MSVCP\d|VCRUNTIME\d|ucrtbase\.|api-ms-win-crt-)'
+        $consumerImports = @{}
+        foreach ($suffix in @('', '_mt')) {
+            $runtimeDll = "sunfleck_native$suffix.dll"
+            $dynamicCrt = $suffix -eq ''
+            if (!$imports.ContainsKey($runtimeDll) -or ([bool]($imports[$runtimeDll] -match $crt) -ne $dynamicCrt)) {
+                throw "Unexpected CRT imports for $runtimeDll"
+            }
+            foreach ($language in 'c', 'cpp') {
+                foreach ($linkage in @('', '_shared')) {
+                    $name = "consumer_$language$linkage$suffix"
+                    $dump = & dumpbin /dependents "$consumer/build/$name/$name.exe"
+                    if ($LASTEXITCODE) { throw "Cannot inspect $name" }
+                    $dlls = @($dump | Where-Object { $_ -match '^\s+[\w.-]+\.dll\s*$' } | ForEach-Object { $_.Trim() })
+                    $consumerImports[$name] = $dlls
+                    $framework = @($dlls -match '^sunfleck.*\.dll$')
+                    if (!$dlls.Count -or ([bool]($dlls -match $crt) -ne $dynamicCrt) -or
+                        (!$linkage -and $framework.Count) -or
+                        ($linkage -and ($framework.Count -ne 1 -or $framework[0] -ne $runtimeDll))) {
+                        throw "Unexpected Sunfleck or CRT imports for $name ($dlls)"
+                    }
+                }
+            }
+        }
+        $result.consumerImports = $consumerImports
+        $result.checks += 'msvc-static-shared-md-mt-imports'
     }
     $imports | ConvertTo-Json -Depth 5 | Set-Content "$output/pe-dependencies.json" -Encoding utf8
     if ($SkiaRoot) {

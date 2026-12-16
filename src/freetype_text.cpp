@@ -495,6 +495,13 @@ int freetype_text_width(const wchar_t* text, unsigned dpi)
     return layout_text(text, dpi, std::numeric_limits<int>::max(), false, false).width;
 }
 
+size_t freetype_last_line_start(const wchar_t* text, unsigned dpi, int width)
+{
+    const auto paragraph = layout_text(text, dpi, std::max(1, width), false, true);
+    return std::lower_bound(paragraph.stop_lines.begin(), paragraph.stop_lines.end(),
+        paragraph.lines.size() - 1) - paragraph.stop_lines.begin();
+}
+
 int freetype_paragraph_height(const wchar_t* text, unsigned dpi, int width)
 {
     return layout_text(text, dpi, std::max(1, width), false, false).height;

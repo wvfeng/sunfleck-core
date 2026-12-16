@@ -1,14 +1,14 @@
 # 安装式 SDK 与独立消费
 
-框架和 SDK 的发布版本为 `1.0.0`，取自根 CMake 的 `PROJECT_VERSION`。同一版本同时发布 VS Code 和 Visual Studio 扩展。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
+框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。同一版本同时发布 VS Code 和 Visual Studio 扩展。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
 SDK 1.0.0 使用 API v5 和 Fleck 资源 v16。升级时需一起重建应用、语言绑定和页面。旧资源和旧生成页面会被明确拒绝。具体步骤见 [SDK 迁移](sdk-migration.md)。
 
-在配置好的本机工具链中：
+Windows x64 可在 MSVC 开发者终端中构建包含四种链接组合的 SDK。
 
 ```powershell
-cmake -S . -B out/sdk-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUI_BUILD_CSHARP=ON -DUI_BUILD_EXAMPLES=OFF -DUI_BUILD_DEMOS=OFF -DBUILD_TESTING=OFF
-cmake --build out/sdk-build --target sunfleck sunfleck_native fleckc sunfleck_sdk_managed
+cmake -S . -B out/sdk-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUI_BUILD_MSVC_MT=ON -DUI_BUILD_CSHARP=ON -DUI_BUILD_EXAMPLES=OFF -DUI_BUILD_DEMOS=OFF -DBUILD_TESTING=OFF
+cmake --build out/sdk-build --target sunfleck sunfleck_mt sunfleck_native sunfleck_native_mt fleckc sunfleck_sdk_managed
 cmake --install out/sdk-build --prefix C:/SDK/Sunfleck
 ```
 
@@ -43,6 +43,49 @@ C# 构建和发布会将 `libsunfleck_native.dylib` 复制到应用目录。使�
 
 ## C 与 C++
 
+### Windows x64 选择框架和 CRT
+
+在同一个 Windows Release SDK 中，C 和 C++ 应用可按目标选择链接组合。下面的工程默认使用静态 Sunfleck 和静态 CRT。切换选项后重新配置并编译应用即可。
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(Example LANGUAGES CXX)
+find_package(Sunfleck CONFIG REQUIRED)
+add_executable(MyApp main.cpp)
+set(APP_SUNFLECK STATIC CACHE STRING "STATIC or SHARED")
+set(APP_CRT MT CACHE STRING "MD or MT")
+sunfleck_link_msvc(MyApp ${APP_SUNFLECK} ${APP_CRT})
+```
+
+```powershell
+cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/SDK/Sunfleck -DAPP_SUNFLECK=SHARED -DAPP_CRT=MD
+cmake --build build --config Release
+```
+
+| 参数 | CMake 导入目标 | 链接库 | 运行时需部署的 Sunfleck DLL | VC++ 动态运行库 |
+| --- | --- | --- | --- | --- |
+| `STATIC MD` | `Sunfleck::sunfleck` | `sunfleck.lib` | 无 | 需要 |
+| `STATIC MT` | `Sunfleck::sunfleck_mt` | `sunfleck_mt.lib` | 无 | 无需 |
+| `SHARED MD` | `Sunfleck::sunfleck_native` | `sunfleck_native.lib` | `sunfleck_native.dll` | 需要 |
+| `SHARED MT` | `Sunfleck::sunfleck_native_mt` | `sunfleck_native_mt.lib` | `sunfleck_native_mt.dll` | 无需 |
+
+`sunfleck_link_msvc` 设置应用目标的 `MSVC_RUNTIME_LIBRARY`、链接对应库，并在动态链接时将 DLL 复制到程序目录。直接使用导入目标或 Visual Studio 工程时，请自行匹配“C/C++ → 代码生成 → 运行库”，确保链接到同一个 EXE 或 DLL 的其他静态库也使用相同 CRT。使用 Release 包时请选择 Release 配置。Debug 需要另行构建匹配的 SDK。
+
+`STATIC MT` 允许仅分发应用 EXE，前提是应用的其他依赖和资源也已静态链接或嵌入。Windows 系统 DLL 仍由系统提供。使用 `SHARED MT` 时，应用和 DLL 各自拥有 CRT 状态，应由分配内存的一方负责释放，跨模块使用 SDK 的句柄和销毁接口。
+
+Windows 发布脚本开启 `UI_BUILD_MSVC_MT`。自行构建时此选项默认关闭。可选的 Skia D3D12 构建依赖固定为 `/MD`，不支持该选项。C# 绑定和构建工具 `fleckc` 继续使用默认的 `/MD` 版本。
+
+### 通用桌面链接方式
+
+Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=ON`，同一份桌面 SDK 包含两种 C/C++ 链接方式。C++ 封装调用同一套 C ABI。
+
+| CMake 目标 | 链接方式 | 应用部署 |
+| --- | --- | --- |
+| `Sunfleck::sunfleck` | 静态 | Windows 链接 `sunfleck.lib`，Unix 链接 `libsunfleck.a`。无需随应用分发 Sunfleck 共享库，仍需平台运行库。 |
+| `Sunfleck::sunfleck_native` | 动态 | Windows 链接导入库 `sunfleck_native.lib` 并复制 `sunfleck_native.dll` 到应用目录。Linux 和 macOS 需确保运行时能找到对应的 `.so` 或 `.dylib`。 |
+
+自建桌面 SDK 时，关闭 `UI_BUILD_CSHARP` 只生成静态库。Web/Wasm 发布流程仅提供静态链接。桌面发布验收使用 `-DSUNFLECK_TEST_SHARED=ON`，分别构建并运行静态和动态版本的 C、C++ 示例。
+
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
@@ -51,6 +94,18 @@ target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)
 target_include_directories(MyApp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+```
+
+改用动态链接时，将上例的 `target_link_libraries` 一行替换为以下配置。
+
+```cmake
+target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck_native)
+if(WIN32)
+  add_custom_command(TARGET MyApp POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "$<TARGET_FILE:Sunfleck::sunfleck_native>" "$<TARGET_FILE_DIR:MyApp>"
+    VERBATIM)
+endif()
 ```
 
 `Sunfleck::fleckc` 为安装的编译工具，生成头按 Fleck 声明自动适配字段、属性和命令。先包含模型定义，再包含生成头；`sunfleck::generated::load_main::load(app, model, xml)` 可加载原始 XML。完整 C/C++ 消费示例位于 SDK 的 `share/sunfleck/examples`。

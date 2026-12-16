@@ -180,7 +180,7 @@ struct Reader {
             throw std::range_error("Unknown resource node kind");
         }
         n.kind = ui_node_kind(kind);
-        n.text = string();
+        n.text = string(1024 * 1024);
         n.id = string(64);
         n.anchor = string(64);
         n.value = number();
@@ -235,7 +235,7 @@ struct Reader {
         }
         for (auto size = count(16384); size; --size) {
             auto name = string(256);
-            auto value = string();
+            auto value = string(1024 * 1024);
             if (!n.properties.emplace(name, value).second) {
                 throw std::range_error("Duplicate component property");
             }

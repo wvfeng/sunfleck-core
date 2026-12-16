@@ -78,7 +78,7 @@ jobs:
           cmake --build out/release-native/build --target sunfleck fleckc sunfleck_sdk_managed --parallel 2
           cmake --install out/release-native/build --prefix "$sdk"
           cp -R "$sdk/share/sunfleck/examples" "$consumer"
-          cmake -S "$consumer" -B "$consumer/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$sdk"
+          cmake -S "$consumer" -B "$consumer/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUNFLECK_TEST_SHARED=ON -DCMAKE_PREFIX_PATH="$sdk"
           cmake --build "$consumer/build" --parallel 2
           ctest --test-dir "$consumer/build" --output-on-failure
           dotnet publish "$consumer/Consumer.csproj" -c Release "-p:SunfleckSdkRoot=$sdk" -o "$consumer/publish"

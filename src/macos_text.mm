@@ -168,6 +168,19 @@ int line_height(unsigned dpi, unsigned flags)
     }
 }
 
+size_t last_line_start(const wchar_t* text, unsigned dpi, int width)
+{
+    @autoreleasepool {
+        const auto paragraph = shape(text, dpi, 0, width, false, false);
+        const auto start = paragraph.lines.back().start;
+        size_t index = 0;
+        for (NSUInteger offset = 0; offset < start; ++index) {
+            offset += text[index] > 0xffff ? 2 : 1;
+        }
+        return index;
+    }
+}
+
 int height(const wchar_t* text, unsigned dpi, int width, unsigned flags)
 {
     @autoreleasepool {

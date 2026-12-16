@@ -139,7 +139,7 @@ ui_result ui_fleck_add_node(ui_fleck_builder* builder, uint32_t parent, const ui
         node.spacing = spec->spacing;
         node.padding = spec->padding;
         node.dock = spec->dock;
-        if (node.text.size() > 16384 || node.id.size() > 64 || node.anchor.size() > 64) {
+        if (node.id.size() > 64 || node.anchor.size() > 64) {
             return builder->status = UI_ERROR_INVALID_ARGUMENT;
         }
         nodes.push_back({std::move(node), parent, depth});

@@ -203,7 +203,14 @@ struct Painter {
             (node.kind == UI_VIEWBOX || node.panel_callbacks || (node.kind==UI_TEXT_BLOCK && node.resolved_font.wrapping==UI_TEXT_WRAP) || node.kind==UI_WRAP_PANEL ||
              (is_container(node.kind) && node.kind!=UI_SCROLL_VIEW && node.kind!=UI_LIST_VIEW && node.kind!=UI_DATA_GRID &&
               std::any_of(node.layout_children.begin(),node.layout_children.end(),[](const auto* child){return child->layout_cache.width_dependent_height;})));
-        if (changed) cache.invalidate_measure();
+        if (changed) {
+            cache.invalidate_measure();
+            if (node.kind == UI_TEXT_BLOCK && old.text.size() > TextPages::page_size) {
+                node.text_pages = std::make_unique<TextPages>();
+            } else {
+                node.text_pages.reset();
+            }
+        }
         else if (alignment_changed) cache.arrange_valid = false;
         return changed;
     }
@@ -490,7 +497,10 @@ struct Painter {
         if (is_button(node.kind)) return button_width(node);
         if (!is_container(node.kind)) {
             if (node.kind == UI_IMAGE || node.kind == UI_ICON) return scaled(40);
-            if (node.kind == UI_TEXT_BLOCK) return metric_width(node.display_text().c_str(), dpi);
+            if (node.kind == UI_TEXT_BLOCK) {
+                const auto& text = node.layout_cache.inputs.text;
+                return node.text_pages ? TextPages::natural_width(text, dpi) : metric_width(text.c_str(), dpi);
+            }
             if (node.kind == UI_LABEL || node.kind == UI_BADGE)
                 return metric_width(node.display_text().c_str(), dpi) + scaled(20);
             return std::max(scaled(96), metric_width(node.display_text().c_str(), dpi) + scaled(20));
@@ -603,7 +613,10 @@ struct Painter {
                 return scaled(40);
             }
             if (node.kind == UI_TEXT_BLOCK) {
-                const auto text_height = metric_height(node.display_text().c_str(), dpi, width) + scaled(8);
+                const auto& text = node.layout_cache.inputs.text;
+                const auto text_height = scaled(8) + (node.text_pages
+                    ? node.text_pages->measure(text, dpi, width, std::numeric_limits<double>::infinity())
+                    : metric_height(text.c_str(), dpi, width));
                 return node.layout.min_height > 0 ? text_height : std::max(scaled(48), text_height);
             }
             if (node.kind == UI_TEXT_AREA || node.kind == UI_INFO_BAR) {
@@ -752,7 +765,7 @@ struct Painter {
             }
         }
         if (node.kind == UI_TEXT_BLOCK) {
-            const auto& text = node.display_text();
+            const auto& text = node.layout_cache.inputs.text;
             const bool selectable = node.text_selectable && node.is_enabled() && !text.empty();
             HostedEditor selection;
             selection.reveal = false;
@@ -766,8 +779,12 @@ struct Painter {
             }
             EditorGeometry geometry{node.text_stops, 0, false, &selection, blue, color(node, UI_THEME_ON_PRIMARY)};
             auto* editor = selectable ? &geometry : nullptr;
-#ifdef _WIN32
             const Box paragraph{logical_area.left,logical_area.top+scaled(4),logical_area.right,logical_area.bottom-scaled(4)};
+            if (node.text_pages) {
+                node.text_pages->draw(text, dpi, paragraph, clip, commands, text_foreground(ink), editor);
+                return;
+            }
+#ifdef _WIN32
             windows_text::append(commands, intersect(paragraph, clip), clip, text_foreground(ink), dpi, text.c_str(), false, editor, 0, &paragraph);
 #else
             if (glass_bar && !selectable) {

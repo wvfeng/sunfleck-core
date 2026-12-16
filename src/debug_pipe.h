@@ -4,6 +4,8 @@
 #include <string>
 
 namespace devtools {
+ui_result debug_snapshot_json(ui_app* app, std::string& output);
+
 // Transport advances only on the App owner thread. No worker can outlive App.
 class DebugPipe {
     struct State;

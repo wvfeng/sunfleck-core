@@ -116,6 +116,7 @@ Layout make(std::wstring_view text, unsigned dpi, unsigned flags, double width, 
         checked(result.object->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,height,std::max(0.f,baseline)));
     }
     checked(result.object->GetMetrics(&result.metrics));
+    if (!editor) return result;
     UINT32 count=0; result.object->GetClusterMetrics(nullptr,0,&count);
     std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
     if (count) checked(result.object->GetClusterMetrics(metrics.data(),count,&count));
@@ -139,7 +140,8 @@ Layout& cached(std::wstring_view text,unsigned dpi,unsigned flags,double width,b
     else layouts.splice(layouts.begin(),layouts,found);
     size_t bytes=0;
     for (auto it=layouts.begin();it!=layouts.end();) {
-        bytes+=it->mask.size()+it->pixels.size()*sizeof(Color);
+        bytes+=it->mask.size()+it->pixels.size()*sizeof(Color)+it->text.size()*sizeof(wchar_t)
+            +it->boundaries.size()*sizeof(size_t)+it->runs.size()*sizeof(StyledRun);
         if (it!=layouts.begin() && bytes>8*1024*1024) it=layouts.erase(it); else ++it;
     }
     if (layouts.size()>64) layouts.pop_back();
@@ -232,6 +234,14 @@ int line_height(unsigned dpi,unsigned flags) {
 }
 int height(std::wstring_view text,unsigned dpi,int width,unsigned flags) {
     return int(std::ceil(cached(text,dpi,flags,std::max(1,width),false,false).metrics.height));
+}
+size_t last_line_start(std::wstring_view text,unsigned dpi,double width) {
+    auto& layout=cached(text,dpi,0,width,false,false);
+    if (layout.metrics.lineCount < 2) return 0;
+    UINT32 count=layout.metrics.lineCount;
+    std::vector<DWRITE_LINE_METRICS> lines(count);
+    checked(layout.object->GetLineMetrics(lines.data(),count,&count));
+    return text.size()-lines.back().length;
 }
 double measure_width(std::wstring_view text,unsigned dpi) {
     return cached(text,dpi,0,std::numeric_limits<double>::infinity(),true,true).metrics.widthIncludingTrailingWhitespace;
