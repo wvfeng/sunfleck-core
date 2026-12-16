@@ -89,7 +89,7 @@ public:
         detail::check(ui_model_add_converter(model_,name,output,convert,context));
     }
     void addMultiBinding(const char* path,const char* converter,std::span<const char* const> inputs) {
-        if (inputs.size()>64) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        if (inputs.size()>UINT32_MAX) throw Error(UI_ERROR_INVALID_ARGUMENT);
         detail::check(ui_model_add_multi_binding(model_,path,converter,inputs.data(),static_cast<uint32_t>(inputs.size())));
     }
     void setCollectionView(PropertyModel& source, ui_collection_sort sort = UI_COLLECTION_SOURCE_ORDER, const char* filter = "") {

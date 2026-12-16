@@ -1,8 +1,20 @@
 #include "theme.h"
 #include "fleck_schema.h"
 
+#include <cmath>
 #include <charconv>
 #include <string_view>
+
+double ui_resolve_corner_radius(double parent, double base, double distance, ui_corner_mode mode)
+{
+    if (!std::isfinite(base) || base < 0) return 0;
+    if (!(parent > 0) || !std::isfinite(parent) || !std::isfinite(distance) || distance < 0) return base;
+    if (mode == UI_CORNER_CONCENTRIC) return std::max(0.0, parent - distance);
+    if (mode != UI_CORNER_ADAPTIVE || distance >= 2 * parent) return base;
+    if (distance <= parent / 2) return parent - distance;
+    if (distance <= 1.25 * parent) return parent / 2;
+    return std::lerp(parent / 2, base, (distance / parent - 1.25) / .75);
+}
 
 namespace {
 std::string_view trim(std::string_view value)
@@ -51,9 +63,6 @@ ui_result ui_theme_apply_overrides(ui_theme* theme, const char* resource)
         return UI_ERROR_INVALID_ARGUMENT;
     }
     std::string_view input(resource);
-    if (input.size() > 4096) {
-        return UI_ERROR_INVALID_ARGUMENT;
-    }
     auto staged = *theme;
     while (!input.empty()) {
         const auto newline = input.find('\n');

@@ -50,7 +50,7 @@ install(FILES "${PROJECT_BINARY_DIR}/SunfleckConfig.cmake"
   "${PROJECT_BINARY_DIR}/SunfleckConfigVersion.cmake"
   "${PROJECT_SOURCE_DIR}/build/Sunfleck.Development.cmake"
   "${PROJECT_SOURCE_DIR}/build/Sunfleck.MsvcDependencies.cmake" DESTINATION "${sunfleck_cmake_dir}")
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/sdk.md"
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/sdk.md" "${PROJECT_SOURCE_DIR}/docs/limits.md"
   "${PROJECT_SOURCE_DIR}/docs/distribution.md" "${PROJECT_SOURCE_DIR}/docs/performance.md"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/tests/sdk/consumer/"

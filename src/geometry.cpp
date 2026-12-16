@@ -33,11 +33,11 @@ public:
         Geometry path;
         char op=0;
         ui_point pos{};
-        size_t segments=0;
+        constexpr size_t point_budget = 4096 * 128;
+        size_t points=0;
         for(;;) {
             spaces();
             if(cursor==text.size()) break;
-            if(++segments>4096) return {};
             if (std::isalpha(static_cast<unsigned char>(text[cursor]))) op=text[cursor++];
             const char command=char(std::toupper(static_cast<unsigned char>(op)));
             const bool relative=op!=command;
@@ -46,6 +46,7 @@ public:
                 if (relative) { p.x+=pos.x;p.y+=pos.y; }
                 return std::abs(p.x)<=10000000 && std::abs(p.y)<=10000000;
             };
+            if (command!='Z' && ++points > point_budget) return {};
             if (command=='M') {
                 ui_point next;
                 if(!point(next)) return {};
@@ -57,7 +58,7 @@ public:
             if(command=='Z') {
                 figure.closed=true;pos=figure.points.front();op=0;continue;
             }
-            if(figure.closed) { path.figures.push_back({{pos},false}); }
+            if(figure.closed) { if (++points > point_budget) return {}; path.figures.push_back({{pos},false}); }
             auto& pts=path.figures.back().points;
             if(command=='L') {
                 ui_point next;
@@ -68,12 +69,15 @@ public:
                 if(!number(next)) return {};
                 auto& axis=command=='H'?pos.x:pos.y;
                 axis=next+(relative?axis:0);
+                if (std::abs(axis)>10000000) return {};
             } else if(command=='Q' || command=='C') {
                 ui_point a,b,end;
                 if(!point(a) || (command=='C' && !point(b)) || !point(end)) return {};
                 const double length=std::hypot(a.x-pos.x,a.y-pos.y)+std::hypot(end.x-a.x,end.y-a.y)+
                     (command=='C' ? std::hypot(b.x-a.x,b.y-a.y) : 0.);
                 const int steps=std::clamp(int(std::ceil(std::sqrt(length)*2)),2,128);
+                points += steps - 1;
+                if (points > point_budget) return {};
                 for(int i=1;i<steps;++i) {
                     const double t=double(i)/steps,u=1-t;
                     if(command=='Q') pts.push_back({u*u*pos.x+2*u*t*a.x+t*t*end.x,u*u*pos.y+2*u*t*a.y+t*t*end.y});

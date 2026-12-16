@@ -1,4 +1,5 @@
 #include "fleck.h"
+#include "resource_limits.h"
 #include "utf8_text.h"
 #include "ui_tree.h"
 #include "dock.h"
@@ -17,7 +18,6 @@ bool parse_conversion(std::string_view encoded, Conversion& conversion)
         if (!binding_path(part)) return false;
         if (conversion.converter.empty()) conversion.converter = part;
         else conversion.inputs.emplace_back(part);
-        if (conversion.inputs.size()>64) return false;
         if (end==encoded.npos) break;
         encoded.remove_prefix(end+1);
     }
@@ -207,7 +207,7 @@ public:
             fail(UI_FLECK_ELEMENT, "Expected Window, UserControl or ControlTemplate root");
         }
         page.document_kind = root_tag;
-        std::string target;
+        std::string target, window_corner_mode;
         bool has_namespace = false;
         for (const auto& a : attributes()) {
             if (a.name == "xmlns") {
@@ -230,6 +230,10 @@ public:
                     throw Failure{a.offset, UI_FLECK_VALUE, "Invalid model name"};
                 }
                 page.model = a.value;
+            } else if (root_tag == "Window" && a.name == "CornerMode") {
+                ui_corner_mode mode;
+                if (!corners::parse(a.value, mode)) throw Failure{a.offset, UI_FLECK_VALUE, "Invalid Window CornerMode"};
+                window_corner_mode = a.value;
             } else if (a.name == "Title") {
                 page.title = a.value;
             } else if (a.name == "Width") {
@@ -240,6 +244,7 @@ public:
                 throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Unknown Window attribute"};
             }
         }
+        if (!resource_limits::dimensions(page.width, page.height)) fail(UI_FLECK_LIMIT, "Window exceeds pixel budget");
         if (!has_namespace) {
             fail(UI_FLECK_ATTRIBUTE, "Window requires xmlns");
         }
@@ -255,6 +260,7 @@ public:
         std::map<std::string,std::string> page_literals;
         resources_property(root_tag,page_literals);
         page.root = element(2);
+        if (!window_corner_mode.empty()) page.root.properties[".WindowCornerMode"] = window_corner_mode;
         for (const auto& [key,value] : page_literals) page.root.properties.try_emplace(".Resource."+key,value);
         if (is_inline(page.root.kind)) fail(UI_FLECK_ELEMENT,"Run and Span require a TextBlock or Span parent");
         trivia();
@@ -303,7 +309,7 @@ public:
         expect(">"); trivia();
         std::set<std::string> resources;
         while (!input_.substr(offset_).starts_with("</")) {
-            if (++nodes_ > 512) { fail(UI_FLECK_LIMIT, "Too many theme resources"); }
+            if (++nodes_ > resource_limits::expanded_items) { fail(UI_FLECK_LIMIT, "Too many theme resources"); }
             open_tag(); const auto tag = name();
             if (tag == "Resource") {
                 std::string key, value;
@@ -313,7 +319,11 @@ public:
                     else { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Unknown Resource attribute"}; }
                 }
                 if (key.empty() || value.empty() || !resources.insert(key).second) { fail(UI_FLECK_VALUE, "Resource requires unique Key and Value"); }
-                if (key.starts_with("dock.") || key.starts_with("custom.")) {
+                if (key == "corner_mode" || key == "popup.child_corner_mode" || key == "card.child_corner_mode") {
+                    auto& mode = key == "corner_mode" ? theme.shape.corner_mode :
+                        key == "popup.child_corner_mode" ? theme.shape.popup_child_mode : theme.shape.card_child_mode;
+                    if (!corners::parse(value, mode)) fail(UI_FLECK_VALUE, "Invalid corner mode");
+                } else if (key.starts_with("dock.") || key.starts_with("custom.")) {
                     if (value.size() == 7 && value.front() == '#') {
                         uint32_t rgb = 0; const auto parsed = std::from_chars(value.data() + 1, value.data() + value.size(), rgb, 16);
                         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) { fail(UI_FLECK_VALUE, "Invalid theme color"); }
@@ -556,6 +566,7 @@ private:
     std::vector<Attribute> attributes()
     {
         std::vector<Attribute> values;
+        std::set<std::string_view> keys;
         for (;;) {
             const auto previous = offset_;
             whitespace();
@@ -567,10 +578,10 @@ private:
             }
             const auto start = offset_;
             const auto key = name();
-            if (std::any_of(values.begin(), values.end(), [&](const auto& a) { return a.name == key; })) {
+            if (!keys.insert(key).second) {
                 throw Failure{start, UI_FLECK_ATTRIBUTE, "Duplicate attribute"};
             }
-            if (values.size() == 16) {
+            if (values.size() == resource_limits::attributes) {
                 fail(UI_FLECK_LIMIT, "Too many attributes");
             }
             whitespace();
@@ -612,7 +623,7 @@ private:
 
     docking::TemplateElement template_element(unsigned depth)
     {
-        if (depth > 16 || ++nodes_ > 512) { fail(UI_FLECK_LIMIT, "Theme template limit exceeded"); }
+        if (depth > 16 || ++nodes_ > resource_limits::expanded_items) { fail(UI_FLECK_LIMIT, "Theme template limit exceeded"); }
         open_tag(); const auto tag = name(); docking::TemplateElement node;
         const auto found = std::find(std::begin(schema::template_names), std::end(schema::template_names), tag);
         if (found == std::end(schema::template_names)) { fail(UI_FLECK_ELEMENT, "Unknown template element"); }
@@ -685,8 +696,8 @@ private:
             else if (tag=="RadialGradientBrush" && a.name=="Center") desc.start=point(a);
             else if (tag=="RadialGradientBrush" && a.name=="RadiusX") desc.end.x=scalar(a);
             else if (tag=="RadialGradientBrush" && a.name=="RadiusY") desc.end.y=scalar(a);
-            else if (tag=="ImageBrush" && a.name=="Width") desc.width=number(a,1,4096);
-            else if (tag=="ImageBrush" && a.name=="Height") desc.height=number(a,1,4096);
+            else if (tag=="ImageBrush" && a.name=="Width") desc.width=number(a,1,resource_limits::image_axis);
+            else if (tag=="ImageBrush" && a.name=="Height") desc.height=number(a,1,resource_limits::image_axis);
             else if (tag=="ImageBrush" && a.name=="Stretch" && visual_layout::parse_stretch(a.value,desc.stretch)) {}
             else if (tag=="ImageBrush" && a.name=="Rgba") {
                 if (a.value.size()%8) throw Failure{a.offset,UI_FLECK_VALUE,"Expected packed RGBA8 hex pixels"};
@@ -939,7 +950,7 @@ private:
                     fail(UI_FLECK_VALUE, "BasedOn requires a style of the same TargetType");
                 current = &base->second;
                 if (current == &style) fail(UI_FLECK_VALUE, "Style BasedOn cycle");
-                if (current->triggers.size()+style.triggers.size() > 512) fail(UI_FLECK_LIMIT,"Too many inherited triggers");
+                if (current->triggers.size()+style.triggers.size() > resource_limits::expanded_items) fail(UI_FLECK_LIMIT,"Too many inherited triggers");
                 style.triggers.insert(style.triggers.begin(),current->triggers.begin(),current->triggers.end());
                 for (const auto& [property, value] : current->setters) style.setters.try_emplace(property, value);
             }
@@ -1102,7 +1113,7 @@ private:
             if (trigger.data_path.empty() || !has_value) fail(UI_FLECK_VALUE,"DataTrigger requires Binding and Value");
         } else if (tag == "Trigger") read_condition(kind,trigger);
         else if (tag != "MultiTrigger" || !attributes().empty()) fail(UI_FLECK_ELEMENT,"Expected Trigger or MultiTrigger");
-        if (style.triggers.size() >= 512) fail(UI_FLECK_LIMIT,"Too many triggers");
+        if (style.triggers.size() >= resource_limits::expanded_items) fail(UI_FLECK_LIMIT,"Too many triggers");
         expect(">"); trivia();
         if (tag == "MultiTrigger") {
             open_tag();
@@ -1151,7 +1162,7 @@ private:
                 continue;
             }
             if (tag != "Style") fail(UI_FLECK_ELEMENT, "Expected Resource or Style");
-            if (styles_.size() >= 512) fail(UI_FLECK_LIMIT, "Too many styles");
+            if (styles_.size() >= resource_limits::expanded_items) fail(UI_FLECK_LIMIT, "Too many styles");
             Style style;
             for (const auto& a : attributes()) {
                 if (a.name == "Key" || a.name == "x:Key") style.key = a.value;
@@ -1338,7 +1349,7 @@ private:
                 node.properties[std::string(a.name)] = a.value;
             } else if (ui_property appearance; properties::find(a.name, appearance) && border::property(appearance)) {
                 BindingValue parsed;
-                if (node.kind != UI_BORDER || binding_parse_value(a.value, border::kind(appearance), parsed) != UI_OK ||
+                if (binding_parse_value(a.value, border::kind(appearance), parsed) != UI_OK ||
                     !border::valid(appearance, parsed.value)) throw Failure{a.offset, UI_FLECK_VALUE, "Invalid Border property"};
                 node.properties[std::string(a.name)] = a.value;
             } else if (drawing::shape_kind(node.kind) && (a.name=="Fill" || a.name=="Stroke" || a.name=="StrokeThickness" || a.name=="Data")) {
@@ -1421,9 +1432,9 @@ private:
                 ui_binding_value value{};
                 if (spacing && a.value=="Theme") { value.kind=UI_VALUE_DOUBLE; value.number=-1; }
                 else if (ui_value_parse(UI_VALUE_DOUBLE,a.value.c_str(),&value,nullptr,0)!=UI_OK || value.number<0)
-                    throw Failure{a.offset,UI_FLECK_VALUE,"Expected a finite metric in 0..64 (Spacing also accepts Theme)"};
+                    throw Failure{a.offset,UI_FLECK_VALUE,"Expected a finite metric in 0..10000000 (Spacing also accepts Theme)"};
                 if (!visual_layout::valid_metric(spacing?UI_PROPERTY_SPACING:UI_PROPERTY_PADDING,value.number))
-                    throw Failure{a.offset,UI_FLECK_VALUE,"Layout metric is outside 0..64"};
+                    throw Failure{a.offset,UI_FLECK_VALUE,"Layout metric is outside 0..10000000"};
                 (spacing?node.spacing:node.padding)=value.number;
             } else if ((text && a.name == "Text") ||
                        (has_content(node.kind) && a.name == "Content")) {
@@ -1520,8 +1531,9 @@ private:
                         while (!input_.substr(offset_).starts_with("</")) {
                             open_tag(); if (name()!="Binding") fail(UI_FLECK_ELEMENT,"Expected Binding input");
                             const auto input=attributes();
-                            if (input.size()!=1 || input[0].name!="Path" || !binding_path(input[0].value) || ++count>64)
-                                fail(UI_FLECK_VALUE,"Expected up to 64 model paths");
+                            if (input.size()!=1 || input[0].name!="Path" || !binding_path(input[0].value))
+                                fail(UI_FLECK_VALUE,"Expected a model path");
+                            ++count;
                             encoded+=" "+input[0].value;
                             expect("/>"); trivia();
                         }
@@ -1543,7 +1555,7 @@ private:
                     whitespace(); expect(">"); trivia();
                     unsigned index = 0;
                     while (!input_.substr(offset_).starts_with("</")) {
-                        open_tag(); if (name() != "DataGridTextColumn" || index>=512) fail(UI_FLECK_ELEMENT,"Invalid DataGrid column");
+                        open_tag(); if (name() != "DataGridTextColumn") fail(UI_FLECK_ELEMENT,"Invalid DataGrid column");
                         const auto suffix = "."+std::to_string(index++);
                         for (const auto& attr : attributes()) {
                             if (attr.name == "Binding") {
@@ -1553,7 +1565,7 @@ private:
                                 if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
                             } else if (attr.name == "Width") {
                                 double width;
-                                if (!numeric_literal::real_literal(attr.value,width) || width<16 || width>4096) fail(UI_FLECK_VALUE,"Invalid column width");
+                                if (!numeric_literal::real_literal(attr.value,width) || width<16 || width>visual_layout::maximum_extent) fail(UI_FLECK_VALUE,"Invalid column width");
                                 node.properties[".ColumnWidth"+suffix] = attr.value;
                             } else if (attr.name == "Header") node.properties[".ColumnHeader"+suffix] = attr.value;
                             else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Unknown DataGridTextColumn attribute"};
@@ -1759,7 +1771,7 @@ bool trigger_setter(ui_node_kind kind, std::string_view key, const std::string& 
         auto result = std::from_chars(text.data(),text.data()+text.size(),number);
         return result.ec == std::errc{} && result.ptr == text.data()+text.size();
     };
-    if (!integer(field(),order) || order >= 512) return false;
+    if (!integer(field(),order) || order >= resource_limits::expanded_items) return false;
     const bool data = key.starts_with("Data.");
     if (data) key.remove_prefix(5);
     while (key.find('.') != key.npos) {
@@ -1785,7 +1797,7 @@ bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_
     ui_property_descriptor descriptor{sizeof(descriptor),1};
     return valid_binding_name(key) && properties::find(name,property) &&
            ui_property_describe(kind,property,&descriptor) == UI_OK &&
-           (text_format::property(property) || border::property(property) || property == UI_PROPERTY_OPACITY ||
+           (text_format::property(property) || corners::property(property) || border::property(property) || property == UI_PROPERTY_OPACITY ||
             property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN ||
             property == UI_PROPERTY_LAYOUT_TRANSFORM);
 }

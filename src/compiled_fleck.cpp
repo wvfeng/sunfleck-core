@@ -1,4 +1,6 @@
 #include "fleck.h"
+#include "visual_layout.h"
+#include "resource_limits.h"
 #include "ui_tree.h"
 
 #include <bit>
@@ -28,14 +30,14 @@ ui_result ui_fleck_set_dock_options(ui_fleck_builder* builder, uint32_t index, u
 {
     if (!builder || builder->status != UI_OK || index >= builder->nodes.size()) { return UI_ERROR_INVALID_ARGUMENT; }
     auto& node = builder->nodes[index].element;
-    if ((node.kind != UI_DOCK_DOCUMENT && node.kind != UI_DOCK_TOOL) || capabilities > 7 || min_width < 32 || min_width > 4096 || min_height < 32 || min_height > 4096) {
+    if ((node.kind != UI_DOCK_DOCUMENT && node.kind != UI_DOCK_TOOL) || capabilities > 7 || min_width < 32 || min_width > visual_layout::maximum_extent || min_height < 32 || min_height > visual_layout::maximum_extent) {
         return builder->status = UI_ERROR_INVALID_ARGUMENT;
     }
     node.dock_capabilities = capabilities; node.dock_min_width = min_width; node.dock_min_height = min_height; return UI_OK;
 }
 
 namespace {
-constexpr size_t max_resource = 9 * 1024 * 1024;
+constexpr size_t max_resource = resource_limits::compiled_bytes;
 
 ui_result fail(ui_fleck_diagnostic& diagnostic, ui_result status)
 {
@@ -171,7 +173,7 @@ ui_result ui_app_build_fleck_with_model(ui_app* app, const char* title, uint32_t
     if (const auto status = fleck::can_load(app); status != UI_OK) {
         return status;
     }
-    if (!title || !build || width == 0 || height == 0 || width > 4096 || height > 4096) {
+    if (!title || !build || !resource_limits::dimensions(width,height)) {
         return fail(result, UI_ERROR_INVALID_ARGUMENT);
     }
     try {

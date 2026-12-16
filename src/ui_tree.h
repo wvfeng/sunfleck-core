@@ -43,6 +43,8 @@ namespace fleck { struct Element; }
 struct DataGridColumn { std::string path; std::wstring header; double width = 120; bool editable = true; };
 struct DataGridState {
     std::vector<DataGridColumn> columns;
+    ui_data_grid_cell_provider provider = nullptr;
+    void* provider_context = nullptr;
     bool automatic = true;
     uint32_t first = 0, visible = 0;
     layout::Rect header{};
@@ -172,6 +174,9 @@ struct ui_node {
     int32_t z_index = 0;
     VisualLayout layout;
     grid_layout::Settings grid;
+    ui_corner_mode corner_mode = UI_CORNER_INHERIT, child_corner_mode = UI_CORNER_INHERIT;
+    ui_corner_mode window_corner_mode = UI_CORNER_INHERIT;
+    corners::Result painted_corners;
     BorderStyle border;
     std::array<std::shared_ptr<const drawing::Brush>,3> brushes;
     ui_effect_desc effect{};

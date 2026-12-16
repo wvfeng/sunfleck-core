@@ -16,6 +16,10 @@
 #include <future>
 
 namespace sunfleck {
+inline double resolve_corner_radius(double parent, double base, double distance, ui_corner_mode mode) {
+    return ui_resolve_corner_radius(parent, base, distance, mode);
+}
+
 
 class Error : public std::runtime_error {
 public:
@@ -110,7 +114,7 @@ public:
         return value.unit==UI_LENGTH_AUTO?-1:value.unit==UI_LENGTH_INFINITY?std::numeric_limits<double>::infinity():value.value;
     }
     void setGridTracks(const std::vector<ui_grid_track>& rows, const std::vector<ui_grid_track>& columns) const {
-        if (rows.size()>256 || columns.size()>256) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        if (rows.size()>UINT32_MAX || columns.size()>UINT32_MAX) throw Error(UI_ERROR_INVALID_ARGUMENT);
         detail::check(ui_grid_set_tracks(nativeHandle(),rows.data(),uint32_t(rows.size()),columns.data(),uint32_t(columns.size())));
     }
     void focus() const { detail::check(ui_node_focus(node_)); }
@@ -672,6 +676,12 @@ public:
         return status;
     }
 
+    void setCornerMode(ui_corner_mode mode) { detail::check(ui_app_set_corner_mode(app_.get(), mode)); }
+    ui_corner_mode cornerMode() const {
+        ui_corner_mode mode{};
+        detail::check(ui_app_get_corner_mode(app_.get(), &mode));
+        return mode;
+    }
     void setTheme(ui_builtin_theme theme, bool dark = false, bool compact = false)
     {
         detail::check(ui_app_set_builtin_theme(app_.get(), theme, dark, compact));
@@ -688,6 +698,21 @@ public:
     void openWindow() { detail::check(ui_app_open_window(app_.get())); }
     void activateButton() { detail::check(ui_app_activate_button(app_.get())); }
     void requestClose() { detail::check(ui_app_request_close(app_.get())); }
+    ui_resource_limits resourceLimits() const {
+        ui_resource_limits limits{};
+        limits.struct_size = sizeof(limits);
+        detail::check(ui_app_get_resource_limits(app_.get(), &limits));
+        return limits;
+    }
+    void setResourceLimits(const ui_resource_limits& limits) {
+        detail::check(ui_app_set_resource_limits(app_.get(), &limits));
+    }
+    ui_resource_usage resourceUsage() const {
+        ui_resource_usage usage{};
+        usage.struct_size = sizeof(usage);
+        detail::check(ui_app_get_resource_usage(app_.get(), &usage));
+        return usage;
+    }
     // May be called by workers while App remains alive; captures run/release on UI thread.
     void post(std::function<void()> work, CancellationToken cancellation = {})
     {

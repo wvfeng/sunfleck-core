@@ -1,4 +1,5 @@
 #include "brush.h"
+#include "resource_limits.h"
 #include <cmath>
 
 namespace drawing {
@@ -25,7 +26,7 @@ std::optional<Brush> Brush::copy(const ui_brush_desc& d) {
     b.color = d.color.argb;
     if (d.kind == UI_BRUSH_SOLID) return b;
     if (d.kind == UI_BRUSH_IMAGE) {
-        if (!d.rgba || !d.width || !d.height || d.width > 4096 || d.height > 4096 ||
+        if (!d.rgba || !resource_limits::dimensions(d.width,d.height,resource_limits::image_axis) ||
             d.stretch < UI_STRETCH_NONE || d.stretch > UI_STRETCH_UNIFORM_TO_FILL) return {};
         b.width = d.width; b.height = d.height; b.stretch = d.stretch;
         b.rgba.assign(d.rgba,d.rgba+size_t(d.width)*d.height*4);

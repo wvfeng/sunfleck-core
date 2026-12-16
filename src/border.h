@@ -10,6 +10,13 @@ struct BorderStyle {
     std::array<double, 4> thickness{}, radius{};
 };
 namespace border {
+inline std::array<double, 4> fit(std::array<double, 4> r, double width, double height) {
+    double factor = 1;
+    for (auto pair : {std::pair{width, r[0] + r[1]}, {width, r[3] + r[2]}, {height, r[0] + r[3]}, {height, r[1] + r[2]}})
+        if (pair.second > 0) factor = std::min(factor, std::max(0.0, pair.first) / pair.second);
+    for (auto& v : r) v *= factor;
+    return r;
+}
 void paint(const BorderStyle& style, layout::Rect area, layout::Rect clip, unsigned dpi, std::vector<FillRectCommand>& commands);
 inline bool property(ui_property p) { return p >= UI_PROPERTY_BACKGROUND && p <= UI_PROPERTY_CORNER_RADIUS; }
 inline ui_value_kind kind(ui_property p) {

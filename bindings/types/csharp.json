@@ -100,6 +100,11 @@
           "declaringType": "Sunfleck.Elements.VisualElement"
         },
         {
+          "name": "ChildCornerMode",
+          "line": 94,
+          "declaringType": "Sunfleck.Elements.StackPanel"
+        },
+        {
           "name": "Visibility",
           "line": 15,
           "declaringType": "Sunfleck.Elements.VisualElement"
@@ -250,7 +255,7 @@
       "group": "",
       "name": "Flex",
       "className": "Sunfleck.Elements.Flex",
-      "line": 96,
+      "line": 98,
       "properties": [
         {
           "name": "Id",
@@ -336,6 +341,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 102,
+          "declaringType": "Sunfleck.Elements.Flex"
         },
         {
           "name": "Visibility",
@@ -488,7 +498,7 @@
       "group": "",
       "name": "Grid",
       "className": "Sunfleck.Elements.Grid",
-      "line": 102,
+      "line": 106,
       "properties": [
         {
           "name": "Id",
@@ -574,6 +584,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 110,
+          "declaringType": "Sunfleck.Elements.Grid"
         },
         {
           "name": "Visibility",
@@ -687,12 +702,12 @@
         },
         {
           "name": "RowDefinitions",
-          "line": 106,
+          "line": 112,
           "declaringType": "Sunfleck.Elements.Grid"
         },
         {
           "name": "ColumnDefinitions",
-          "line": 107,
+          "line": 113,
           "declaringType": "Sunfleck.Elements.Grid"
         },
         {
@@ -736,7 +751,7 @@
       "group": "",
       "name": "ScrollView",
       "className": "Sunfleck.Elements.ScrollView",
-      "line": 110,
+      "line": 116,
       "properties": [
         {
           "name": "Id",
@@ -822,6 +837,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 120,
+          "declaringType": "Sunfleck.Elements.ScrollView"
         },
         {
           "name": "Visibility",
@@ -970,12 +990,12 @@
         },
         {
           "name": "HorizontalScrollBarVisibility",
-          "line": 114,
+          "line": 122,
           "declaringType": "Sunfleck.Elements.ScrollView"
         },
         {
           "name": "VerticalScrollBarVisibility",
-          "line": 115,
+          "line": 123,
           "declaringType": "Sunfleck.Elements.ScrollView"
         }
       ]
@@ -984,7 +1004,7 @@
       "group": "",
       "name": "Panel",
       "className": "Sunfleck.Elements.Panel",
-      "line": 118,
+      "line": 126,
       "properties": [
         {
           "name": "Id",
@@ -1070,6 +1090,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 130,
+          "declaringType": "Sunfleck.Elements.Panel"
         },
         {
           "name": "Visibility",
@@ -1222,7 +1247,7 @@
       "group": "",
       "name": "Card",
       "className": "Sunfleck.Elements.Card",
-      "line": 124,
+      "line": 134,
       "properties": [
         {
           "name": "Id",
@@ -1308,6 +1333,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 138,
+          "declaringType": "Sunfleck.Elements.Card"
+        },
+        {
+          "name": "CornerMode",
+          "line": 140,
+          "declaringType": "Sunfleck.Elements.Card"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 142,
+          "declaringType": "Sunfleck.Elements.Card"
         },
         {
           "name": "Visibility",
@@ -1460,7 +1500,7 @@
       "group": "",
       "name": "Button",
       "className": "Sunfleck.Elements.Button",
-      "line": 130,
+      "line": 146,
       "properties": [
         {
           "name": "Id",
@@ -1474,7 +1514,7 @@
         },
         {
           "name": "DragText",
-          "line": 134,
+          "line": 150,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
@@ -1484,27 +1524,27 @@
         },
         {
           "name": "Text",
-          "line": 135,
+          "line": 151,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
           "name": "Content",
-          "line": 137,
+          "line": 153,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
           "name": "Command",
-          "line": 139,
+          "line": 155,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
           "name": "CommandMode",
-          "line": 141,
+          "line": 157,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
           "name": "Value",
-          "line": 142,
+          "line": 158,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
@@ -1524,7 +1564,7 @@
         },
         {
           "name": "Template",
-          "line": 143,
+          "line": 159,
           "declaringType": "Sunfleck.Elements.Button"
         },
         {
@@ -1581,6 +1621,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 160,
+          "declaringType": "Sunfleck.Elements.Button"
+        },
+        {
+          "name": "CornerMode",
+          "line": 162,
+          "declaringType": "Sunfleck.Elements.Button"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 164,
+          "declaringType": "Sunfleck.Elements.Button"
         },
         {
           "name": "Visibility",
@@ -1733,7 +1788,7 @@
       "group": "",
       "name": "TextBlock",
       "className": "Sunfleck.Elements.TextBlock",
-      "line": 146,
+      "line": 168,
       "properties": [
         {
           "name": "Id",
@@ -1752,7 +1807,7 @@
         },
         {
           "name": "Text",
-          "line": 150,
+          "line": 172,
           "declaringType": "Sunfleck.Elements.TextBlock"
         },
         {
@@ -1966,7 +2021,7 @@
       "group": "",
       "name": "Image",
       "className": "Sunfleck.Elements.Image",
-      "line": 154,
+      "line": 176,
       "properties": [
         {
           "name": "Id",
@@ -2190,12 +2245,12 @@
         },
         {
           "name": "Source",
-          "line": 158,
+          "line": 180,
           "declaringType": "Sunfleck.Elements.Image"
         },
         {
           "name": "Stretch",
-          "line": 160,
+          "line": 182,
           "declaringType": "Sunfleck.Elements.Image"
         }
       ]
@@ -2204,7 +2259,7 @@
       "group": "",
       "name": "CheckBox",
       "className": "Sunfleck.Elements.CheckBox",
-      "line": 163,
+      "line": 185,
       "properties": [
         {
           "name": "Id",
@@ -2223,22 +2278,22 @@
         },
         {
           "name": "Text",
-          "line": 167,
+          "line": 189,
           "declaringType": "Sunfleck.Elements.CheckBox"
         },
         {
           "name": "Command",
-          "line": 169,
+          "line": 191,
           "declaringType": "Sunfleck.Elements.CheckBox"
         },
         {
           "name": "CommandMode",
-          "line": 171,
+          "line": 193,
           "declaringType": "Sunfleck.Elements.CheckBox"
         },
         {
           "name": "Value",
-          "line": 172,
+          "line": 194,
           "declaringType": "Sunfleck.Elements.CheckBox"
         },
         {
@@ -2248,7 +2303,7 @@
         },
         {
           "name": "Template",
-          "line": 174,
+          "line": 196,
           "declaringType": "Sunfleck.Elements.CheckBox"
         },
         {
@@ -2457,7 +2512,7 @@
       "group": "",
       "name": "RadioButton",
       "className": "Sunfleck.Elements.RadioButton",
-      "line": 177,
+      "line": 199,
       "properties": [
         {
           "name": "Id",
@@ -2476,22 +2531,22 @@
         },
         {
           "name": "Text",
-          "line": 181,
+          "line": 203,
           "declaringType": "Sunfleck.Elements.RadioButton"
         },
         {
           "name": "Command",
-          "line": 183,
+          "line": 205,
           "declaringType": "Sunfleck.Elements.RadioButton"
         },
         {
           "name": "CommandMode",
-          "line": 185,
+          "line": 207,
           "declaringType": "Sunfleck.Elements.RadioButton"
         },
         {
           "name": "Value",
-          "line": 186,
+          "line": 208,
           "declaringType": "Sunfleck.Elements.RadioButton"
         },
         {
@@ -2501,7 +2556,7 @@
         },
         {
           "name": "Template",
-          "line": 188,
+          "line": 210,
           "declaringType": "Sunfleck.Elements.RadioButton"
         },
         {
@@ -2710,7 +2765,7 @@
       "group": "",
       "name": "Switch",
       "className": "Sunfleck.Elements.Switch",
-      "line": 191,
+      "line": 213,
       "properties": [
         {
           "name": "Id",
@@ -2729,22 +2784,22 @@
         },
         {
           "name": "Text",
-          "line": 195,
+          "line": 217,
           "declaringType": "Sunfleck.Elements.Switch"
         },
         {
           "name": "Command",
-          "line": 197,
+          "line": 219,
           "declaringType": "Sunfleck.Elements.Switch"
         },
         {
           "name": "CommandMode",
-          "line": 199,
+          "line": 221,
           "declaringType": "Sunfleck.Elements.Switch"
         },
         {
           "name": "Value",
-          "line": 200,
+          "line": 222,
           "declaringType": "Sunfleck.Elements.Switch"
         },
         {
@@ -2754,7 +2809,7 @@
         },
         {
           "name": "Template",
-          "line": 202,
+          "line": 224,
           "declaringType": "Sunfleck.Elements.Switch"
         },
         {
@@ -2963,7 +3018,7 @@
       "group": "",
       "name": "Slider",
       "className": "Sunfleck.Elements.Slider",
-      "line": 205,
+      "line": 227,
       "properties": [
         {
           "name": "Id",
@@ -2982,17 +3037,17 @@
         },
         {
           "name": "Command",
-          "line": 209,
+          "line": 231,
           "declaringType": "Sunfleck.Elements.Slider"
         },
         {
           "name": "CommandMode",
-          "line": 211,
+          "line": 233,
           "declaringType": "Sunfleck.Elements.Slider"
         },
         {
           "name": "Value",
-          "line": 212,
+          "line": 234,
           "declaringType": "Sunfleck.Elements.Slider"
         },
         {
@@ -3002,7 +3057,7 @@
         },
         {
           "name": "Template",
-          "line": 214,
+          "line": 236,
           "declaringType": "Sunfleck.Elements.Slider"
         },
         {
@@ -3211,7 +3266,7 @@
       "group": "",
       "name": "Separator",
       "className": "Sunfleck.Elements.Separator",
-      "line": 217,
+      "line": 239,
       "properties": [
         {
           "name": "Id",
@@ -3280,7 +3335,7 @@
         },
         {
           "name": "Orientation",
-          "line": 221,
+          "line": 243,
           "declaringType": "Sunfleck.Elements.Separator"
         },
         {
@@ -3444,7 +3499,7 @@
       "group": "",
       "name": "ProgressBar",
       "className": "Sunfleck.Elements.ProgressBar",
-      "line": 224,
+      "line": 246,
       "properties": [
         {
           "name": "Id",
@@ -3463,7 +3518,7 @@
         },
         {
           "name": "Value",
-          "line": 228,
+          "line": 250,
           "declaringType": "Sunfleck.Elements.ProgressBar"
         },
         {
@@ -3473,7 +3528,7 @@
         },
         {
           "name": "Template",
-          "line": 230,
+          "line": 252,
           "declaringType": "Sunfleck.Elements.ProgressBar"
         },
         {
@@ -3682,7 +3737,7 @@
       "group": "",
       "name": "Popup",
       "className": "Sunfleck.Elements.Popup",
-      "line": 233,
+      "line": 255,
       "properties": [
         {
           "name": "Id",
@@ -3691,7 +3746,7 @@
         },
         {
           "name": "Anchor",
-          "line": 237,
+          "line": 259,
           "declaringType": "Sunfleck.Elements.Popup"
         },
         {
@@ -3706,7 +3761,7 @@
         },
         {
           "name": "Value",
-          "line": 238,
+          "line": 260,
           "declaringType": "Sunfleck.Elements.Popup"
         },
         {
@@ -3778,6 +3833,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 261,
+          "declaringType": "Sunfleck.Elements.Popup"
+        },
+        {
+          "name": "CornerMode",
+          "line": 263,
+          "declaringType": "Sunfleck.Elements.Popup"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 265,
+          "declaringType": "Sunfleck.Elements.Popup"
         },
         {
           "name": "Visibility",
@@ -3930,7 +4000,7 @@
       "group": "",
       "name": "ComboBox",
       "className": "Sunfleck.Elements.ComboBox",
-      "line": 241,
+      "line": 269,
       "properties": [
         {
           "name": "Id",
@@ -3949,22 +4019,22 @@
         },
         {
           "name": "Text",
-          "line": 245,
+          "line": 273,
           "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
           "name": "Command",
-          "line": 247,
+          "line": 275,
           "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
           "name": "CommandMode",
-          "line": 249,
+          "line": 277,
           "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
           "name": "Value",
-          "line": 250,
+          "line": 278,
           "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
@@ -3984,7 +4054,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 251,
+          "line": 279,
           "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
@@ -4041,6 +4111,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 281,
+          "declaringType": "Sunfleck.Elements.ComboBox"
+        },
+        {
+          "name": "CornerMode",
+          "line": 283,
+          "declaringType": "Sunfleck.Elements.ComboBox"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 285,
+          "declaringType": "Sunfleck.Elements.ComboBox"
         },
         {
           "name": "Visibility",
@@ -4193,7 +4278,7 @@
       "group": "",
       "name": "TextBox",
       "className": "Sunfleck.Elements.TextBox",
-      "line": 255,
+      "line": 289,
       "properties": [
         {
           "name": "Id",
@@ -4207,7 +4292,7 @@
         },
         {
           "name": "AllowDrop",
-          "line": 259,
+          "line": 293,
           "declaringType": "Sunfleck.Elements.TextBox"
         },
         {
@@ -4217,17 +4302,17 @@
         },
         {
           "name": "Text",
-          "line": 260,
+          "line": 294,
           "declaringType": "Sunfleck.Elements.TextBox"
         },
         {
           "name": "Command",
-          "line": 262,
+          "line": 296,
           "declaringType": "Sunfleck.Elements.TextBox"
         },
         {
           "name": "CommandMode",
-          "line": 264,
+          "line": 298,
           "declaringType": "Sunfleck.Elements.TextBox"
         },
         {
@@ -4289,6 +4374,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 299,
+          "declaringType": "Sunfleck.Elements.TextBox"
+        },
+        {
+          "name": "CornerMode",
+          "line": 301,
+          "declaringType": "Sunfleck.Elements.TextBox"
         },
         {
           "name": "Visibility",
@@ -4441,7 +4536,7 @@
       "group": "",
       "name": "ItemsControl",
       "className": "Sunfleck.Elements.ItemsControl",
-      "line": 267,
+      "line": 305,
       "properties": [
         {
           "name": "Id",
@@ -4475,7 +4570,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 271,
+          "line": 309,
           "declaringType": "Sunfleck.Elements.ItemsControl"
         },
         {
@@ -4532,6 +4627,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 311,
+          "declaringType": "Sunfleck.Elements.ItemsControl"
         },
         {
           "name": "Visibility",
@@ -4684,7 +4784,7 @@
       "group": "",
       "name": "ListView",
       "className": "Sunfleck.Elements.ListView",
-      "line": 275,
+      "line": 315,
       "properties": [
         {
           "name": "Id",
@@ -4703,7 +4803,7 @@
         },
         {
           "name": "Value",
-          "line": 279,
+          "line": 319,
           "declaringType": "Sunfleck.Elements.ListView"
         },
         {
@@ -4723,7 +4823,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 280,
+          "line": 320,
           "declaringType": "Sunfleck.Elements.ListView"
         },
         {
@@ -4780,6 +4880,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 322,
+          "declaringType": "Sunfleck.Elements.ListView"
         },
         {
           "name": "Visibility",
@@ -4932,7 +5037,7 @@
       "group": "",
       "name": "ListItem",
       "className": "Sunfleck.Elements.ListItem",
-      "line": 284,
+      "line": 326,
       "properties": [
         {
           "name": "Id",
@@ -4951,17 +5056,17 @@
         },
         {
           "name": "Text",
-          "line": 288,
+          "line": 330,
           "declaringType": "Sunfleck.Elements.ListItem"
         },
         {
           "name": "Command",
-          "line": 290,
+          "line": 332,
           "declaringType": "Sunfleck.Elements.ListItem"
         },
         {
           "name": "CommandMode",
-          "line": 292,
+          "line": 334,
           "declaringType": "Sunfleck.Elements.ListItem"
         },
         {
@@ -4971,7 +5076,7 @@
         },
         {
           "name": "Template",
-          "line": 293,
+          "line": 335,
           "declaringType": "Sunfleck.Elements.ListItem"
         },
         {
@@ -5028,6 +5133,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 336,
+          "declaringType": "Sunfleck.Elements.ListItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 338,
+          "declaringType": "Sunfleck.Elements.ListItem"
         },
         {
           "name": "Visibility",
@@ -5180,7 +5295,7 @@
       "group": "",
       "name": "TabView",
       "className": "Sunfleck.Elements.TabView",
-      "line": 296,
+      "line": 342,
       "properties": [
         {
           "name": "Id",
@@ -5199,7 +5314,7 @@
         },
         {
           "name": "Value",
-          "line": 300,
+          "line": 346,
           "declaringType": "Sunfleck.Elements.TabView"
         },
         {
@@ -5271,6 +5386,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 347,
+          "declaringType": "Sunfleck.Elements.TabView"
         },
         {
           "name": "Visibility",
@@ -5423,7 +5543,7 @@
       "group": "",
       "name": "TabItem",
       "className": "Sunfleck.Elements.TabItem",
-      "line": 303,
+      "line": 351,
       "properties": [
         {
           "name": "Id",
@@ -5442,17 +5562,17 @@
         },
         {
           "name": "Text",
-          "line": 307,
+          "line": 355,
           "declaringType": "Sunfleck.Elements.TabItem"
         },
         {
           "name": "Command",
-          "line": 309,
+          "line": 357,
           "declaringType": "Sunfleck.Elements.TabItem"
         },
         {
           "name": "CommandMode",
-          "line": 311,
+          "line": 359,
           "declaringType": "Sunfleck.Elements.TabItem"
         },
         {
@@ -5524,6 +5644,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 360,
+          "declaringType": "Sunfleck.Elements.TabItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 362,
+          "declaringType": "Sunfleck.Elements.TabItem"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 364,
+          "declaringType": "Sunfleck.Elements.TabItem"
         },
         {
           "name": "Visibility",
@@ -5676,7 +5811,7 @@
       "group": "",
       "name": "Overlay",
       "className": "Sunfleck.Elements.Overlay",
-      "line": 314,
+      "line": 368,
       "properties": [
         {
           "name": "Id",
@@ -5762,6 +5897,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 372,
+          "declaringType": "Sunfleck.Elements.Overlay"
         },
         {
           "name": "Visibility",
@@ -5914,7 +6054,7 @@
       "group": "",
       "name": "WrapPanel",
       "className": "Sunfleck.Elements.WrapPanel",
-      "line": 320,
+      "line": 376,
       "properties": [
         {
           "name": "Id",
@@ -5993,7 +6133,7 @@
         },
         {
           "name": "Orientation",
-          "line": 324,
+          "line": 380,
           "declaringType": "Sunfleck.Elements.WrapPanel"
         },
         {
@@ -6005,6 +6145,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 381,
+          "declaringType": "Sunfleck.Elements.WrapPanel"
         },
         {
           "name": "Visibility",
@@ -6157,7 +6302,7 @@
       "group": "",
       "name": "DockPanel",
       "className": "Sunfleck.Elements.DockPanel",
-      "line": 327,
+      "line": 385,
       "properties": [
         {
           "name": "Id",
@@ -6243,6 +6388,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 389,
+          "declaringType": "Sunfleck.Elements.DockPanel"
         },
         {
           "name": "Visibility",
@@ -6395,7 +6545,7 @@
       "group": "",
       "name": "SplitView",
       "className": "Sunfleck.Elements.SplitView",
-      "line": 333,
+      "line": 393,
       "properties": [
         {
           "name": "Id",
@@ -6414,17 +6564,17 @@
         },
         {
           "name": "Command",
-          "line": 337,
+          "line": 397,
           "declaringType": "Sunfleck.Elements.SplitView"
         },
         {
           "name": "CommandMode",
-          "line": 339,
+          "line": 399,
           "declaringType": "Sunfleck.Elements.SplitView"
         },
         {
           "name": "Value",
-          "line": 340,
+          "line": 400,
           "declaringType": "Sunfleck.Elements.SplitView"
         },
         {
@@ -6496,6 +6646,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 402,
+          "declaringType": "Sunfleck.Elements.SplitView"
         },
         {
           "name": "Visibility",
@@ -6648,7 +6803,7 @@
       "group": "",
       "name": "Label",
       "className": "Sunfleck.Elements.Label",
-      "line": 344,
+      "line": 406,
       "properties": [
         {
           "name": "Id",
@@ -6657,7 +6812,7 @@
         },
         {
           "name": "Anchor",
-          "line": 348,
+          "line": 410,
           "declaringType": "Sunfleck.Elements.Label"
         },
         {
@@ -6672,7 +6827,7 @@
         },
         {
           "name": "Text",
-          "line": 349,
+          "line": 411,
           "declaringType": "Sunfleck.Elements.Label"
         },
         {
@@ -6886,7 +7041,7 @@
       "group": "",
       "name": "Badge",
       "className": "Sunfleck.Elements.Badge",
-      "line": 360,
+      "line": 422,
       "properties": [
         {
           "name": "Id",
@@ -6905,7 +7060,7 @@
         },
         {
           "name": "Text",
-          "line": 364,
+          "line": 426,
           "declaringType": "Sunfleck.Elements.Badge"
         },
         {
@@ -7119,7 +7274,7 @@
       "group": "",
       "name": "ToggleButton",
       "className": "Sunfleck.Elements.ToggleButton",
-      "line": 382,
+      "line": 448,
       "properties": [
         {
           "name": "Id",
@@ -7138,22 +7293,22 @@
         },
         {
           "name": "Text",
-          "line": 386,
+          "line": 452,
           "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
           "name": "Command",
-          "line": 388,
+          "line": 454,
           "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
           "name": "CommandMode",
-          "line": 390,
+          "line": 456,
           "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
           "name": "Value",
-          "line": 391,
+          "line": 457,
           "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
@@ -7163,7 +7318,7 @@
         },
         {
           "name": "Template",
-          "line": 393,
+          "line": 459,
           "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
@@ -7220,6 +7375,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 460,
+          "declaringType": "Sunfleck.Elements.ToggleButton"
+        },
+        {
+          "name": "CornerMode",
+          "line": 462,
+          "declaringType": "Sunfleck.Elements.ToggleButton"
         },
         {
           "name": "Visibility",
@@ -7372,7 +7537,7 @@
       "group": "",
       "name": "Hyperlink",
       "className": "Sunfleck.Elements.Hyperlink",
-      "line": 396,
+      "line": 466,
       "properties": [
         {
           "name": "Id",
@@ -7391,22 +7556,22 @@
         },
         {
           "name": "Text",
-          "line": 400,
+          "line": 470,
           "declaringType": "Sunfleck.Elements.Hyperlink"
         },
         {
           "name": "Command",
-          "line": 402,
+          "line": 472,
           "declaringType": "Sunfleck.Elements.Hyperlink"
         },
         {
           "name": "CommandMode",
-          "line": 404,
+          "line": 474,
           "declaringType": "Sunfleck.Elements.Hyperlink"
         },
         {
           "name": "Value",
-          "line": 405,
+          "line": 475,
           "declaringType": "Sunfleck.Elements.Hyperlink"
         },
         {
@@ -7416,7 +7581,7 @@
         },
         {
           "name": "Template",
-          "line": 406,
+          "line": 476,
           "declaringType": "Sunfleck.Elements.Hyperlink"
         },
         {
@@ -7625,7 +7790,7 @@
       "group": "",
       "name": "SpinBox",
       "className": "Sunfleck.Elements.SpinBox",
-      "line": 409,
+      "line": 479,
       "properties": [
         {
           "name": "Id",
@@ -7644,22 +7809,22 @@
         },
         {
           "name": "Text",
-          "line": 413,
+          "line": 483,
           "declaringType": "Sunfleck.Elements.SpinBox"
         },
         {
           "name": "Command",
-          "line": 415,
+          "line": 485,
           "declaringType": "Sunfleck.Elements.SpinBox"
         },
         {
           "name": "CommandMode",
-          "line": 417,
+          "line": 487,
           "declaringType": "Sunfleck.Elements.SpinBox"
         },
         {
           "name": "Value",
-          "line": 418,
+          "line": 488,
           "declaringType": "Sunfleck.Elements.SpinBox"
         },
         {
@@ -7669,7 +7834,7 @@
         },
         {
           "name": "Template",
-          "line": 420,
+          "line": 490,
           "declaringType": "Sunfleck.Elements.SpinBox"
         },
         {
@@ -7878,7 +8043,7 @@
       "group": "",
       "name": "PasswordBox",
       "className": "Sunfleck.Elements.PasswordBox",
-      "line": 423,
+      "line": 493,
       "properties": [
         {
           "name": "Id",
@@ -7892,7 +8057,7 @@
         },
         {
           "name": "AllowDrop",
-          "line": 427,
+          "line": 497,
           "declaringType": "Sunfleck.Elements.PasswordBox"
         },
         {
@@ -7902,17 +8067,17 @@
         },
         {
           "name": "Text",
-          "line": 428,
+          "line": 498,
           "declaringType": "Sunfleck.Elements.PasswordBox"
         },
         {
           "name": "Command",
-          "line": 430,
+          "line": 500,
           "declaringType": "Sunfleck.Elements.PasswordBox"
         },
         {
           "name": "CommandMode",
-          "line": 432,
+          "line": 502,
           "declaringType": "Sunfleck.Elements.PasswordBox"
         },
         {
@@ -7974,6 +8139,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 503,
+          "declaringType": "Sunfleck.Elements.PasswordBox"
+        },
+        {
+          "name": "CornerMode",
+          "line": 505,
+          "declaringType": "Sunfleck.Elements.PasswordBox"
         },
         {
           "name": "Visibility",
@@ -8126,7 +8301,7 @@
       "group": "",
       "name": "TextArea",
       "className": "Sunfleck.Elements.TextArea",
-      "line": 435,
+      "line": 509,
       "properties": [
         {
           "name": "Id",
@@ -8140,7 +8315,7 @@
         },
         {
           "name": "AllowDrop",
-          "line": 439,
+          "line": 513,
           "declaringType": "Sunfleck.Elements.TextArea"
         },
         {
@@ -8150,17 +8325,17 @@
         },
         {
           "name": "Text",
-          "line": 440,
+          "line": 514,
           "declaringType": "Sunfleck.Elements.TextArea"
         },
         {
           "name": "Command",
-          "line": 442,
+          "line": 516,
           "declaringType": "Sunfleck.Elements.TextArea"
         },
         {
           "name": "CommandMode",
-          "line": 444,
+          "line": 518,
           "declaringType": "Sunfleck.Elements.TextArea"
         },
         {
@@ -8222,6 +8397,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 519,
+          "declaringType": "Sunfleck.Elements.TextArea"
+        },
+        {
+          "name": "CornerMode",
+          "line": 521,
+          "declaringType": "Sunfleck.Elements.TextArea"
         },
         {
           "name": "Visibility",
@@ -8374,7 +8559,7 @@
       "group": "",
       "name": "SearchBox",
       "className": "Sunfleck.Elements.SearchBox",
-      "line": 447,
+      "line": 525,
       "properties": [
         {
           "name": "Id",
@@ -8388,7 +8573,7 @@
         },
         {
           "name": "AllowDrop",
-          "line": 451,
+          "line": 529,
           "declaringType": "Sunfleck.Elements.SearchBox"
         },
         {
@@ -8398,17 +8583,17 @@
         },
         {
           "name": "Text",
-          "line": 452,
+          "line": 530,
           "declaringType": "Sunfleck.Elements.SearchBox"
         },
         {
           "name": "Command",
-          "line": 454,
+          "line": 532,
           "declaringType": "Sunfleck.Elements.SearchBox"
         },
         {
           "name": "CommandMode",
-          "line": 456,
+          "line": 534,
           "declaringType": "Sunfleck.Elements.SearchBox"
         },
         {
@@ -8470,6 +8655,16 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 535,
+          "declaringType": "Sunfleck.Elements.SearchBox"
+        },
+        {
+          "name": "CornerMode",
+          "line": 537,
+          "declaringType": "Sunfleck.Elements.SearchBox"
         },
         {
           "name": "Visibility",
@@ -8622,7 +8817,7 @@
       "group": "",
       "name": "TreeView",
       "className": "Sunfleck.Elements.TreeView",
-      "line": 459,
+      "line": 541,
       "properties": [
         {
           "name": "Id",
@@ -8656,7 +8851,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 463,
+          "line": 545,
           "declaringType": "Sunfleck.Elements.TreeView"
         },
         {
@@ -8713,6 +8908,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 547,
+          "declaringType": "Sunfleck.Elements.TreeView"
         },
         {
           "name": "Visibility",
@@ -8865,7 +9065,7 @@
       "group": "",
       "name": "DataGrid",
       "className": "Sunfleck.Elements.DataGrid",
-      "line": 467,
+      "line": 551,
       "properties": [
         {
           "name": "Id",
@@ -8899,7 +9099,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 471,
+          "line": 555,
           "declaringType": "Sunfleck.Elements.DataGrid"
         },
         {
@@ -8956,6 +9156,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 557,
+          "declaringType": "Sunfleck.Elements.DataGrid"
         },
         {
           "name": "Visibility",
@@ -9108,7 +9313,7 @@
       "group": "",
       "name": "MenuBar",
       "className": "Sunfleck.Elements.MenuBar",
-      "line": 475,
+      "line": 561,
       "properties": [
         {
           "name": "Id",
@@ -9194,6 +9399,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 565,
+          "declaringType": "Sunfleck.Elements.MenuBar"
         },
         {
           "name": "Visibility",
@@ -9346,7 +9556,7 @@
       "group": "",
       "name": "ToolBar",
       "className": "Sunfleck.Elements.ToolBar",
-      "line": 481,
+      "line": 569,
       "properties": [
         {
           "name": "Id",
@@ -9432,6 +9642,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 573,
+          "declaringType": "Sunfleck.Elements.ToolBar"
         },
         {
           "name": "Visibility",
@@ -9584,7 +9799,7 @@
       "group": "",
       "name": "NavigationView",
       "className": "Sunfleck.Elements.NavigationView",
-      "line": 487,
+      "line": 577,
       "properties": [
         {
           "name": "Id",
@@ -9603,7 +9818,7 @@
         },
         {
           "name": "Value",
-          "line": 491,
+          "line": 581,
           "declaringType": "Sunfleck.Elements.NavigationView"
         },
         {
@@ -9675,6 +9890,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 582,
+          "declaringType": "Sunfleck.Elements.NavigationView"
         },
         {
           "name": "Visibility",
@@ -9827,7 +10047,7 @@
       "group": "",
       "name": "Dialog",
       "className": "Sunfleck.Elements.Dialog",
-      "line": 494,
+      "line": 586,
       "properties": [
         {
           "name": "Id",
@@ -9836,7 +10056,7 @@
         },
         {
           "name": "Anchor",
-          "line": 498,
+          "line": 590,
           "declaringType": "Sunfleck.Elements.Dialog"
         },
         {
@@ -9851,7 +10071,7 @@
         },
         {
           "name": "Value",
-          "line": 499,
+          "line": 591,
           "declaringType": "Sunfleck.Elements.Dialog"
         },
         {
@@ -9923,6 +10143,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 592,
+          "declaringType": "Sunfleck.Elements.Dialog"
+        },
+        {
+          "name": "CornerMode",
+          "line": 594,
+          "declaringType": "Sunfleck.Elements.Dialog"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 596,
+          "declaringType": "Sunfleck.Elements.Dialog"
         },
         {
           "name": "Visibility",
@@ -10075,7 +10310,7 @@
       "group": "",
       "name": "Tooltip",
       "className": "Sunfleck.Elements.Tooltip",
-      "line": 502,
+      "line": 600,
       "properties": [
         {
           "name": "Id",
@@ -10084,7 +10319,7 @@
         },
         {
           "name": "Anchor",
-          "line": 506,
+          "line": 604,
           "declaringType": "Sunfleck.Elements.Tooltip"
         },
         {
@@ -10099,7 +10334,7 @@
         },
         {
           "name": "Value",
-          "line": 507,
+          "line": 605,
           "declaringType": "Sunfleck.Elements.Tooltip"
         },
         {
@@ -10171,6 +10406,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 606,
+          "declaringType": "Sunfleck.Elements.Tooltip"
+        },
+        {
+          "name": "CornerMode",
+          "line": 608,
+          "declaringType": "Sunfleck.Elements.Tooltip"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 610,
+          "declaringType": "Sunfleck.Elements.Tooltip"
         },
         {
           "name": "Visibility",
@@ -10323,7 +10573,7 @@
       "group": "",
       "name": "ContextMenu",
       "className": "Sunfleck.Elements.ContextMenu",
-      "line": 510,
+      "line": 614,
       "properties": [
         {
           "name": "Id",
@@ -10332,7 +10582,7 @@
         },
         {
           "name": "Anchor",
-          "line": 514,
+          "line": 618,
           "declaringType": "Sunfleck.Elements.ContextMenu"
         },
         {
@@ -10347,7 +10597,7 @@
         },
         {
           "name": "Value",
-          "line": 515,
+          "line": 619,
           "declaringType": "Sunfleck.Elements.ContextMenu"
         },
         {
@@ -10419,6 +10669,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 620,
+          "declaringType": "Sunfleck.Elements.ContextMenu"
+        },
+        {
+          "name": "CornerMode",
+          "line": 622,
+          "declaringType": "Sunfleck.Elements.ContextMenu"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 624,
+          "declaringType": "Sunfleck.Elements.ContextMenu"
         },
         {
           "name": "Visibility",
@@ -10571,7 +10836,7 @@
       "group": "",
       "name": "Spinner",
       "className": "Sunfleck.Elements.Spinner",
-      "line": 518,
+      "line": 628,
       "properties": [
         {
           "name": "Id",
@@ -10590,12 +10855,12 @@
         },
         {
           "name": "Text",
-          "line": 522,
+          "line": 632,
           "declaringType": "Sunfleck.Elements.Spinner"
         },
         {
           "name": "Value",
-          "line": 524,
+          "line": 634,
           "declaringType": "Sunfleck.Elements.Spinner"
         },
         {
@@ -10809,7 +11074,7 @@
       "group": "",
       "name": "InfoBar",
       "className": "Sunfleck.Elements.InfoBar",
-      "line": 527,
+      "line": 637,
       "properties": [
         {
           "name": "Id",
@@ -10828,7 +11093,7 @@
         },
         {
           "name": "Text",
-          "line": 531,
+          "line": 641,
           "declaringType": "Sunfleck.Elements.InfoBar"
         },
         {
@@ -11042,7 +11307,7 @@
       "group": "",
       "name": "TreeItem",
       "className": "Sunfleck.Elements.TreeItem",
-      "line": 535,
+      "line": 645,
       "properties": [
         {
           "name": "Id",
@@ -11061,22 +11326,22 @@
         },
         {
           "name": "Text",
-          "line": 539,
+          "line": 649,
           "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
           "name": "Command",
-          "line": 541,
+          "line": 651,
           "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
           "name": "CommandMode",
-          "line": 543,
+          "line": 653,
           "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
           "name": "Value",
-          "line": 544,
+          "line": 654,
           "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
@@ -11096,7 +11361,7 @@
         },
         {
           "name": "ItemsSource",
-          "line": 545,
+          "line": 655,
           "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
@@ -11153,6 +11418,21 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 657,
+          "declaringType": "Sunfleck.Elements.TreeItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 659,
+          "declaringType": "Sunfleck.Elements.TreeItem"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 661,
+          "declaringType": "Sunfleck.Elements.TreeItem"
         },
         {
           "name": "Visibility",
@@ -11305,7 +11585,7 @@
       "group": "",
       "name": "DockHost",
       "className": "Sunfleck.Elements.DockHost",
-      "line": 549,
+      "line": 665,
       "properties": [
         {
           "name": "Id",
@@ -11391,6 +11671,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 669,
+          "declaringType": "Sunfleck.Elements.DockHost"
         },
         {
           "name": "Visibility",
@@ -11543,7 +11828,7 @@
       "group": "",
       "name": "DockSplit",
       "className": "Sunfleck.Elements.DockSplit",
-      "line": 555,
+      "line": 673,
       "properties": [
         {
           "name": "Id",
@@ -11562,7 +11847,7 @@
         },
         {
           "name": "Value",
-          "line": 559,
+          "line": 677,
           "declaringType": "Sunfleck.Elements.DockSplit"
         },
         {
@@ -11627,12 +11912,12 @@
         },
         {
           "name": "Orientation",
-          "line": 560,
+          "line": 678,
           "declaringType": "Sunfleck.Elements.DockSplit"
         },
         {
           "name": "Ratio",
-          "line": 561,
+          "line": 679,
           "declaringType": "Sunfleck.Elements.DockSplit"
         },
         {
@@ -11644,6 +11929,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 680,
+          "declaringType": "Sunfleck.Elements.DockSplit"
         },
         {
           "name": "Visibility",
@@ -11796,7 +12086,7 @@
       "group": "",
       "name": "DockGroup",
       "className": "Sunfleck.Elements.DockGroup",
-      "line": 564,
+      "line": 684,
       "properties": [
         {
           "name": "Id",
@@ -11815,7 +12105,7 @@
         },
         {
           "name": "Value",
-          "line": 568,
+          "line": 688,
           "declaringType": "Sunfleck.Elements.DockGroup"
         },
         {
@@ -11887,6 +12177,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 689,
+          "declaringType": "Sunfleck.Elements.DockGroup"
         },
         {
           "name": "Visibility",
@@ -12039,7 +12334,7 @@
       "group": "",
       "name": "DockDocument",
       "className": "Sunfleck.Elements.DockDocument",
-      "line": 571,
+      "line": 693,
       "properties": [
         {
           "name": "Id",
@@ -12058,7 +12353,7 @@
         },
         {
           "name": "Text",
-          "line": 575,
+          "line": 697,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
@@ -12123,27 +12418,27 @@
         },
         {
           "name": "Title",
-          "line": 577,
+          "line": 699,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
           "name": "Icon",
-          "line": 578,
+          "line": 700,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
           "name": "CanClose",
-          "line": 579,
+          "line": 701,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
           "name": "CanFloat",
-          "line": 580,
+          "line": 702,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
           "name": "CanAutoHide",
-          "line": 581,
+          "line": 703,
           "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
@@ -12155,6 +12450,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 704,
+          "declaringType": "Sunfleck.Elements.DockDocument"
         },
         {
           "name": "Visibility",
@@ -12307,7 +12607,7 @@
       "group": "",
       "name": "DockTool",
       "className": "Sunfleck.Elements.DockTool",
-      "line": 584,
+      "line": 708,
       "properties": [
         {
           "name": "Id",
@@ -12326,7 +12626,7 @@
         },
         {
           "name": "Text",
-          "line": 588,
+          "line": 712,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
@@ -12391,27 +12691,27 @@
         },
         {
           "name": "Title",
-          "line": 590,
+          "line": 714,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
           "name": "Icon",
-          "line": 591,
+          "line": 715,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
           "name": "CanClose",
-          "line": 592,
+          "line": 716,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
           "name": "CanFloat",
-          "line": 593,
+          "line": 717,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
           "name": "CanAutoHide",
-          "line": 594,
+          "line": 718,
           "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
@@ -12423,6 +12723,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 719,
+          "declaringType": "Sunfleck.Elements.DockTool"
         },
         {
           "name": "Visibility",
@@ -12575,7 +12880,7 @@
       "group": "",
       "name": "DocumentView",
       "className": "Sunfleck.Elements.DocumentView",
-      "line": 597,
+      "line": 723,
       "properties": [
         {
           "name": "Id",
@@ -12594,17 +12899,17 @@
         },
         {
           "name": "Text",
-          "line": 601,
+          "line": 727,
           "declaringType": "Sunfleck.Elements.DocumentView"
         },
         {
           "name": "Command",
-          "line": 603,
+          "line": 729,
           "declaringType": "Sunfleck.Elements.DocumentView"
         },
         {
           "name": "CommandMode",
-          "line": 605,
+          "line": 731,
           "declaringType": "Sunfleck.Elements.DocumentView"
         },
         {
@@ -12818,7 +13123,7 @@
       "group": "",
       "name": "Border",
       "className": "Sunfleck.Elements.Border",
-      "line": 608,
+      "line": 734,
       "properties": [
         {
           "name": "Id",
@@ -12907,22 +13212,32 @@
         },
         {
           "name": "Background",
-          "line": 612,
+          "line": 738,
           "declaringType": "Sunfleck.Elements.Border"
         },
         {
           "name": "BorderBrush",
-          "line": 614,
+          "line": 740,
           "declaringType": "Sunfleck.Elements.Border"
         },
         {
           "name": "BorderThickness",
-          "line": 616,
+          "line": 742,
           "declaringType": "Sunfleck.Elements.Border"
         },
         {
           "name": "CornerRadius",
-          "line": 618,
+          "line": 744,
+          "declaringType": "Sunfleck.Elements.Border"
+        },
+        {
+          "name": "CornerMode",
+          "line": 746,
+          "declaringType": "Sunfleck.Elements.Border"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 748,
           "declaringType": "Sunfleck.Elements.Border"
         },
         {
@@ -13076,7 +13391,7 @@
       "group": "",
       "name": "Run",
       "className": "Sunfleck.Elements.Run",
-      "line": 622,
+      "line": 752,
       "properties": [
         {
           "name": "Id",
@@ -13095,7 +13410,7 @@
         },
         {
           "name": "Text",
-          "line": 626,
+          "line": 756,
           "declaringType": "Sunfleck.Elements.Run"
         },
         {
@@ -13309,7 +13624,7 @@
       "group": "",
       "name": "Span",
       "className": "Sunfleck.Elements.Span",
-      "line": 630,
+      "line": 760,
       "properties": [
         {
           "name": "Id",
@@ -13328,7 +13643,7 @@
         },
         {
           "name": "Text",
-          "line": 634,
+          "line": 764,
           "declaringType": "Sunfleck.Elements.Span"
         },
         {
@@ -13542,7 +13857,7 @@
       "group": "",
       "name": "Canvas",
       "className": "Sunfleck.Elements.Canvas",
-      "line": 638,
+      "line": 768,
       "properties": [
         {
           "name": "Id",
@@ -13628,6 +13943,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 772,
+          "declaringType": "Sunfleck.Elements.Canvas"
         },
         {
           "name": "Visibility",
@@ -13780,7 +14100,7 @@
       "group": "",
       "name": "ContentControl",
       "className": "Sunfleck.Elements.ContentControl",
-      "line": 644,
+      "line": 776,
       "properties": [
         {
           "name": "Id",
@@ -13799,12 +14119,12 @@
         },
         {
           "name": "Text",
-          "line": 648,
+          "line": 780,
           "declaringType": "Sunfleck.Elements.ContentControl"
         },
         {
           "name": "Content",
-          "line": 650,
+          "line": 782,
           "declaringType": "Sunfleck.Elements.ContentControl"
         },
         {
@@ -13876,6 +14196,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 784,
+          "declaringType": "Sunfleck.Elements.ContentControl"
         },
         {
           "name": "Visibility",
@@ -14028,7 +14353,7 @@
       "group": "",
       "name": "ContentPresenter",
       "className": "Sunfleck.Elements.ContentPresenter",
-      "line": 654,
+      "line": 788,
       "properties": [
         {
           "name": "Id",
@@ -14047,12 +14372,12 @@
         },
         {
           "name": "Text",
-          "line": 658,
+          "line": 792,
           "declaringType": "Sunfleck.Elements.ContentPresenter"
         },
         {
           "name": "Content",
-          "line": 660,
+          "line": 794,
           "declaringType": "Sunfleck.Elements.ContentPresenter"
         },
         {
@@ -14124,6 +14449,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 796,
+          "declaringType": "Sunfleck.Elements.ContentPresenter"
         },
         {
           "name": "Visibility",
@@ -14276,7 +14606,7 @@
       "group": "",
       "name": "Viewbox",
       "className": "Sunfleck.Elements.Viewbox",
-      "line": 664,
+      "line": 800,
       "properties": [
         {
           "name": "Id",
@@ -14362,6 +14692,11 @@
           "name": "MinHeight",
           "line": 63,
           "declaringType": "Sunfleck.Elements.VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 804,
+          "declaringType": "Sunfleck.Elements.Viewbox"
         },
         {
           "name": "Visibility",
@@ -14510,7 +14845,7 @@
         },
         {
           "name": "Stretch",
-          "line": 668,
+          "line": 806,
           "declaringType": "Sunfleck.Elements.Viewbox"
         }
       ]
@@ -14519,7 +14854,7 @@
       "group": "",
       "name": "Rectangle",
       "className": "Sunfleck.Elements.Rectangle",
-      "line": 671,
+      "line": 809,
       "properties": [
         {
           "name": "Id",
@@ -14538,7 +14873,7 @@
         },
         {
           "name": "Text",
-          "line": 675,
+          "line": 813,
           "declaringType": "Sunfleck.Elements.Rectangle"
         },
         {
@@ -14748,17 +15083,17 @@
         },
         {
           "name": "Fill",
-          "line": 677,
+          "line": 815,
           "declaringType": "Sunfleck.Elements.Rectangle"
         },
         {
           "name": "Stroke",
-          "line": 678,
+          "line": 816,
           "declaringType": "Sunfleck.Elements.Rectangle"
         },
         {
           "name": "StrokeThickness",
-          "line": 679,
+          "line": 817,
           "declaringType": "Sunfleck.Elements.Rectangle"
         }
       ]
@@ -14767,7 +15102,7 @@
       "group": "",
       "name": "Ellipse",
       "className": "Sunfleck.Elements.Ellipse",
-      "line": 682,
+      "line": 820,
       "properties": [
         {
           "name": "Id",
@@ -14786,7 +15121,7 @@
         },
         {
           "name": "Text",
-          "line": 686,
+          "line": 824,
           "declaringType": "Sunfleck.Elements.Ellipse"
         },
         {
@@ -14996,17 +15331,17 @@
         },
         {
           "name": "Fill",
-          "line": 688,
+          "line": 826,
           "declaringType": "Sunfleck.Elements.Ellipse"
         },
         {
           "name": "Stroke",
-          "line": 689,
+          "line": 827,
           "declaringType": "Sunfleck.Elements.Ellipse"
         },
         {
           "name": "StrokeThickness",
-          "line": 690,
+          "line": 828,
           "declaringType": "Sunfleck.Elements.Ellipse"
         }
       ]
@@ -15015,7 +15350,7 @@
       "group": "",
       "name": "Line",
       "className": "Sunfleck.Elements.Line",
-      "line": 693,
+      "line": 831,
       "properties": [
         {
           "name": "Id",
@@ -15034,7 +15369,7 @@
         },
         {
           "name": "Text",
-          "line": 697,
+          "line": 835,
           "declaringType": "Sunfleck.Elements.Line"
         },
         {
@@ -15244,17 +15579,17 @@
         },
         {
           "name": "Fill",
-          "line": 699,
+          "line": 837,
           "declaringType": "Sunfleck.Elements.Line"
         },
         {
           "name": "Stroke",
-          "line": 700,
+          "line": 838,
           "declaringType": "Sunfleck.Elements.Line"
         },
         {
           "name": "StrokeThickness",
-          "line": 701,
+          "line": 839,
           "declaringType": "Sunfleck.Elements.Line"
         }
       ]
@@ -15263,7 +15598,7 @@
       "group": "",
       "name": "Path",
       "className": "Sunfleck.Elements.Path",
-      "line": 704,
+      "line": 842,
       "properties": [
         {
           "name": "Id",
@@ -15282,7 +15617,7 @@
         },
         {
           "name": "Text",
-          "line": 708,
+          "line": 846,
           "declaringType": "Sunfleck.Elements.Path"
         },
         {
@@ -15492,22 +15827,22 @@
         },
         {
           "name": "Fill",
-          "line": 710,
+          "line": 848,
           "declaringType": "Sunfleck.Elements.Path"
         },
         {
           "name": "Stroke",
-          "line": 711,
+          "line": 849,
           "declaringType": "Sunfleck.Elements.Path"
         },
         {
           "name": "StrokeThickness",
-          "line": 712,
+          "line": 850,
           "declaringType": "Sunfleck.Elements.Path"
         },
         {
           "name": "Data",
-          "line": 713,
+          "line": 851,
           "declaringType": "Sunfleck.Elements.Path"
         }
       ]
@@ -15516,31 +15851,36 @@
       "group": "Document",
       "name": "Window",
       "className": "Sunfleck.Elements.DocumentWindow",
-      "line": 716,
+      "line": 854,
       "properties": [
         {
           "name": "xmlns",
-          "line": 718,
+          "line": 856,
           "declaringType": "Sunfleck.Elements.DocumentWindow"
         },
         {
           "name": "Model",
-          "line": 719,
+          "line": 857,
           "declaringType": "Sunfleck.Elements.DocumentWindow"
         },
         {
           "name": "Title",
-          "line": 720,
+          "line": 858,
+          "declaringType": "Sunfleck.Elements.DocumentWindow"
+        },
+        {
+          "name": "CornerMode",
+          "line": 859,
           "declaringType": "Sunfleck.Elements.DocumentWindow"
         },
         {
           "name": "Width",
-          "line": 721,
+          "line": 860,
           "declaringType": "Sunfleck.Elements.DocumentWindow"
         },
         {
           "name": "Height",
-          "line": 722,
+          "line": 861,
           "declaringType": "Sunfleck.Elements.DocumentWindow"
         }
       ]
@@ -15549,31 +15889,31 @@
       "group": "Document",
       "name": "UserControl",
       "className": "Sunfleck.Elements.DocumentUserControl",
-      "line": 725,
+      "line": 864,
       "properties": [
         {
           "name": "xmlns",
-          "line": 727,
+          "line": 866,
           "declaringType": "Sunfleck.Elements.DocumentUserControl"
         },
         {
           "name": "Class",
-          "line": 728,
+          "line": 867,
           "declaringType": "Sunfleck.Elements.DocumentUserControl"
         },
         {
           "name": "Namespace",
-          "line": 729,
+          "line": 868,
           "declaringType": "Sunfleck.Elements.DocumentUserControl"
         },
         {
           "name": "Model",
-          "line": 730,
+          "line": 869,
           "declaringType": "Sunfleck.Elements.DocumentUserControl"
         },
         {
           "name": "TargetType",
-          "line": 731,
+          "line": 870,
           "declaringType": "Sunfleck.Elements.DocumentUserControl"
         }
       ]
@@ -15582,31 +15922,31 @@
       "group": "Document",
       "name": "ControlTemplate",
       "className": "Sunfleck.Elements.DocumentControlTemplate",
-      "line": 734,
+      "line": 873,
       "properties": [
         {
           "name": "xmlns",
-          "line": 736,
+          "line": 875,
           "declaringType": "Sunfleck.Elements.DocumentControlTemplate"
         },
         {
           "name": "Class",
-          "line": 737,
+          "line": 876,
           "declaringType": "Sunfleck.Elements.DocumentControlTemplate"
         },
         {
           "name": "Namespace",
-          "line": 738,
+          "line": 877,
           "declaringType": "Sunfleck.Elements.DocumentControlTemplate"
         },
         {
           "name": "Model",
-          "line": 739,
+          "line": 878,
           "declaringType": "Sunfleck.Elements.DocumentControlTemplate"
         },
         {
           "name": "TargetType",
-          "line": 740,
+          "line": 879,
           "declaringType": "Sunfleck.Elements.DocumentControlTemplate"
         }
       ]
@@ -15615,36 +15955,36 @@
       "group": "Document",
       "name": "Theme",
       "className": "Sunfleck.Elements.DocumentTheme",
-      "line": 743,
+      "line": 882,
       "properties": [
         {
           "name": "xmlns",
-          "line": 745,
+          "line": 884,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         },
         {
           "name": "Version",
-          "line": 746,
+          "line": 885,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         },
         {
           "name": "Base",
-          "line": 747,
+          "line": 886,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         },
         {
           "name": "Dark",
-          "line": 748,
+          "line": 887,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         },
         {
           "name": "Compact",
-          "line": 749,
+          "line": 888,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         },
         {
           "name": "Skin",
-          "line": 750,
+          "line": 889,
           "declaringType": "Sunfleck.Elements.DocumentTheme"
         }
       ]
@@ -15653,16 +15993,16 @@
       "group": "Document",
       "name": "Resource",
       "className": "Sunfleck.Elements.DocumentResource",
-      "line": 753,
+      "line": 892,
       "properties": [
         {
           "name": "Key",
-          "line": 755,
+          "line": 894,
           "declaringType": "Sunfleck.Elements.DocumentResource"
         },
         {
           "name": "Value",
-          "line": 756,
+          "line": 895,
           "declaringType": "Sunfleck.Elements.DocumentResource"
         }
       ]
@@ -15671,16 +16011,16 @@
       "group": "Document",
       "name": "DockTemplate",
       "className": "Sunfleck.Elements.DocumentDockTemplate",
-      "line": 759,
+      "line": 898,
       "properties": [
         {
           "name": "Part",
-          "line": 761,
+          "line": 900,
           "declaringType": "Sunfleck.Elements.DocumentDockTemplate"
         },
         {
           "name": "State",
-          "line": 762,
+          "line": 901,
           "declaringType": "Sunfleck.Elements.DocumentDockTemplate"
         }
       ]
@@ -15689,56 +16029,56 @@
       "group": "Theme",
       "name": "Fill",
       "className": "Sunfleck.Elements.ThemeFill",
-      "line": 765,
+      "line": 904,
       "properties": [
         {
           "name": "Background",
-          "line": 767,
+          "line": 906,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Foreground",
-          "line": 768,
+          "line": 907,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Text",
-          "line": 769,
+          "line": 908,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Role",
-          "line": 770,
+          "line": 909,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Orientation",
-          "line": 771,
+          "line": 910,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Radius",
-          "line": 772,
+          "line": 911,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Thickness",
-          "line": 773,
+          "line": 912,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Width",
-          "line": 774,
+          "line": 913,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Height",
-          "line": 775,
+          "line": 914,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         },
         {
           "name": "Padding",
-          "line": 776,
+          "line": 915,
           "declaringType": "Sunfleck.Elements.ThemeFill"
         }
       ]
@@ -15747,56 +16087,56 @@
       "group": "Theme",
       "name": "Border",
       "className": "Sunfleck.Elements.ThemeBorder",
-      "line": 779,
+      "line": 918,
       "properties": [
         {
           "name": "Background",
-          "line": 781,
+          "line": 920,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Foreground",
-          "line": 782,
+          "line": 921,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Text",
-          "line": 783,
+          "line": 922,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Role",
-          "line": 784,
+          "line": 923,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Orientation",
-          "line": 785,
+          "line": 924,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Radius",
-          "line": 786,
+          "line": 925,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Thickness",
-          "line": 787,
+          "line": 926,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Width",
-          "line": 788,
+          "line": 927,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Height",
-          "line": 789,
+          "line": 928,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         },
         {
           "name": "Padding",
-          "line": 790,
+          "line": 929,
           "declaringType": "Sunfleck.Elements.ThemeBorder"
         }
       ]
@@ -15805,56 +16145,56 @@
       "group": "Theme",
       "name": "Text",
       "className": "Sunfleck.Elements.ThemeText",
-      "line": 793,
+      "line": 932,
       "properties": [
         {
           "name": "Background",
-          "line": 795,
+          "line": 934,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Foreground",
-          "line": 796,
+          "line": 935,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Text",
-          "line": 797,
+          "line": 936,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Role",
-          "line": 798,
+          "line": 937,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Orientation",
-          "line": 799,
+          "line": 938,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Radius",
-          "line": 800,
+          "line": 939,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Thickness",
-          "line": 801,
+          "line": 940,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Width",
-          "line": 802,
+          "line": 941,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Height",
-          "line": 803,
+          "line": 942,
           "declaringType": "Sunfleck.Elements.ThemeText"
         },
         {
           "name": "Padding",
-          "line": 804,
+          "line": 943,
           "declaringType": "Sunfleck.Elements.ThemeText"
         }
       ]
@@ -15863,56 +16203,56 @@
       "group": "Theme",
       "name": "Button",
       "className": "Sunfleck.Elements.ThemeButton",
-      "line": 807,
+      "line": 946,
       "properties": [
         {
           "name": "Background",
-          "line": 809,
+          "line": 948,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Foreground",
-          "line": 810,
+          "line": 949,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Text",
-          "line": 811,
+          "line": 950,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Role",
-          "line": 812,
+          "line": 951,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Orientation",
-          "line": 813,
+          "line": 952,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Radius",
-          "line": 814,
+          "line": 953,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Thickness",
-          "line": 815,
+          "line": 954,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Width",
-          "line": 816,
+          "line": 955,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Height",
-          "line": 817,
+          "line": 956,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         },
         {
           "name": "Padding",
-          "line": 818,
+          "line": 957,
           "declaringType": "Sunfleck.Elements.ThemeButton"
         }
       ]
@@ -15921,56 +16261,56 @@
       "group": "Theme",
       "name": "Stack",
       "className": "Sunfleck.Elements.ThemeStack",
-      "line": 821,
+      "line": 960,
       "properties": [
         {
           "name": "Background",
-          "line": 823,
+          "line": 962,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Foreground",
-          "line": 824,
+          "line": 963,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Text",
-          "line": 825,
+          "line": 964,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Role",
-          "line": 826,
+          "line": 965,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Orientation",
-          "line": 827,
+          "line": 966,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Radius",
-          "line": 828,
+          "line": 967,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Thickness",
-          "line": 829,
+          "line": 968,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Width",
-          "line": 830,
+          "line": 969,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Height",
-          "line": 831,
+          "line": 970,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         },
         {
           "name": "Padding",
-          "line": 832,
+          "line": 971,
           "declaringType": "Sunfleck.Elements.ThemeStack"
         }
       ]

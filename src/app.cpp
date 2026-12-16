@@ -1,4 +1,5 @@
 #include "components.h"
+#include "resource_limits.h"
 #include <sunfleck/ui.h>
 #include "raster.h"
 #include "gallery.h"
@@ -261,6 +262,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #endif
         return palette;
     }
+    ui_corner_mode corner_mode = UI_CORNER_INHERIT;
     ThemeShape theme_shape = builtin_themes[UI_BUILTIN_SUNFLECK_LITE].shape;
     GalleryImage gallery_image;
     std::map<std::string, GalleryImage> image_resources;
@@ -306,10 +308,15 @@ struct ui_app : ui_window_context, ui_window_session {
     std::vector<std::unique_ptr<ui_text_source>> sources;
     std::vector<std::unique_ptr<ui_command>> commands;
     std::vector<std::unique_ptr<ui_model>> models;
+    std::set<ui_model*> collections;
+    bool in_post = false;
     ui_result binding_error = UI_OK;
     struct Posted { ui_post_callback work, release; void* context; std::shared_ptr<std::atomic_bool> cancellation; };
     bool stopping = false; // Protected by post_mutex for cross-thread enqueue.
     std::mutex post_mutex;
+    ui_resource_limits limits{sizeof(ui_resource_limits), 1024, resource_limits::mib, 0};
+    ui_resource_usage usage{sizeof(ui_resource_usage)};
+    bool reading_cell = false;
     std::vector<Posted> posted;
     bool dispatching = false;
     struct ActionDispatch {
@@ -847,7 +854,7 @@ struct ui_app : ui_window_context, ui_window_session {
     {
         if (node.table && node.table->resizing_column>=0) {
             auto& table=*node.table;
-            auto width=std::clamp(table.resize_width+(x-table.resize_origin)*96.0/dpi,16.0,4096.0);
+            auto width=std::clamp(table.resize_width+(x-table.resize_origin)*96.0/dpi,16.0,visual_layout::maximum_extent);
             (void)ui_data_grid_set_column_width(&node,static_cast<uint32_t>(table.resizing_column),width);
             return;
         }
@@ -917,7 +924,7 @@ struct ui_app : ui_window_context, ui_window_session {
                         return;
                     }
                     if (x<right) {
-                        binding_app_error(this,ui_data_grid_sort_column(&node,i,table.sort_path==table.columns[i].path && !table.descending));
+                        if (!table.provider) binding_app_error(this,ui_data_grid_sort_column(&node,i,table.sort_path==table.columns[i].path && !table.descending));
                         return;
                     }
                 }
@@ -1881,8 +1888,10 @@ struct ui_app : ui_window_context, ui_window_session {
                 for (auto* child : node.children) { self(self, *child); }
             };
             clear(clear, *root);
+            auto paint_shape = theme_shape;
+            paint_shape.app_corner_mode = corner_mode;
             render_tree_with_pick_order(*root, {padding, padding + caption, width - padding, height - padding},
-                        palette, theme_shape, dpi, focused ? focus : nullptr, keyboard_focus, caret_visible,
+                        palette, paint_shape, dpi, focused ? focus : nullptr, keyboard_focus, caret_visible,
                         hovered_control, pressed_control == hovered_control ? pressed_control : nullptr,
                         commands, interactive, scrollable, &overlays, (debug_picking || debug_highlight || track_drop_targets) ? &debug_paint_order : nullptr,recording,
                         [&](ui_node& content) { clear(clear, content); });
@@ -2281,7 +2290,7 @@ ui_result check(const ui_app* app)
         return UI_ERROR_INVALID_ARGUMENT;
     }
     if (app->owner != std::this_thread::get_id()) { return UI_ERROR_WRONG_THREAD; }
-    return app->drawing || (app->workspace && app->workspace->painting) ? UI_ERROR_INVALID_STATE : UI_OK;
+    return app->reading_cell || app->drawing || (app->workspace && app->workspace->painting) ? UI_ERROR_INVALID_STATE : UI_OK;
 }
 
 std::wstring decode_ui_text(const char* utf8)
@@ -2448,7 +2457,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->padding = element.padding;
     if (element.kind==UI_DATA_GRID) {
         node->table = std::make_unique<DataGridState>();
-        for (unsigned i=0; i<512; ++i) {
+        for (unsigned i=0; i<UINT32_MAX; ++i) {
             const auto suffix = "."+std::to_string(i);
             auto path = element.properties.find(".ColumnPath"+suffix);
             if (path==element.properties.end()) break;
@@ -2614,7 +2623,9 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         }
         if (!visual_state::property(property)) continue;
         if (!visual_state::parse(property,text,value)) throw std::range_error("Invalid visual state");
-        if (property == UI_PROPERTY_VISIBILITY) node->visibility = ui_visibility(value.integer);
+        if (corners::property(property)) {
+            (property == UI_PROPERTY_CORNER_MODE ? node->corner_mode : node->child_corner_mode) = ui_corner_mode(value.integer);
+        } else if (property == UI_PROPERTY_VISIBILITY) node->visibility = ui_visibility(value.integer);
         else if (property == UI_PROPERTY_IS_FOCUS_SCOPE) { node->is_focus_scope = value.integer != 0; node->logical_focus_id = 0; }
         else if (property == UI_PROPERTY_IS_TAB_STOP) node->is_tab_stop = value.integer != 0;
         else if (property == UI_PROPERTY_TAB_INDEX) node->tab_index = static_cast<int>(value.integer);
@@ -2622,9 +2633,13 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         else node->hit_test_visible = value.integer != 0;
         properties::written(*node,property);
     }
-    if (node->kind == UI_BORDER) for (const auto& [name, text] : element.properties) {
+    if (auto window = element.properties.find(".WindowCornerMode"); window != element.properties.end()) {
+        if (parent || !corners::parse(window->second, node->window_corner_mode)) throw std::range_error("Invalid window corner mode");
+    }
+    if (corners::supported(node->kind)) for (const auto& [name, text] : element.properties) {
         ui_property property;
         if (!properties::find(name, property) || !border::property(property)) continue;
+        if (!devtools::attribute_allowed(node->kind, name)) throw std::range_error("Unsupported appearance property");
         BindingValue value;
         if (binding_parse_value(text, border::kind(property), value) != UI_OK || !border::valid(property, value.value))
             throw std::range_error("Invalid Border property");
@@ -3348,19 +3363,15 @@ static bool accepts_text(ui_node_kind kind);
 template<class Entry, class Object>
 static bool valid_fleck_exports(ui_app* app, const Entry* entries, size_t count, Object* Entry::* object)
 {
-    if (count > 512 || (count && !entries)) {
-        return false;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        const auto& entry = entries[i];
-        if (!entry.name || !binding_path(entry.name) ||
-            !(entry.*object) || (entry.*object)->owner != app ||
-            std::any_of(entries, entries + i, [&](const Entry& other) {
-                return std::string_view(other.name) == entry.name;
-            })) {
-            return false;
+    if (count && !entries) return false;
+    try {
+        std::set<std::string_view> names;
+        for (size_t i = 0; i < count; ++i) {
+            const auto& entry = entries[i];
+            if (!entry.name || !binding_path(entry.name) || !(entry.*object) ||
+                (entry.*object)->owner != app || !names.insert(entry.name).second) return false;
         }
-    }
+    } catch (const std::bad_alloc&) { return false; }
     return true;
 }
 
@@ -3603,9 +3614,6 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                         removed_items = true;
                         if (updated_layout->expanded == item->id) { updated_layout->expanded.clear(); }
                     }
-                }
-                if (declared_dock->items.size() + programmatic_items.size() > 512) {
-                    throw std::range_error("Too many Dock items after live refresh");
                 }
                 refreshed_items.resize(declared_dock->items.size() + programmatic_items.size());
                 if (removed_items) { docking::normalize(*updated_layout); }
@@ -4093,6 +4101,7 @@ ui_result ui_app_queue_fleck_refresh(ui_app* app, const char* utf8, size_t lengt
     if (!app->opened || app->closing || !app->fleck_page.source || app->root != app->fleck_page.root) { return UI_ERROR_INVALID_STATE; }
     try {
         ui_app::QueuedFleckRefresh request{std::string(utf8, length), app->fleck_page.source->page_id, model ? model->debug_id : 0};
+        if (app->queued_fleck_refresh) ++app->usage.replaced_refreshes;
         app->queued_fleck_refresh = std::move(request);
         ++app->fleck_queue_generation;
         return UI_OK;
@@ -4245,7 +4254,7 @@ ui_result ui_app_set_window_options(ui_app* app, const char* title, uint32_t wid
     if (app->opened || app->closing) {
         return UI_ERROR_INVALID_STATE;
     }
-    if (!title || width == 0 || height == 0 || width > 4096 || height > 4096) {
+    if (!title || !resource_limits::dimensions(width,height)) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     try {
@@ -5463,6 +5472,9 @@ ui_result ui_app_poll(ui_app* app, uint32_t timeout_ms)
                     app->animation_completed(item.node,item.property,app->animation_context);
             }
             for (const auto& item : posted) {
+                // The batch owns its work independently of the model registry.
+                struct PostScope { ui_app* app; ~PostScope() { app->in_post = false; } } post{app};
+                app->in_post = true;
                 try { if (!item.cancellation || !item.cancellation->load()) { item.work(item.context); } }
                 catch (...) { binding_app_error(app, UI_ERROR_INVALID_STATE); }
                 if (item.release) { item.release(item.context); }
@@ -5649,9 +5661,9 @@ ui_result ui_node_get_layout_value(const ui_node* node, ui_property property, ui
 
 ui_result ui_node_set_height(ui_node* node, int32_t height)
 {
-    if (height < -1 || height > 4096) return UI_ERROR_INVALID_ARGUMENT;
+    if (height < -1 || height > visual_layout::maximum_extent) return UI_ERROR_INVALID_ARGUMENT;
     if (node && !node->applying_property) { ui_binding_value v{}; v.kind = UI_VALUE_INT; v.integer = height; return ui_node_set_property(node, UI_PROPERTY_HEIGHT, &v); }
-    if (!node || height < -1 || height > 4096) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (!node || height < -1 || height > visual_layout::maximum_extent) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = check(node->owner); status != UI_OK) { return status; }
     binding_detach(*node, UI_PROPERTY_HEIGHT);
     properties::written(*node, UI_PROPERTY_HEIGHT);
@@ -5734,7 +5746,7 @@ ui_result ui_node_set_z_index(ui_node* node, int32_t value) {
 
 ui_result ui_grid_set_tracks(ui_node* node, const ui_grid_track* rows, uint32_t row_count,
                              const ui_grid_track* columns, uint32_t column_count) {
-    if (!node || node->kind != UI_GRID || row_count > 256 || column_count > 256 ||
+    if (!node || node->kind != UI_GRID ||
         (row_count && !rows) || (column_count && !columns)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
     auto convert = [](const ui_grid_track* source, unsigned count, std::vector<grid_layout::Track>& output) {
@@ -5863,7 +5875,7 @@ ui_result ui_grid_set_shared_size_group(ui_node* grid, ui_orientation axis, uint
 }
 
 ui_result ui_node_set_grid_cell(ui_node* node, uint32_t row, uint32_t column, uint32_t rows, uint32_t columns) {
-    if (!node || row >= 256 || column >= 256 || !rows || !columns || rows > 256 || columns > 256)
+    if (!node || !rows || !columns)
         return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
     node->grid.cell = {row,column,rows,columns};
@@ -6138,14 +6150,14 @@ void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count)
 
 ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* columns,uint32_t count)
 {
-    if (!grid || grid->kind!=UI_DATA_GRID || (count && !columns) || count>512) return UI_ERROR_INVALID_ARGUMENT;
+    if (!grid || grid->kind!=UI_DATA_GRID || (count && !columns)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(grid->owner);status!=UI_OK) return status;
     try {
         auto table = std::make_unique<DataGridState>();
         table->automatic = !count;
         for (uint32_t i=0;i<count;++i) {
             const auto& col = columns[i];
-            if (!col.path || !binding_path(col.path) || !std::isfinite(col.width) || col.width<16 || col.width>4096 || col.editable>1)
+            if (!col.path || !binding_path(col.path) || !std::isfinite(col.width) || col.width<16 || col.width>visual_layout::maximum_extent || col.editable>1)
                 return UI_ERROR_INVALID_ARGUMENT;
             table->columns.push_back({col.path,utf8_text::decode(col.header ? col.header : col.path),col.width,col.editable!=0});
         }
@@ -6158,6 +6170,23 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
       catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
 }
 
+ui_result ui_data_grid_set_cell_provider(ui_node* grid, ui_data_grid_cell_provider provider, void* context)
+{
+    if (!grid || grid->kind != UI_DATA_GRID) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    if (!grid->table || grid->table->automatic) return UI_ERROR_INVALID_STATE;
+    auto& table = *grid->table;
+    table.order.clear();
+    table.sorted_models.clear();
+    table.provider = provider;
+    table.provider_context = context;
+    table.sort_path.clear();
+    table.sorted_revision = -1;
+    grid->realized_source_id = 0;
+    queue_items_refresh(*grid);
+    return UI_OK;
+}
+
 ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t descending)
 {
     if (!grid || grid->kind!=UI_DATA_GRID || descending>1) return UI_ERROR_INVALID_ARGUMENT;
@@ -6165,6 +6194,7 @@ ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t desc
     if (!grid->table || column>=grid->table->columns.size()) return UI_ERROR_INVALID_ARGUMENT;
     try {
         auto& table=*grid->table;
+        if (table.provider) return UI_ERROR_INVALID_STATE;
         table.sort_path=table.columns[column].path;
         table.descending=descending!=0;
         table.sorted_revision=-1;
@@ -6217,7 +6247,7 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
 
 ui_result ui_data_grid_set_column_width(ui_node* grid,uint32_t column,double width)
 {
-    if (!grid || grid->kind!=UI_DATA_GRID || !std::isfinite(width) || width<16 || width>4096) return UI_ERROR_INVALID_ARGUMENT;
+    if (!grid || grid->kind!=UI_DATA_GRID || !std::isfinite(width) || width<16 || width>visual_layout::maximum_extent) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(grid->owner);status!=UI_OK) return status;
     if (!grid->table || column>=grid->table->columns.size()) return UI_ERROR_INVALID_ARGUMENT;
     grid->table->columns[column].width = width;
@@ -6256,7 +6286,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             for (auto* node : host.children) existing.emplace(node->collection_item_id,node);
         }
         std::vector<ui_node*> next;
-        struct NewRow { size_t position; uint64_t identity; std::wstring text; ui_model* context; };
+        struct NewRow { size_t position; uint64_t identity; std::wstring text; ui_model* context; uint32_t index; };
         std::vector<NewRow> additions;
         unsigned index = host.value;
         if (source) {
@@ -6276,7 +6306,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     next.push_back(found->second);
                     retired.erase(found->second);
                 } else {
-                    additions.push_back({next.size(),item.identity,utf8_text::decode(item.text),item.model});
+                    additions.push_back({next.size(),item.identity,utf8_text::decode(item.text),item.model,first+i});
                     next.push_back(nullptr);
                 }
             }
@@ -6304,6 +6334,20 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 if (auto selected = host.item_templates_by_label.find(additions[i].text); selected != host.item_templates_by_label.end())
                     visual = selected->second;
                 if (!visual) continue;
+                if (host.kind == UI_DATA_GRID && !model && host.table->provider) {
+                    auto row = std::make_shared<fleck::Element>(*visual);
+                    const auto& table = *host.table;
+                    struct ReadScope { ui_app* app; ~ReadScope() { app->reading_cell = false; } } scope{app};
+                    app->reading_cell = true;
+                    for (size_t j = 0; j < row->children.size(); ++j) {
+                        auto& cell = row->children[j];
+                        const auto* value = table.provider(table.provider_context, additions[i].identity,
+                                                           additions[i].index, table.columns[table.first + j].path.c_str());
+                        cell.bindings.clear();
+                        cell.text = value ? value : "";
+                    }
+                    visual = std::move(row);
+                }
                 if (host.kind==UI_DATA_GRID && model) {
                     auto editable = std::make_shared<fleck::Element>(*visual);
                     for (size_t index=0;index<editable->children.size();++index) {
@@ -6593,7 +6637,7 @@ ui_result ui_app_register_image_rgba(ui_app* app, const char* key, const uint8_t
 {
     if (const auto status = check(app); status != UI_OK) { return status; }
     if (!key || !*key || std::string_view(key).size() > 1024 || !rgba ||
-        !width || !height || width > 4096 || height > 4096) { return UI_ERROR_INVALID_ARGUMENT; }
+        !resource_limits::dimensions(width,height,resource_limits::image_axis)) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         (void)utf8_text::decode(key);
         GalleryImage image;
@@ -6611,7 +6655,7 @@ ui_result ui_app_register_image_rgba(ui_app* app, const char* key, const uint8_t
 static ui_result set_image_pixels(ui_node* node, const uint8_t* rgb, uint32_t width, uint32_t height, unsigned channels)
 {
     if (!node || (node->kind != UI_IMAGE && node->kind != UI_ICON && node->kind != UI_ICON_BUTTON) ||
-        !rgb || !width || !height || width > 4096 || height > 4096) {
+        !rgb || !resource_limits::dimensions(width,height,resource_limits::image_axis)) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     if (const auto status = check(node->owner); status != UI_OK) {
@@ -6907,7 +6951,7 @@ ui_result ui_text_source_create(ui_app* app, const char* utf8, ui_text_source** 
     if (!utf8) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
-    if (app->closing || app->sources.size() >= 512) {
+    if (app->closing) {
         return UI_ERROR_INVALID_STATE;
     }
     try {
@@ -7075,7 +7119,7 @@ ui_result ui_command_create(ui_app* app, ui_node_action action, void* context, u
     if (!action) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
-    if (app->closing || app->stopping || app->dispatching || app->commands.size() >= 512) {
+    if (app->closing || app->stopping || app->dispatching) {
         return UI_ERROR_INVALID_STATE;
     }
     try {
@@ -7198,6 +7242,25 @@ ui_result ui_app_set_theme(ui_app* app, const ui_theme* theme)
         if (app->dirty || custom) { dock_app_dirty(app); }
     }
     return status;
+}
+
+ui_result ui_app_set_corner_mode(ui_app* app, ui_corner_mode mode)
+{
+    if (auto status = check(app); status != UI_OK) return status;
+    if (mode < UI_CORNER_INHERIT || mode > UI_CORNER_ADAPTIVE) return UI_ERROR_INVALID_ARGUMENT;
+    if (app->corner_mode != mode) {
+        app->corner_mode = mode;
+        dock_app_dirty(app);
+    }
+    return UI_OK;
+}
+
+ui_result ui_app_get_corner_mode(const ui_app* app, ui_corner_mode* mode)
+{
+    if (!mode) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    *mode = app->corner_mode;
+    return UI_OK;
 }
 
 ui_result ui_app_set_builtin_theme(ui_app* app, ui_builtin_theme theme, uint32_t dark, uint32_t compact)
@@ -7411,6 +7474,40 @@ ui_result ui_app_activate_button(ui_app* app)
     return UI_OK;
 }
 
+ui_result ui_app_get_resource_limits(ui_app* app, ui_resource_limits* limits)
+{
+    if (!limits || limits->struct_size < sizeof(*limits)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    *limits = app->limits;
+    return UI_OK;
+}
+
+ui_result ui_app_set_resource_limits(ui_app* app, const ui_resource_limits* limits)
+{
+    if (!limits || limits->struct_size < sizeof(*limits) || !limits->post_capacity ||
+        !limits->host_input_bytes || limits->host_input_bytes > INT32_MAX) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    std::lock_guard lock(app->post_mutex);
+    if (limits->post_capacity < app->posted.size() ||
+        (limits->model_capacity && limits->model_capacity < app->models.size())) return UI_ERROR_INVALID_STATE;
+    app->limits = *limits;
+    app->limits.struct_size = sizeof(*limits);
+    return UI_OK;
+}
+
+ui_result ui_app_get_resource_usage(ui_app* app, ui_resource_usage* usage)
+{
+    if (!usage || usage->struct_size < sizeof(*usage)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    std::lock_guard lock(app->post_mutex);
+    *usage = app->usage;
+    usage->models = app->models.size();
+    usage->sources = app->sources.size();
+    usage->commands = app->commands.size();
+    usage->posts = static_cast<uint32_t>(app->posted.size());
+    return UI_OK;
+}
+
 ui_result ui_app_post(ui_app* app, ui_post_callback work, void* context, ui_post_callback release)
 {
     return ui_app_post_cancellable(app, async_command_token(app), work, context, release);
@@ -7422,8 +7519,12 @@ ui_result ui_app_post_cancellable(ui_app* app, const ui_cancellation_token* toke
     try {
         std::lock_guard lock(app->post_mutex);
         if (app->stopping || ui_cancellation_requested(token)) { return UI_CANCELLED; }
-        if (app->posted.size() >= 1024) { return UI_ERROR_INVALID_STATE; }
+        if (app->posted.size() >= app->limits.post_capacity) {
+            ++app->usage.rejected_posts;
+            return UI_ERROR_INVALID_STATE;
+        }
         app->posted.push_back({work, release, context, token ? token->requested : nullptr});
+        app->usage.peak_posts = std::max(app->usage.peak_posts, static_cast<uint32_t>(app->posted.size()));
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
@@ -7542,6 +7643,7 @@ void devtools::report(ui_node& node, ui_model* model, const ui_binding_options& 
         if (found == app->diagnostics.end()) {
             if (app->diagnostics.size() == 2048) {
                 auto retired = std::find_if(app->diagnostics.begin(), app->diagnostics.end(), [](const auto& d) { return !d.active; });
+                ++app->usage.evicted_diagnostics;
                 app->diagnostics.erase(retired == app->diagnostics.end() ? app->diagnostics.begin() : retired);
             }
             app->diagnostics.emplace_back();
@@ -8045,6 +8147,7 @@ ui_result ui_app_get_debug_snapshot(ui_app* app, char* output, size_t* size)
 }
 std::vector<std::unique_ptr<ui_command>>& async_app_commands(ui_app* app) { return app->commands; }
 bool async_app_set_dispatching(ui_app* app, bool dispatching) { return std::exchange(app->dispatching, dispatching); }
+std::set<ui_model*>& binding_collections(ui_app* app) { return app->collections; }
 std::vector<std::unique_ptr<ui_node>>& binding_app_nodes(ui_app* app) { return app->nodes; }
 void queue_items_refresh(ui_node& node)
 {
@@ -8181,12 +8284,17 @@ ui_result ui_model_create(ui_app* app, ui_model** out_model)
     if (!out_model) { return UI_ERROR_INVALID_ARGUMENT; }
     *out_model = nullptr;
     if (const auto status = check(app); status != UI_OK) { return status; }
-    if (app->models.size() >= 512) { return UI_ERROR_INVALID_STATE; }
     try {
+        if (app->limits.model_capacity && app->models.size() >= app->limits.model_capacity) {
+            ++app->usage.rejected_models;
+            return UI_ERROR_INVALID_STATE;
+        }
         auto model = std::make_unique<ui_model>();
         model->debug_id = devtools::next_id(app);
         model->owner = app;
+        model->registry_index = app->models.size();
         app->models.push_back(std::move(model));
+        app->usage.peak_models = std::max<uint64_t>(app->usage.peak_models, app->models.size());
         *out_model = app->models.back().get();
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -8196,7 +8304,10 @@ ui_result ui_model_destroy(ui_model* model)
     if (!model) { return UI_ERROR_INVALID_ARGUMENT; }
     auto* app = model->owner;
     if (const auto status = check(app); status != UI_OK) { return status; }
-    if (model->callbacks || model->notifying || app->dispatching) { return UI_ERROR_INVALID_STATE; }
+    if (model->callbacks || model->notifying || (app->dispatching && !app->in_post)) return UI_ERROR_INVALID_STATE;
+    // Detach synchronously before a C++/managed owner releases its callback context.
+    // Nested callbacks during cancellation must not recursively retire the same model.
+    struct RestorePost { bool& active; bool saved; ~RestorePost() { active = saved; } } guard{app->in_post, std::exchange(app->in_post, false)};
     std::vector<ui_command*> bound_commands;
     for (auto& command : app->commands) {
         if (async_uses_model(*command,model) || (command->run && std::any_of(app->nodes.begin(), app->nodes.end(), [&](const auto& node) {
@@ -8213,8 +8324,8 @@ ui_result ui_model_destroy(ui_model* model)
     });
     for (auto* command : bound_commands) { binding_app_error(app, ui_command_cancel(command)); }
     for (auto* command : bound_commands) { async_command_dispose(*command); }
-    for (const auto& owner : app->models) {
-        if (!owner->collection) continue;
+    app->collections.erase(model);
+    for (const auto* owner : app->collections) {
         for (auto& item : owner->collection->items)
             if (item.model == model) item.model = nullptr;
     }
@@ -8227,7 +8338,13 @@ ui_result ui_model_destroy(ui_model* model)
         }
     }
     for (auto& source : app->sources) { std::erase_if(source->property_observers, [&](const auto& observer) { return observer.first == model; }); }
-    std::erase_if(app->models, [&](const auto& m) { return m.get() == model; });
+    // Pop only after detaching the model. Observer callbacks see a consistent registry.
+    auto removed = std::move(app->models[model->registry_index]);
+    if (model->registry_index + 1 != app->models.size()) {
+        app->models.back()->registry_index = model->registry_index;
+        app->models[model->registry_index] = std::move(app->models.back());
+    }
+    app->models.pop_back();
     return UI_OK;
 }
 ui_result ui_node_set_enabled(ui_node* node, uint32_t enabled)
@@ -8421,8 +8538,7 @@ ui_result ui_host_resize(ui_app* app, uint32_t width, uint32_t height, uint32_t 
     if (!view.valid) { return UI_ERROR_INVALID_STATE; }
     if (const auto status = check_host(app); status != UI_OK) { return status; }
     // Bound pixel allocation and integer layout arithmetic for untrusted hosts.
-    if (!width || !height || width > 8192 || height > 8192 ||
-        uint64_t(width) * height > 16777216 || dpi < 48 || dpi > 768) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (!resource_limits::dimensions(width,height) || dpi < 48 || dpi > 768) { return UI_ERROR_INVALID_ARGUMENT; }
     if (app->width != int(width) || app->height != int(height) || app->dpi != dpi) {
         app->hosted_window.scale(app->dpi, dpi);
         if (app->dock_window && app->workspace) {
@@ -8541,8 +8657,8 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
                         bounds.x += x - frame.grab_x; bounds.y += y - frame.grab_y;
                         app->dirty = true;
                     } else if (action == UI_POINTER_MOVE && frame.drag == 2) {
-                        bounds.width = app->width = std::clamp(frame.drag_origin.width + x - frame.grab_x, 160, 4096);
-                        bounds.height = app->height = std::clamp(frame.drag_origin.height + y - frame.grab_y, 100, 4096);
+                        bounds.width = app->width = std::clamp(frame.drag_origin.width + x - frame.grab_x, 160, int(resource_limits::surface_axis));
+                        bounds.height = app->height = std::clamp(frame.drag_origin.height + y - frame.grab_y, 100, std::min(int(resource_limits::surface_axis), int(resource_limits::pixels / bounds.width)));
                         app->dirty = true;
                     } else if (action == UI_POINTER_UP) {
                         const auto pressed = std::exchange(app->chrome_pressed, UI_DOCK_PART_COUNT);
@@ -8732,7 +8848,7 @@ ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
     ui_host_text_state state{}; state.struct_size = sizeof(state); state.version = 1;
     if (const auto status = ui_host_text_read(app, &state); status != UI_OK) { return status; }
     if (!state.active || state.session != session || state.revision != revision) { return UI_ERROR_INVALID_STATE; }
-    if ((!utf8 && size) || size > 1024 * 1024 || first > last || backward > 1) { return UI_ERROR_INVALID_ARGUMENT; }
+    if ((!utf8 && size) || size > app->limits.host_input_bytes || first > last || backward > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         auto text = hosted_text::decode(std::string_view(utf8 ? utf8 : "", size));
         if (!state.multiline && text.find_first_of(L"\r\n") != std::wstring::npos) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -8773,7 +8889,7 @@ ui_result ui_host_text_preview(ui_app* app, uint32_t session, uint32_t revision,
     ui_host_text_state state{}; state.struct_size = sizeof(state); state.version = 1;
     if (const auto status = ui_host_text_read(app, &state); status != UI_OK) { return status; }
     if (!state.active || state.session != session || state.revision != revision) { return UI_ERROR_INVALID_STATE; }
-    if ((!utf8 && size) || size > 1024 * 1024 || first > last || backward > 1 || composition_first > composition_last) {
+    if ((!utf8 && size) || size > app->limits.host_input_bytes || first > last || backward > 1 || composition_first > composition_last) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     try {

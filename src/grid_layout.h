@@ -41,7 +41,7 @@ inline bool parse_tracks(std::string_view text, std::vector<Track>& result) {
         auto token = text.substr(0, comma);
         while (!token.empty() && token.front() == ' ') token.remove_prefix(1);
         while (!token.empty() && token.back() == ' ') token.remove_suffix(1);
-        if (token.empty() || tracks.size() == 256) return false;
+        if (token.empty() || tracks.size() == UINT32_MAX) return false;
         Track track;
         const auto suffix = token.find('@');
         if (suffix != token.npos) {
@@ -85,10 +85,9 @@ inline bool assign(Settings& settings, bool grid, std::string_view name, std::st
     auto parsed = std::from_chars(value.data(),end,number);
     if (parsed.ec != std::errc{} || parsed.ptr != end) return false;
     if (name == "Grid.Row" || name == "Grid.Column") {
-        if (number >= 256) return false;
         (name == "Grid.Row" ? settings.cell.row : settings.cell.column) = number;
     } else {
-        if (number == 0 || number > 256) return false;
+        if (number == 0) return false;
         (name == "Grid.RowSpan" ? settings.cell.rows : settings.cell.columns) = number;
     }
     return true;

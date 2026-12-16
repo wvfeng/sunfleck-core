@@ -25,10 +25,7 @@ void paint(const BorderStyle& style, layout::Rect area, layout::Rect clip, unsig
     auto r = style.radius, t = style.thickness;
     for (auto& v : r) v *= scale;
     for (auto& v : t) v *= scale;
-    double factor = 1;
-    for (auto pair : {std::pair{width, r[0] + r[1]}, {width, r[3] + r[2]}, {height, r[0] + r[3]}, {height, r[1] + r[2]}})
-        if (pair.second > 0) factor = std::min(factor, pair.first / pair.second);
-    for (auto& v : r) v *= factor;
+    r = fit(r, width, height);
     const RoundedBox outer{double(area.left), double(area.top), double(area.right), double(area.bottom), r, r};
     RoundedBox inner{area.left + t[0], area.top + t[1], area.right - t[2], area.bottom - t[3], r, r};
     for (unsigned i = 0; i < 4; ++i) {

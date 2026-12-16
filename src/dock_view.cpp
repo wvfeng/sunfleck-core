@@ -1,4 +1,5 @@
 #include "dock.h"
+#include "resource_limits.h"
 #include "fleck.h"
 #include "utf8_text.h"
 #include <cmath>
@@ -89,7 +90,7 @@ ui_result ui_draw_text(ui_draw_context* draw, ui_rect bounds, const char* text, 
 }
 ui_result ui_draw_image(ui_draw_context* draw, ui_rect bounds, const uint8_t* rgba, uint32_t width, uint32_t height)
 {
-    if (!draw || !valid(bounds) || !rgba || !width || !height || width > 4096 || height > 4096 || !bounds.width || !bounds.height) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (!draw || !valid(bounds) || !rgba || !resource_limits::dimensions(width,height,resource_limits::image_axis) || !bounds.width || !bounds.height) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         const auto r = intersect(rect(bounds), draw->clips.back());
         for (int y = r.top; y < r.bottom; ++y) {

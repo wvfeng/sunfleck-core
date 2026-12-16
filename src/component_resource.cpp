@@ -1,4 +1,5 @@
 #include "components.h"
+#include "resource_limits.h"
 #include "dock_json.h"
 #include "ui_tree.h"
 #include <bit>
@@ -226,14 +227,14 @@ struct Reader {
         n.source_uri = string();
         n.offset = number();
         n.location.element = span();
-        for (auto size = count(256); size; --size) {
+        for (auto size = count(resource_limits::attributes); size; --size) {
             devtools::Attribute a;
             a.name = string(128);
             a.range = span();
             a.value = span();
             n.location.attributes.push_back(std::move(a));
         }
-        for (auto size = count(16384); size; --size) {
+        for (auto size = count(resource_limits::compiled_bytes / 8); size; --size) {
             auto name = string(256);
             auto value = string(1024 * 1024);
             if (!n.properties.emplace(name, value).second) {
@@ -241,16 +242,16 @@ struct Reader {
             }
         }
         std::set<std::string> targets;
-        for (auto size = count(256); size; --size) {
+        for (auto size = count(resource_limits::attributes); size; --size) {
             fleck::Binding b;
             auto property = number();
-            b.path = string(128);
+            b.path = string(resource_limits::path_bytes);
             b.format = string();
             auto mode = number();
             auto trigger = number();
             auto source = number();
             b.target = string(128);
-            if (property > UI_PROPERTY_SOURCE || mode > UI_BIND_DEFAULT ||
+            if (property > UI_PROPERTY_CHILD_CORNER_MODE || mode > UI_BIND_DEFAULT ||
                 trigger > UI_UPDATE_LOST_FOCUS ||
                 source > fleck::Binding::Ancestor ||
                 !binding_path(b.path)) {
@@ -297,7 +298,7 @@ struct Reader {
                      auto index = std::string_view(property.first).substr(path ? 10 : 11);
                      unsigned order = 0;
                      auto result = std::from_chars(index.data(),index.data()+index.size(),order);
-                     return result.ec != std::errc{} || result.ptr != index.data()+index.size() || order >= 512 ||
+                     return result.ec != std::errc{} || result.ptr != index.data()+index.size() || order >= resource_limits::expanded_items ||
                             (path && !binding_path(property.second));
                  }
                  if (property.first.starts_with(".Trigger.")) {
@@ -334,13 +335,13 @@ struct Reader {
                      auto index = std::string_view(property.first).substr(dot+1);
                      uint32_t column;
                      auto parsed = std::from_chars(index.data(),index.data()+index.size(),column);
-                     if (parsed.ec!=std::errc{} || parsed.ptr!=index.data()+index.size() || column>=512) return true;
+                     if (parsed.ec!=std::errc{} || parsed.ptr!=index.data()+index.size() || column==UINT32_MAX) return true;
                      auto name = property.first.substr(0,dot);
                      if (name==".ColumnPath") return !binding_path(property.second);
                      if (name==".ColumnHeader") return false;
                      if (name==".ColumnReadOnly") return property.second!="true";
                      double width;
-                     return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || width<16 || width>4096;
+                     return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || width<16 || width>visual_layout::maximum_extent;
                  }
                  if (property.first==".ChildrenPath" || property.first==".TreeLabelPath") return n.kind!=UI_TREE_VIEW || !binding_path(property.second);
                  if (property.first==".ItemTemplate") return !devtools::attribute_allowed(n.kind,"ItemsSource");
@@ -399,6 +400,10 @@ struct Reader {
                      grid_layout::Settings parsed;
                      return !grid_layout::assign(parsed,n.kind==UI_GRID,property.first,property.second);
                  }
+                 if (property.first == ".WindowCornerMode") {
+                     ui_corner_mode mode;
+                     return !corners::parse(property.second, mode);
+                 }
                  if (property.first == "DataContext") return property.second != "null";
                  if (property.first == "Source") return n.kind != UI_IMAGE || property.second.size() > 1024;
                  if ((n.kind == UI_DOCK_DOCUMENT || n.kind == UI_DOCK_TOOL) &&
@@ -411,9 +416,9 @@ struct Reader {
                      ui_binding_value font{}; return !text_format::parse(target,property.second,font);
                  }
                  if (properties::find(property.first,target) && visual_state::property(target)) {
-                     ui_binding_value state{}; return !visual_state::parse(target,property.second,state);
+                     ui_binding_value state{}; return !devtools::attribute_allowed(n.kind,property.first) || !visual_state::parse(target,property.second,state);
                  }
-                 return n.kind != UI_BORDER || !properties::find(property.first, target) || !border::property(target) ||
+                 return !devtools::attribute_allowed(n.kind, property.first) || !properties::find(property.first, target) || !border::property(target) ||
                      binding_parse_value(property.second, border::kind(target), parsed) != UI_OK || !border::valid(target, parsed.value);
              }) || (std::any_of(n.bindings.begin(), n.bindings.end(), [&](const auto& binding) {
                  return n.properties.contains(properties::name(binding.property));
@@ -434,11 +439,11 @@ struct Reader {
         p.target_name = string(64);
         p.source_uri = string();
         p.component_manifest = string(1024 * 1024);
-        p.title = string();
+        p.title = string(resource_limits::mib);
         p.model = string(128);
         p.width = int(number());
         p.height = int(number());
-        if (p.width < 1 || p.height < 1 || p.width > 4096 || p.height > 4096 ||
+        if (!resource_limits::dimensions(p.width,p.height) ||
             (p.document_kind != "Window" && p.document_kind != "UserControl" &&
              p.document_kind != "ControlTemplate")) {
             throw std::range_error("Invalid component document");
@@ -493,7 +498,7 @@ std::string fleck::compile_components(const Page &page) {
     Writer<> writer;
     writer.append(resource_magic);
     writer.page(page);
-    if (writer.bytes.size() > 9 * 1024 * 1024) {
+    if (writer.bytes.size() > resource_limits::compiled_bytes) {
         throw std::range_error("Component resource exceeds 9 MiB");
     }
     return writer.bytes;
@@ -502,11 +507,11 @@ uint64_t fleck::resource_fingerprint(const Page& page) {
     Writer<true> writer;
     writer.append(resource_magic);
     writer.page(page);
-    if (writer.length > 9 * 1024 * 1024) throw std::range_error("Component resource exceeds 9 MiB");
+    if (writer.length > resource_limits::compiled_bytes) throw std::range_error("Component resource exceeds 9 MiB");
     return writer.hash;
 }
 fleck::Page fleck::read_components(std::string_view bytes) {
-    if (!bytes.starts_with(resource_magic) || bytes.size() > 9 * 1024 * 1024) {
+    if (!bytes.starts_with(resource_magic) || bytes.size() > resource_limits::compiled_bytes) {
         throw std::range_error("Invalid component resource");
     }
     Reader reader{bytes.substr(6), true, true};

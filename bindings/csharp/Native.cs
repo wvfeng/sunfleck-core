@@ -55,6 +55,15 @@ internal static unsafe partial class Native
     [DllImport(Library, EntryPoint = "ui_app_set_theme", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result SetTheme(nint app, in Theme theme);
 
+    [DllImport(Library, EntryPoint = "ui_app_set_corner_mode", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetCornerMode(nint app, CornerMode mode);
+
+    [DllImport(Library, EntryPoint = "ui_app_get_corner_mode", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result GetCornerMode(nint app, out CornerMode mode);
+
+    [DllImport(Library, EntryPoint = "ui_resolve_corner_radius", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern double ResolveCornerRadius(double parent, double baseRadius, double distance, CornerMode mode);
+
     [DllImport(Library, EntryPoint = "ui_app_set_builtin_theme", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result SetBuiltinTheme(nint app, BuiltinTheme theme, uint dark, uint compact);
 

@@ -30,6 +30,10 @@ public abstract partial class FrameworkElement
             var raw = Node.GetProperty(property.Target.Value);
             return typeof(T).IsEnum ? (T)Enum.ToObject(typeof(T), raw!) : (T)raw!;
         }
+        if (property.Target is PropertyTarget.CornerMode or PropertyTarget.ChildCornerMode)
+        {
+            return (T)(object)(CornerMode)(long)Node.GetProperty(property.Target.Value)!;
+        }
         if (property.Target == PropertyTarget.Visibility) { return (T)(object)(Visibility)(long)Node.GetProperty(PropertyTarget.Visibility)!; }
         if (property.Target is PropertyTarget.IsFocusScope or PropertyTarget.IsTabStop or PropertyTarget.IsHitTestVisible or PropertyTarget.ClipToBounds or PropertyTarget.Opacity or PropertyTarget.RenderTransform or PropertyTarget.RenderTransformOrigin or PropertyTarget.LayoutTransform) { return (T)Node.GetProperty(property.Target.Value)!; }
         if (property.Target is >= PropertyTarget.Background and <= PropertyTarget.CornerRadius) { return (T)Node.GetProperty(property.Target.Value)!; }
@@ -54,6 +58,8 @@ public abstract partial class FrameworkElement
         if (property.Target is >= PropertyTarget.Spacing and <= PropertyTarget.Weight) { Node.SetProperty(property.Target.Value, value); return; }
         if (property.Target is >= PropertyTarget.Width and <= PropertyTarget.VerticalAlignment) { Node.SetLayoutValue(property.Target.Value, value!); return; }
         switch (property.Target) {
+            case PropertyTarget.CornerMode:
+            case PropertyTarget.ChildCornerMode:
             case PropertyTarget.ItemsSource:
             case PropertyTarget.Source:
                 Node.SetProperty(property.Target.Value, value);

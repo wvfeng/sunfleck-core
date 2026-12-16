@@ -62,7 +62,7 @@ public sealed partial class App : IDisposable
     public unsafe void RegisterImageRgba(string key, ReadOnlySpan<byte> rgba, uint width, uint height)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        if (width is 0 or > 4096 || height is 0 or > 4096 || rgba.Length != (int)(width * height * 4))
+        if (width is 0 or > 16384 || height is 0 or > 16384 || (ulong)width * height > 16777216 || rgba.Length != (int)(width * height * 4))
         {
             throw new ArgumentException("The RGBA buffer must contain four bytes per image pixel.", nameof(rgba));
         }
@@ -180,6 +180,19 @@ public sealed partial class App : IDisposable
 
     public void SetStyle(bool dark, bool compact = false)
         => SunfleckException.Check(Native.SetStyle(Handle, dark ? 1u : 0u, compact ? 1u : 0u));
+
+    public CornerMode CornerMode
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetCornerMode(Handle, out var mode));
+            return mode;
+        }
+        set => SunfleckException.Check(Native.SetCornerMode(Handle, value));
+    }
+
+    public static double ResolveCornerRadius(double parent, double baseRadius, double distance, CornerMode mode)
+        => Native.ResolveCornerRadius(parent, baseRadius, distance, mode);
 
     public void SetTheme(BuiltinTheme theme, bool dark = false, bool compact = false)
     {

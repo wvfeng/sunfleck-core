@@ -41,6 +41,7 @@ struct TextCollection {
     int64_t revision = 0;
 };
 struct ui_model {
+    size_t registry_index = 0;
     std::weak_ptr<ElementPropertySource> element_owner;
     std::unique_ptr<TextCollection> collection;
     std::vector<std::weak_ptr<ModelObserver>> observers;
@@ -66,6 +67,7 @@ struct ui_model {
     std::map<std::string,std::vector<std::string>,std::less<>> dependents;
 };
 ui_result binding_app_check(ui_app* app);
+std::set<ui_model*>& binding_collections(ui_app* app);
 std::vector<std::unique_ptr<ui_node>>& binding_app_nodes(ui_app* app);
 void binding_app_dirty(ui_app* app);
 ui_result binding_apply_text(ui_node& node, const std::wstring& text);

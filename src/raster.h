@@ -26,5 +26,11 @@ void rounded(std::vector<FillRectCommand>& commands, layout::Rect area, layout::
 void clip_rounded(std::vector<FillRectCommand>& commands, size_t first, layout::Rect area, int radius);
 void glass(std::vector<FillRectCommand>& commands, layout::Rect area, layout::Rect clip,
            std::array<std::uint8_t, 4> tint, std::array<std::uint8_t, 4> edge,
-           unsigned dpi, int radius);
+           unsigned dpi, std::array<int, 4> radius);
+inline void glass(std::vector<FillRectCommand>& commands, layout::Rect area, layout::Rect clip,
+                  std::array<std::uint8_t, 4> tint, std::array<std::uint8_t, 4> edge, unsigned dpi, int radius) {
+    glass(commands, area, clip, tint, edge, dpi, {radius, radius, radius, radius});
+}
+void rounded(std::vector<FillRectCommand>& commands, layout::Rect area, layout::Rect clip,
+             std::array<std::uint8_t, 4> color, const std::array<int, 4>& radii, int stroke = 0);
 }

@@ -1,4 +1,6 @@
 #pragma once
+#include "corners.h"
+#include "resource_limits.h"
 
 #include "theme.h"
 #include <span>
@@ -30,8 +32,8 @@ struct Attribute {
     bool required = false;
 };
 inline constexpr Attribute window_attributes[] = {
-    {"xmlns", "string", namespaces, -1, -1, true}, {"Model"}, {"Title"},
-    {"Width", "integer", {}, 1, 4096}, {"Height", "integer", {}, 1, 4096}
+    {"xmlns", "string", namespaces, -1, -1, true}, {"Model"}, {"Title"}, {"CornerMode", "cornerMode", corners::names},
+    {"Width", "integer", {}, 1, resource_limits::surface_axis}, {"Height", "integer", {}, 1, resource_limits::surface_axis}
 };
 inline constexpr Attribute component_attributes[] = {
     {"xmlns", "string", namespaces, -1, -1, true}, {"Class", "string", {}, -1, -1, true},

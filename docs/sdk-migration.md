@@ -34,7 +34,7 @@ Margin 从字符串改为 `UI_VALUE_THICKNESS`；C++ 使用 `ui_thickness`，C# 
 
 ## 间距与内边距
 
-API v4 将 `ui_node_set_layout` 的两个参数及 `ui_fleck_node_spec.spacing/padding` 改为 double；旧二进制必须重编译。Spacing/Padding 的属性值改为 `UI_VALUE_DOUBLE`，C++/C# 生成描述使用 double。整数模型仍可绑定，Weight 保持整数。Fleck 数值范围仍为 0..64，Spacing 可写 `Theme`；API 中仅 -1 表示主题默认值。Padding 保持四边相同的单值，不是 Thickness。资源 v15 用 binary64 保存这两个值。
+API v4 将 `ui_node_set_layout` 的两个参数及 `ui_fleck_node_spec.spacing/padding` 改为 double；旧二进制必须重编译。Spacing/Padding 的属性值改为 `UI_VALUE_DOUBLE`，C++/C# 生成描述使用 double。整数模型仍可绑定，Weight 保持整数。当前 Fleck 数值范围为 0..10000000，Spacing 可写 `Theme`；API 中仅 -1 表示主题默认值。Padding 保持四边相同的单值，不是 Thickness。资源 v15 用 binary64 保存这两个值。
 
 ## 属性与上下文
 

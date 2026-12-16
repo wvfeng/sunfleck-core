@@ -166,6 +166,8 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "ItemsSource") return kind == UI_LIST_VIEW || kind == UI_ITEMS_CONTROL || kind == UI_COMBO_BOX || kind == UI_TREE_VIEW || kind == UI_TREE_ITEM || kind == UI_DATA_GRID;
     if (name == "Template") return fleck::supports_template(kind);
     if (name == "Style") return true;
+    if (name == "CornerRadius" || name == "CornerMode") return corners::supported(kind);
+    if (name == "ChildCornerMode") return is_container(kind);
     if (name == "LayoutTransform" || name == "RenderTransform" || name == "RenderTransformOrigin" || name == "Opacity" || name == "Visibility" || name == "TabIndex" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "FontFamily" || name == "FontSize" || name == "FontWeight" || name == "FontStyle" || name == "FontStretch" || name == "Foreground" || name == "TextAlignment" || name == "TextWrapping" || name == "TextTrimming" || name == "LineHeight" || name == "TextDecorations" || name == "FlowDirection") return true;
     ui_property appearance;
     if (properties::find(name, appearance) && border::property(appearance)) return kind == UI_BORDER;
@@ -182,7 +184,7 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
         (name == "Title" || name == "Icon" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide" || name == "MinWidth" || name == "MinHeight");
 }
 inline constexpr const char* visual_attributes[] = {"Id", "Anchor", "IsEnabled", "DragText", "AllowDrop", "DataContext", "Text", "Content", "Command", "CommandMode", "Value", "Spacing", "Padding",
-        "Style", "Template", "ItemsSource", "Height", "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope", "IsTabStop", "ClipToBounds", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "RowDefinitions", "ColumnDefinitions", "Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Panel.ZIndex", "Canvas.Left", "Canvas.Top", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source","Stretch","Fill","Stroke","StrokeThickness","Data"};
+        "Style", "Template", "ItemsSource", "Height", "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "CornerMode", "ChildCornerMode", "Visibility", "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope", "IsTabStop", "ClipToBounds", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "RowDefinitions", "ColumnDefinitions", "Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Panel.ZIndex", "Canvas.Left", "Canvas.Top", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source","Stretch","Fill","Stroke","StrokeThickness","Data"};
 
 
 std::string property_value(const ui_node& node, std::string_view name)
@@ -226,6 +228,8 @@ std::string property_value(const ui_node& node, std::string_view name)
         }
         return quote(tracks.empty() ? "*" : literal.str());
     }
+    if (name == "CornerMode") return quote(corners::names[node.corner_mode]);
+    if (name == "ChildCornerMode") return quote(corners::names[node.child_corner_mode]);
     if (name == "Visibility") return quote(visual_state::name(node.visibility));
     if (name == "LayoutTransform" || name == "RenderTransform" || name == "RenderTransformOrigin") {
         const auto& m = name == "LayoutTransform" ? node.layout_transform : node.render_transform;
@@ -334,6 +338,19 @@ std::string node_properties_json(const ui_node& node)
         if (properties::find(name, property) && ui_node_get_property_source(&node, property, &source) == UI_OK) {
             out << ",\"valueSource\":" << quote(properties::source_name(source));
             out << ",\"propertyId\":" << quote(std::to_string(ui_property_id(property) + 1));
+            if (property == UI_PROPERTY_CORNER_RADIUS && node.painted_corners.source && node.visible.right > node.visible.left && node.visible.bottom > node.visible.top) {
+                const auto& result = node.painted_corners;
+                const auto four = [&](const corners::Radii& values) {
+                    out << '[' << values[0] << ',' << values[1] << ',' << values[2] << ',' << values[3] << ']';
+                };
+                out << ",\"effectiveValue\":"; four(result.radius);
+                out << ",\"cornerMode\":" << quote(corners::names[result.mode])
+                    << ",\"policySource\":" << quote(result.source) << ",\"themeRadius\":" << result.base;
+                if (result.has_parent) {
+                    out << ",\"parentRadius\":"; four(result.parent_radius);
+                    out << ",\"edgeDistances\":"; four(result.distances);
+                }
+            }
             if (property == UI_PROPERTY_VISIBILITY) out << ",\"effectiveVisible\":" << (node.is_visible() ? "true" : "false");
             if (property == UI_PROPERTY_IS_HIT_TEST_VISIBLE) out << ",\"acceptsPointer\":" << (node.accepts_input() ? "true" : "false");
             if (property == UI_PROPERTY_IS_ENABLED) out << ",\"effectiveValue\":" << (node.is_enabled() ? "true" : "false");
@@ -465,12 +482,13 @@ std::string schema_json()
             const bool two_way = described && (descriptor.flags & UI_PROPERTY_TWO_WAY);
             const bool boolean = name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
             const bool integer = name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
-            const auto type = name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource") ? "model" : "string";
+            const auto type = name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
                 << ",\"animatable\":" << (described && (descriptor.flags & UI_PROPERTY_ANIMATABLE) ? "true" : "false")
                 << ",\"propertyFlags\":" << (described ? descriptor.flags : 0)
                 << ",\"twoWay\":" << (two_way ? "true" : "false") << ",\"defaultMode\":" << quote(two_way ? "TwoWay" : "OneWay") << ",\"values\":[";
             if (boolean) { out << "\"true\",\"false\""; }
+            else if (name == "CornerMode" || name == "ChildCornerMode") { out << "\"Inherit\",\"Fixed\",\"Concentric\",\"Adaptive\""; }
             else if (name == "TextAlignment") { out << "\"Left\",\"Center\",\"Right\",\"Justify\""; }
             else if (name == "TextWrapping") { out << "\"NoWrap\",\"Wrap\""; }
             else if (name == "TextTrimming") { out << "\"None\",\"CharacterEllipsis\",\"WordEllipsis\""; }
@@ -500,10 +518,10 @@ std::string schema_json()
                 if (indexed(kind)) { out << ",\"maximumFrom\":\"children.count-1\""; }
                 else { out << ",\"maximum\":" << (numeric(kind) ? 100 : 1); }
             }
-            if (name == "Grid.RowSpan" || name == "Grid.ColumnSpan") out << ",\"minimum\":1,\"maximum\":256";
-            if (name == "Grid.Row" || name == "Grid.Column") out << ",\"minimum\":0,\"maximum\":255";
+            if (name == "Grid.RowSpan" || name == "Grid.ColumnSpan") out << ",\"minimum\":1,\"maximum\":4294967295";
+            if (name == "Grid.Row" || name == "Grid.Column") out << ",\"minimum\":0,\"maximum\":4294967295";
             if (name == "Ratio") { out << ",\"minimum\":1,\"maximum\":99"; }
-            else if (name == "Spacing" || name == "Padding") { out << ",\"minimum\":0,\"maximum\":64"; }
+            else if (name == "Spacing" || name == "Padding") { out << ",\"minimum\":0,\"maximum\":10000000"; }
             else if (described && visual_layout::dimension(property)) { out << ",\"minimum\":0,\"maximum\":10000000"; }
             else if (name == "Weight") { out << ",\"minimum\":0,\"maximum\":1024"; }
 
@@ -569,6 +587,8 @@ std::string schema_json()
     }
     metrics.insert(metrics.end(), std::begin(fleck::schema::dock_metrics), std::end(fleck::schema::dock_metrics));
     metrics.insert(metrics.end(), std::begin(fleck::schema::shape_metrics), std::end(fleck::schema::shape_metrics));
+    for (const auto* key : {"corner_mode", "popup.child_corner_mode", "card.child_corner_mode"})
+        metrics.push_back({key, "cornerMode", corners::names});
     attributes_json(out, metrics);
     out << R"(},"binding":{"options":["Path","Mode","UpdateSourceTrigger","StringFormat","Converter","ElementName","RelativeSource","AncestorType"],"modes":["Default","OneWay","OneTime","TwoWay"],"triggers":["PropertyChanged","LostFocus"]}})";
     return out.str();
@@ -656,7 +676,7 @@ ui_result ui_model_add_properties(ui_model* model, const ui_model_property* prop
 {
     if (!model || (count && !properties)) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(model->owner); status != UI_OK) { return status; }
-    if (model->callbacks || model->notifying || count > 512 - model->properties.size()) { return UI_ERROR_INVALID_STATE; }
+    if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; }
     try {
         auto previous = model->properties;
         for (size_t i = 0; i < count; ++i) {

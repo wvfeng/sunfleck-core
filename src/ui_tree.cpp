@@ -717,15 +717,94 @@ struct Painter {
         surface(thumb, clip, thumb_color, appearance.radius);
     }
 
-    void outlined(const ui_node& node, Rect area, Rect clip, Color background, int radius)
-    {
-        const int stroke = px(1);
-        surface(area, clip, color(node, UI_THEME_DIVIDER), radius);
-        rounded(commands, inset(area, stroke), clip, background, std::max(0, px(radius) - stroke));
+    using Pixels = std::array<int, 4>;
+    ui_corner_mode window_mode = UI_CORNER_INHERIT;
+    const ui_node* popup_owner = nullptr;
+    Rect popup_bounds{};
+    corners::Result popup_corners{};
+
+    Pixels pixels(const corners::Radii& radii) const {
+        Pixels result{};
+        for (unsigned i = 0; i < 4; ++i) result[i] = int(std::round(scaled(radii[i])));
+        return result;
     }
 
-    void glass(const ui_node& node, Rect area, Rect clip)
-    {
+    static Pixels inset_radii(Pixels radii, int distance) {
+        for (auto& radius : radii) radius = std::max(0, radius - distance);
+        return radii;
+    }
+
+    corners::Result resolve(const ui_node& node, Rect area, int base, bool overlay = false) const {
+        corners::Result result;
+        result.base = base;
+        result.radius.fill(base);
+        const auto* parent = overlay ? nullptr : node.parent;
+        const bool popup_child = parent && parent == popup_owner;
+        const auto layer = node.property_slots.find(UI_PROPERTY_CORNER_RADIUS);
+        const bool specified = (node.local_properties & (uint64_t{1} << UI_PROPERTY_CORNER_RADIUS)) ||
+            (layer != node.property_slots.end() && layer->second.effective());
+        const auto use = [&](ui_corner_mode mode, const char* source) {
+            if (result.mode == UI_CORNER_INHERIT && mode != UI_CORNER_INHERIT) {
+                result.mode = mode;
+                result.source = source;
+            }
+        };
+        if (specified && (!overlay || is_popup(node.kind))) {
+            result.radius = node.border.radius;
+            use(UI_CORNER_FIXED, "CornerRadius");
+        }
+        use(node.corner_mode, "CornerMode");
+        if (parent) use(parent->child_corner_mode, "Parent.ChildCornerMode");
+        use(window_mode, "Window");
+        use(shape.app_corner_mode, "App");
+        if (popup_child) use(shape.popup_child_mode, "Theme.popup.child_corner_mode");
+        if (parent && parent->kind == UI_CARD) use(shape.card_child_mode, "Theme.card.child_corner_mode");
+        use(shape.corner_mode, "Theme.corner_mode");
+        use(UI_CORNER_FIXED, "Default");
+
+        const double unit = 96.0 / dpi;
+        const double limit = std::max(0, std::min(area.right - area.left, area.bottom - area.top) / 2) * unit;
+        // Keep independent pill buttons round even inside a tight card.
+        if (is_button(node.kind) && base >= limit && result.mode != UI_CORNER_FIXED) {
+            result.mode = UI_CORNER_FIXED;
+            result.source = "Capsule";
+        }
+        if (parent && (popup_child || parent->kind == UI_CARD || parent->kind == UI_BORDER ||
+                       parent->kind == UI_BUTTON) && affine::trivial(node.layout_transform) &&
+                       affine::trivial(node.render_transform)) {
+            const auto& outer = popup_child ? popup_corners : parent->painted_corners;
+            const Rect bounds = popup_child ? popup_bounds : parent->bounds;
+            result.has_parent = outer.source != nullptr;
+            result.parent_radius = outer.radius;
+            result.distances = {(area.left - bounds.left) * unit, (area.top - bounds.top) * unit,
+                                (bounds.right - area.right) * unit, (bounds.bottom - area.bottom) * unit};
+            if (result.has_parent && result.mode != UI_CORNER_FIXED) {
+                for (unsigned i = 0; i < 4; ++i) {
+                    const double x = result.distances[i == 0 || i == 3 ? 0 : 2];
+                    const double y = result.distances[i < 2 ? 1 : 3];
+                    // One physical pixel of tolerance for independent layout rounding.
+                    if (std::min(x, y) >= 0 && std::abs(x - y) <= unit + 1e-6) {
+                        result.radius[i] = ui_resolve_corner_radius(outer.radius[i], base, (x + y) / 2, result.mode);
+                    }
+                }
+            }
+        }
+        if (node.kind == UI_BORDER && specified) {
+            // Preserve Border's proportional fitting for asymmetric explicit corners.
+            result.radius = border::fit(result.radius, (area.right - area.left) * unit, (area.bottom - area.top) * unit);
+            return result;
+        }
+        for (auto& radius : result.radius) radius = std::min(radius, limit);
+        return result;
+    }
+
+    void outlined(const ui_node& node, Rect area, Rect clip, Color background, Pixels radii) {
+        const int stroke = px(1);
+        drawing::rounded(commands, area, clip, color(node, UI_THEME_DIVIDER), radii);
+        drawing::rounded(commands, inset(area, stroke), clip, background, inset_radii(radii, stroke));
+    }
+
+    void glass(const ui_node& node, Rect area, Rect clip) {
         drawing::glass(commands, area, clip, color(node, UI_THEME_PANEL), color(node, UI_THEME_DIVIDER), dpi, px(shape.popup_radius));
     }
 
@@ -744,6 +823,11 @@ struct Painter {
         const bool glass_bar = shape.glass && node.parent && (node.parent->kind == UI_TOOL_BAR || node.parent->kind == UI_MENU_BAR);
         const bool glass_navigation_item = shape.glass && node.kind == UI_TAB_ITEM &&
             node.parent && node.parent->kind == UI_NAVIGATION_VIEW;
+        Pixels radii{};
+        if (corners::supported(node.kind)) {
+            node.painted_corners = resolve(node, area, is_button(node.kind) ? shape.button_radius : shape.input_radius);
+            radii = pixels(node.painted_corners.radius);
+        } else radii.fill(px(shape.input_radius));
         auto label = inset(area, gap());
         // Keep a complete text line in single-row controls at either density.
         label.top = area.top + std::max(0, (area.bottom - area.top - px(20)) / 2);
@@ -759,8 +843,10 @@ struct Painter {
                 node.kind != UI_RADIO_BUTTON && node.kind != UI_SLIDER && node.kind != UI_TREE_ITEM &&
                 !glass_navigation_item && !dock_editor(node)) {
                 if (!disabled_button) {
-                    surface(area, clip, color(node, UI_THEME_FOCUS), shape.input_radius);
+                    drawing::rounded(commands, area, clip, color(node, UI_THEME_FOCUS), radii);
                     area = inset(area, px(2));
+                    if (node.painted_corners.mode == UI_CORNER_CONCENTRIC || node.painted_corners.mode == UI_CORNER_ADAPTIVE)
+                        radii = inset_radii(radii, px(2));
                 }
             }
         }
@@ -811,18 +897,18 @@ struct Painter {
             if (glass_action) {
                 auto coating = &node == pressed || &node == hovered ? selected : track;
                 coating[3] = &node == pressed ? 235 : &node == hovered ? 200 : 65;
-                surface(area, clip, coating, shape.button_radius);
+                drawing::rounded(commands, area, clip, coating, radii);
             } else if (secondary && !node.value && !disabled_button) {
-                outlined(node, area, clip, background, shape.button_radius);
+                outlined(node, area, clip, background, radii);
             } else {
-                surface(area, clip, background, shape.button_radius);
+                drawing::rounded(commands, area, clip, background, radii);
             }
             if (show_focus && !disabled_button) {
                 // Reverse the whole face so keyboard focus is apparent away from the edges.
                 const auto face = color(node, UI_THEME_ON_PRIMARY);
                 foreground = blue;
-                surface(area, clip, face, shape.button_radius);
-                drawing::rounded(commands, area, clip, blue, px(shape.button_radius), px(4));
+                drawing::rounded(commands, area, clip, face, radii);
+                drawing::rounded(commands, area, clip, blue, radii, px(4));
             }
             if (node.kind == UI_ICON_BUTTON && !node.image.rgb.empty()) {
                 image(node.image, label, clip, 16);
@@ -887,7 +973,7 @@ struct Painter {
             // A root document editor is the group's surface. The group owns
             // its border and corners; nested editors retain their own outline.
             if (dock_editor(node)) { fill(commands, area, clip, track); }
-            else { outlined(node, area, clip, track, shape.input_radius); }
+            else { outlined(node, area, clip, track, radii); }
             auto text_color = ink;
             if (&node == focus && node.select_all && !hosted) {
                 fill(commands, label, clip, blue);
@@ -920,7 +1006,7 @@ struct Painter {
         }
         case UI_TREE_ITEM: {
             if (node.tree_selected || &node == hovered || &node == pressed) {
-                surface(area, clip, node.tree_selected || &node == pressed ? selected : track, shape.input_radius);
+                drawing::rounded(commands, area, clip, node.tree_selected || &node == pressed ? selected : track, radii);
             }
             if (show_focus) {
                 const int stroke = px(2);
@@ -948,26 +1034,27 @@ struct Painter {
                 const int side = std::min(px(6), (area.right - area.left) / 4);
                 const int end = px(3);
                 const Rect highlight{area.left + side, area.top + end, area.right - side, area.bottom - end};
-                const int radius = shape.navigation_item_radius;
+                node.painted_corners = resolve(node, highlight, shape.navigation_item_radius);
+                const auto radius = pixels(node.painted_corners.radius);
                 if (current || &node == hovered || &node == pressed) {
                     auto coating = selected;
                     coating[3] = current ? 255 : &node == pressed ? 220 : 145;
-                    surface(highlight, clip, coating, radius);
+                    drawing::rounded(commands, highlight, clip, coating, radius);
                 }
                 if (show_focus && node.is_enabled()) {
-                    drawing::rounded(commands, highlight, clip, color(node, UI_THEME_FOCUS), px(radius), px(1));
+                    drawing::rounded(commands, highlight, clip, color(node, UI_THEME_FOCUS), radius, px(1));
                 }
                 label.left += side;
                 label.right -= side;
             } else {
-                surface(area, clip, current ? selected : track, shape.input_radius);
+                drawing::rounded(commands, area, clip, current ? selected : track, radii);
             }
             append_text(commands, label, clip, ink,
                         dpi, node.text.c_str());
             return;
         }
         case UI_COMBO_BOX: {
-            outlined(node, area, clip, track, shape.input_radius);
+            outlined(node, area, clip, track, radii);
             const int center_x = area.right - gap() - px(5);
             const int center_y = (area.top + area.bottom) / 2;
             const int step = px(1);
@@ -1256,6 +1343,7 @@ struct Painter {
     void draw_content(ui_node& node, Box area, Rect clip)
     {
         TextFormatScope font_scope(node.resolved_font);
+        node.painted_corners.source = nullptr;
         if (node.visibility == UI_COLLAPSED) return;
         if (!node.is_visible()) { node.bounds = arrange(node,area); return; }
         if (is_popup(node.kind)) {
@@ -1290,11 +1378,14 @@ struct Painter {
             return;
         }
         if (node.kind == UI_BORDER) {
+            node.painted_corners = resolve(node, area, 0);
+            auto resolved = node.border;
+            if (node.painted_corners.mode != UI_CORNER_FIXED) resolved.radius = node.painted_corners.radius;
             if (!node.brushes[UI_BRUSH_BACKGROUND] && !node.brushes[UI_BRUSH_OUTLINE]) {
-                border::paint(node.border,area,clip,dpi,commands);
+                border::paint(resolved,area,clip,dpi,commands);
             } else {
                 for (auto target : {UI_BRUSH_BACKGROUND, UI_BRUSH_OUTLINE}) {
-                    auto style = node.border;
+                    auto style = resolved;
                     const auto& brush = node.brushes[target];
                     if (target == UI_BRUSH_BACKGROUND) {
                         style.brush = 0;
@@ -1328,7 +1419,8 @@ struct Painter {
         }
         if (node.collection_item_id && node.parent && node.parent->item_template && !node.layout_children.empty()) {
             if (node.kind == UI_LIST_ITEM) {
-                surface(area,clip,color(node,node.is_selected_item() ? UI_THEME_SELECTED : UI_THEME_CONTROL),shape.input_radius);
+                node.painted_corners = resolve(node, area, shape.input_radius);
+                drawing::rounded(commands,area,clip,color(node,node.is_selected_item() ? UI_THEME_SELECTED : UI_THEME_CONTROL),pixels(node.painted_corners.radius));
                 if (node.is_enabled()) interactive.push_back(&node);
             }
             draw(*node.layout_children.front(),area,clip);
@@ -1432,7 +1524,8 @@ struct Painter {
             const Color panel = color(node, UI_THEME_PANEL);
             const Color card = color(node, UI_THEME_CARD);
             if (node.kind == UI_CARD) {
-                outlined(node, area, clip, card, shape.card_radius);
+                node.painted_corners = resolve(node, area, shape.card_radius);
+                outlined(node, area, clip, card, pixels(node.painted_corners.radius));
             } else {
                 fill(commands, area, clip, panel);
             }
@@ -1488,7 +1581,10 @@ struct Painter {
             uint32_t first = static_cast<uint32_t>(std::min<double>(total,node.offset/row_step));
             if (first) --first;
             const uint32_t count = static_cast<uint32_t>(std::min<double>(total-first,std::ceil(height/row_step)+3));
-            if (realize_list_range(node,first,count) != UI_OK) return;
+            if (auto status = realize_list_range(node,first,count); status != UI_OK) {
+                binding_app_error(node.owner, status);
+                return;
+            }
             node.layout_children = node.children;
             for (auto* child : node.layout_children) prepare_layout(*child);
             scrollable.push_back(&node);
@@ -1770,10 +1866,15 @@ struct Painter {
                 scrollable.clear();
                 fill(commands, viewport, viewport, color(popup, UI_THEME_SCRIM));
             }
+            popup_owner = &popup;
+            popup_bounds = area;
+            popup_corners = resolve(popup, popup_bounds, shape.popup_radius, true);
+            if (is_popup(popup.kind)) popup.painted_corners = popup_corners;
             if (shape.glass) {
-                glass(popup, area, viewport);
+                drawing::glass(commands, area, viewport, color(popup, UI_THEME_PANEL), color(popup, UI_THEME_DIVIDER),
+                               dpi, pixels(popup_corners.radius));
             } else {
-                outlined(popup, area, viewport, color(popup, UI_THEME_PANEL), shape.popup_radius);
+                outlined(popup, area, viewport, color(popup, UI_THEME_PANEL), pixels(popup_corners.radius));
             }
             const auto content_area = inset(area, scaled(style.gap) / 2);
             double y = content_area.top;
@@ -1846,6 +1947,7 @@ void render_tree_with_pick_order(ui_node& root, layout::Rect area, GalleryStyle 
     Painter painter{style, shape, dpi, focus, keyboard_focus, caret_visible, hovered, pressed,
                     commands, interactive, scrollable};
     if (prepare_dock_content) painter.prepare_dock_content = &prepare_dock_content;
+    painter.window_mode = root.window_corner_mode;
     painter.list = list;
     painter.overlays = overlays;
     painter.paint_order = paint_order;

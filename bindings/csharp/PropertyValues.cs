@@ -2,6 +2,8 @@ namespace Sunfleck;
 
 public readonly record struct Color(uint Argb);
 public readonly record struct Thickness(double Left, double Top, double Right, double Bottom);
+public enum CornerMode { Inherit, Fixed, Concentric, Adaptive }
+
 public readonly record struct CornerRadius(double TopLeft, double TopRight, double BottomRight, double BottomLeft);
 public readonly record struct Point(double X, double Y);
 public readonly record struct Size(double Width, double Height);

@@ -1,4 +1,5 @@
 #include "binding.h"
+#include "resource_limits.h"
 #include "components.h"
 #include "ui_tree.h"
 #include "utf8_text.h"
@@ -124,9 +125,6 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         if (auto status = binding_copy_value(converted, target, converted.kind); status != UI_OK) return status;
         break;
     }
-    case UI_PROPERTY_HEIGHT:
-        if (v.kind != UI_VALUE_INT || v.integer < -1 || v.integer > 4096) return UI_ERROR_INVALID_ARGUMENT;
-        break;
     case UI_PROPERTY_COMMAND:
         if (v.kind != UI_VALUE_COMMAND) { return UI_ERROR_INVALID_ARGUMENT; }
         break;
@@ -320,7 +318,7 @@ ui_result binding_read_value(ui_model& model, const std::string& path, BindingVa
 
 bool binding_path(std::string_view path)
 {
-    if (path.empty() || path.size() > 128) { return false; }
+    if (path.empty() || path.size() > resource_limits::path_bytes) { return false; }
     bool start = true;
     for (char c : path) {
         if (c == '.') { if (start) { return false; } start = true; continue; }
@@ -391,8 +389,7 @@ ui_result ui_model_enable_text_collection(ui_model* model) {
     if (!model) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
     if (model->collection) return UI_OK;
-    if (model->notifying || model->callbacks || model->properties.size() > 510 ||
-        model->properties.contains("Count") || model->properties.contains("Revision")) return UI_ERROR_INVALID_STATE;
+    if (model->notifying || model->callbacks || model->properties.contains("Count") || model->properties.contains("Revision")) return UI_ERROR_INVALID_STATE;
     try {
         auto collection = std::make_unique<TextCollection>();
         decltype(model->properties) paths;
@@ -408,6 +405,7 @@ ui_result ui_model_enable_text_collection(ui_model* model) {
         };
         paths.emplace("Count", ui_model::Property{UI_VALUE_INT,count,nullptr,collection.get()});
         paths.emplace("Revision", ui_model::Property{UI_VALUE_INT,revision,nullptr,collection.get()});
+        binding_collections(model->owner).insert(model);
         model->properties.merge(paths);
         model->collection = std::move(collection);
         return UI_OK;
@@ -609,7 +607,7 @@ ui_result ui_model_add_property(ui_model* model, const ui_model_property* proper
     if (!model || !property || property->struct_size != sizeof(*property) || property->version != 1 || !property->path ||
         !binding_path(property->path) || !property->get || property->kind < UI_VALUE_STRING || property->kind > UI_VALUE_ENUM) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(model->owner); status != UI_OK) { return status; }
-    if (model->callbacks || model->notifying || model->properties.size() >= 512) { return UI_ERROR_INVALID_STATE; }
+    if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; }
     try {
         return model->properties.emplace(property->path, ui_model::Property{property->kind, property->get, property->set, property->context}).second ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -751,7 +749,7 @@ ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind 
 
 ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char* converter,const char* const* inputs,uint32_t count)
 {
-    if (!model || !path || !binding_path(path) || !converter || !inputs || !count || count>64) return UI_ERROR_INVALID_ARGUMENT;
+    if (!model || !path || !binding_path(path) || !converter || !inputs || !count) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=binding_app_check(model->owner);status!=UI_OK) return status;
     if (model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
     auto method=model->converters.find(converter);
@@ -814,9 +812,13 @@ static ui_result ensure_node_path(ui_node& node,ui_model& model,const std::strin
     auto found=node.binding_conversions.find(path);
     if (found==node.binding_conversions.end()) return ensure_model_path(model,path);
     const auto& values=found->second;
-    const char* inputs[64];
-    for (size_t i=1; i<values.size(); ++i) inputs[i-1]=values[i].c_str();
-    return ui_model_add_multi_binding(&model,path.c_str(),values.front().c_str(),inputs,static_cast<uint32_t>(values.size()-1));
+    if (values.size() < 2 || values.size()-1 > UINT32_MAX) return UI_ERROR_INVALID_ARGUMENT;
+    try {
+        std::vector<const char*> inputs;
+        inputs.reserve(values.size()-1);
+        for (size_t i=1; i<values.size(); ++i) inputs.push_back(values[i].c_str());
+        return ui_model_add_multi_binding(&model,path.c_str(),values.front().c_str(),inputs.data(),static_cast<uint32_t>(inputs.size()));
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
 void binding_element_changed(ui_node& node, ui_property property)

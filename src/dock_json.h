@@ -55,7 +55,7 @@ inline std::string quote(std::string_view text)
 class Reader {
     std::string_view input;
     size_t offset = 0, count = 0;
-    size_t string_limit = 16384;
+    size_t string_limit, byte_limit;
     [[noreturn]] void fail() const { throw std::range_error("Malformed layout JSON"); }
     void space() { while (offset < input.size() && (input[offset] == ' ' || input[offset] == '\n' || input[offset] == '\r' || input[offset] == '\t')) { ++offset; } }
     bool take(char ch) { space(); if (offset < input.size() && input[offset] == ch) { ++offset; return true; } return false; }
@@ -156,10 +156,11 @@ class Reader {
         return Value{value};
     }
 public:
-    explicit Reader(std::string_view text, size_t max_string = 16384) : input(text), string_limit(max_string) {}
+    explicit Reader(std::string_view text, size_t max_string = 16384, size_t max_bytes = 8 * 1024 * 1024)
+        : input(text), string_limit(max_string), byte_limit(max_bytes) {}
     Value parse()
     {
-        if (input.empty() || input.size() > 8 * 1024 * 1024) { fail(); }
+        if (input.empty() || input.size() > byte_limit) { fail(); }
         auto result = read(0);
         space();
         if (offset != input.size()) { fail(); }

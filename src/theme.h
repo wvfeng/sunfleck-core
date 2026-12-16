@@ -27,6 +27,10 @@ struct ThemeShape {
     bool slider_ring;
     ScrollBarTemplate scroll_bar{};
     int navigation_item_radius = 0;
+    ui_corner_mode corner_mode = UI_CORNER_INHERIT;
+    ui_corner_mode popup_child_mode = UI_CORNER_INHERIT;
+    ui_corner_mode card_child_mode = UI_CORNER_INHERIT;
+    ui_corner_mode app_corner_mode = UI_CORNER_INHERIT;
     bool operator==(const ThemeShape&) const = default;
 };
 

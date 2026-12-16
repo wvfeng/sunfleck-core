@@ -98,6 +98,24 @@ void rounded(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color
     for (int y = std::max(area.top, clip.top); y < std::min(area.top + cap, clip.bottom); ++y) { row(y); }
     for (int y = std::max(area.bottom - bottom_cap, clip.top); y < std::min(area.bottom, clip.bottom); ++y) { row(y); }
 }
+void rounded(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color color,
+             const std::array<int, 4>& radii, int stroke)
+{
+    if (radii[0] == radii[1] && radii[0] == radii[2] && radii[0] == radii[3]) {
+        rounded(commands, area, clip, color, radii[0], stroke);
+        return;
+    }
+    // Reuse exactly the same AA and stroke coverage, with disjoint half-open clips.
+    const int x = area.left + (area.right - area.left) / 2, y = area.top + (area.bottom - area.top) / 2;
+    for (unsigned i = 0; i < 4; ++i) {
+        auto part = clip;
+        if (i == 0 || i == 3) part.right = std::min(part.right, x);
+        else part.left = std::max(part.left, x);
+        if (i < 2) part.bottom = std::min(part.bottom, y);
+        else part.top = std::max(part.top, y);
+        if (part.left < part.right && part.top < part.bottom) rounded(commands, area, part, color, radii[i], stroke);
+    }
+}
 void clip_rounded(std::vector<FillRectCommand>& commands, size_t first, Rect area, int radius)
 {
     if (area.right <= area.left || area.bottom <= area.top) { return; }
@@ -146,7 +164,7 @@ void clip_rounded(std::vector<FillRectCommand>& commands, size_t first, Rect are
         }
     }
 }
-void glass(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color tint, Color edge, unsigned dpi, int radius)
+void glass(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color tint, Color edge, unsigned dpi, std::array<int, 4> radius)
 {
     const Rect visible{std::max(area.left, clip.left), std::max(area.top, clip.top), std::min(area.right, clip.right), std::min(area.bottom, clip.bottom)};
     if (visible.right <= visible.left || visible.bottom <= visible.top) { return; }
@@ -166,7 +184,8 @@ void glass(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color t
     rounded(commands, area, clip, {0, 0, 0, static_cast<uint8_t>(dark ? 30 : 18)}, radius);
     const Rect body{area.left + 1, area.top + 1, area.right - 1, area.bottom - 2};
     if (body.right <= body.left || body.bottom <= body.top) { return; }
-    const int curve = std::clamp(radius - 1, 0, std::min(body.right - body.left, body.bottom - body.top) / 2);
+    auto curve = radius;
+    for (auto& r : curve) r = std::clamp(r - 1, 0, std::min(body.right - body.left, body.bottom - body.top) / 2);
     for (int y = std::max(body.top, visible.top); y < std::min(body.bottom, visible.bottom); ++y) {
         const double progress = (y - body.top + 0.5) / (body.bottom - body.top);
         const double sheen = dark ? 0.065 * (1 - progress) : 0.18 * (1 - progress);
@@ -181,7 +200,10 @@ void glass(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color t
             }
             double coverage = 0;
             for (unsigned s = 0; s < 4; ++s) {
-                const auto inset = edge_at(body, curve, y + (s + 0.5) / 4, false);
+                const bool left_half = x < body.left + (body.right - body.left) / 2;
+                const bool top_half = y < body.top + (body.bottom - body.top) / 2;
+                const int r = curve[top_half ? (left_half ? 0 : 1) : (left_half ? 3 : 2)];
+                const auto inset = edge_at(body, r, y + (s + 0.5) / 4, false);
                 coverage += std::max(0.0, std::min(x + 1.0, body.right - inset) - std::max(static_cast<double>(x), body.left + inset));
             }
             value[3] = static_cast<uint8_t>(std::lround(255 * coverage / 4));
@@ -199,9 +221,10 @@ void glass(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color t
     // Complete specular rim, brightest above and fading towards the lower edge.
     Color highlight{255, 255, 255, static_cast<uint8_t>(dark ? 105 : 210)};
     const Rect inner{body.left + 1, body.top + 1, body.right - 1, body.bottom - 1};
+    for (auto& r : curve) r = std::max(0, r - 1);
     for (int y = inner.top; y < inner.bottom; ++y) {
         highlight[3] = static_cast<uint8_t>((dark ? 100 : 205) * (1.0 - 0.8 * (y - inner.top) / std::max(1, inner.bottom - inner.top)));
-        rounded(commands, inner, {visible.left, y, visible.right, y + 1}, highlight, std::max(0, curve - 1), 1);
+        rounded(commands, inner, {visible.left, y, visible.right, y + 1}, highlight, curve, 1);
     }
 }
 }

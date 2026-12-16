@@ -6,7 +6,7 @@
 
 namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
-    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source"};
+    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -19,7 +19,7 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_SOURCE; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_CHILD_CORNER_MODE; }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
@@ -106,6 +106,10 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
     }
     if (visual_state::property(property)) {
         result.kind = result.default_value.kind = visual_state::kind(property);
+        if (corners::property(property)) {
+            result.flags |= UI_PROPERTY_AFFECTS_RENDER;
+            *descriptor = result; return UI_OK;
+        }
         result.default_value.integer = property == UI_PROPERTY_VISIBILITY ? UI_VISIBLE : property == UI_PROPERTY_TAB_INDEX ? INT32_MAX : property == UI_PROPERTY_IS_FOCUS_SCOPE ? 0 : 1;
         result.flags |= UI_PROPERTY_AFFECTS_INPUT;
         if (property == UI_PROPERTY_CLIP_TO_BOUNDS) result.flags |= UI_PROPERTY_AFFECTS_RENDER;
@@ -228,6 +232,11 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
     }
     if (visual_state::property(property)) {
         if (!visual_state::valid(property, *value)) return UI_ERROR_INVALID_ARGUMENT;
+        if (corners::property(property)) {
+            (property == UI_PROPERTY_CORNER_MODE ? node->corner_mode : node->child_corner_mode) = ui_corner_mode(value->integer);
+            binding_app_dirty(node->owner);
+            return UI_OK;
+        }
         if (property == UI_PROPERTY_VISIBILITY) node->visibility = ui_visibility(value->integer);
         else if (property == UI_PROPERTY_IS_FOCUS_SCOPE) { node->is_focus_scope = value->integer != 0; node->logical_focus_id = 0; }
         else if (property == UI_PROPERTY_IS_TAB_STOP) node->is_tab_stop = value->integer != 0;
@@ -289,6 +298,10 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
     }
     if (visual_state::property(property)) {
         *value = {}; value->kind = visual_state::kind(property);
+        if (corners::property(property)) {
+            value->integer = property == UI_PROPERTY_CORNER_MODE ? node->corner_mode : node->child_corner_mode;
+            return UI_OK;
+        }
         value->integer = property == UI_PROPERTY_VISIBILITY ? node->visibility : property == UI_PROPERTY_IS_FOCUS_SCOPE ? node->is_focus_scope : property == UI_PROPERTY_IS_TAB_STOP ? node->is_tab_stop : property == UI_PROPERTY_TAB_INDEX ? node->tab_index : property == UI_PROPERTY_CLIP_TO_BOUNDS ? node->clip_to_bounds : node->hit_test_visible; return UI_OK;
     }
     if (border::property(property)) { *value = border::read(node->border, property); return UI_OK; }

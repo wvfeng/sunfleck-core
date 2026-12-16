@@ -464,8 +464,6 @@ ui_result ui_app_register_component_type(ui_app *app,
         !descriptor->namespace_uri ||
         !*descriptor->namespace_uri || !descriptor->name ||
         !fleck::valid_binding_name(descriptor->name) ||
-        descriptor->property_count > 256 || descriptor->event_count > 256 ||
-        descriptor->part_count > 256 ||
         (descriptor->property_count && !descriptor->properties) ||
         (descriptor->event_count && !descriptor->events) ||
         (descriptor->part_count && !descriptor->parts)) {

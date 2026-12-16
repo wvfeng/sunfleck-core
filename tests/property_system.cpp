@@ -973,10 +973,10 @@ int main() {
             metrics.property("Inset", [&] { return padding; });
             metrics.bind(panel, UI_PROPERTY_SPACING, "Gap", UI_BIND_ONE_WAY);
             metrics.bind(panel, UI_PROPERTY_PADDING, "Inset", UI_BIND_ONE_WAY);
-            require(ui_node_set_layout(panel.nativeHandle(), 8, 65) == UI_ERROR_INVALID_ARGUMENT &&
+            require(ui_node_set_layout(panel.nativeHandle(), 8, 10000001) == UI_ERROR_INVALID_ARGUMENT &&
                 panel.propertyValue(UI_PROPERTY_SPACING).number == 4.25 && panel.propertySource(UI_PROPERTY_PADDING) == UI_PROPERTY_SOURCE_BINDING,
                 "Invalid paired layout update preserves both values and bindings");
-            for (double invalid : {-.5, -2., 65., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
+            for (double invalid : {-.5, -2., 10000001., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()}) {
                 require(ui_node_set_layout(panel.nativeHandle(), invalid, 2) == UI_ERROR_INVALID_ARGUMENT &&
                     ui_node_set_layout(panel.nativeHandle(), 2, invalid) == UI_ERROR_INVALID_ARGUMENT &&
                     panel.propertyValue(UI_PROPERTY_SPACING).number == 4.25 && panel.propertyValue(UI_PROPERTY_PADDING).number == 6.5,

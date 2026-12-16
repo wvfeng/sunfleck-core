@@ -1,4 +1,5 @@
 #include "document.h"
+#include "resource_limits.h"
 #include "ui_tree.h"
 #include "dock_json.h"
 #include "input/hosted_text.h"
@@ -16,8 +17,8 @@ static void fill(std::vector<FillRectCommand>& out, Rect r, Rect clip, Color c) 
     r=intersect(r,clip); if(r.right>r.left && r.bottom>r.top) out.push_back({r.left,r.top,r.right,r.bottom,c});
 }
 std::shared_ptr<State> parse(std::string_view json) {
-    if(json.size()>16*1024*1024) throw std::range_error("Document too large");
-    auto root=docking::json::Reader(json, 1024*1024).parse();
+    if(json.size()>resource_limits::document_bytes) throw std::range_error("Document too large");
+    auto root=docking::json::Reader(json, resource_limits::mib, resource_limits::document_bytes).parse();
     if(root.at("version").number(1,1)!=1) throw std::range_error("Document version");
     auto result=std::make_shared<State>();
     std::set<std::string> ids;

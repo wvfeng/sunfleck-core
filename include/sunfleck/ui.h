@@ -214,7 +214,7 @@ ui_result ui_node_get_parent(ui_node* node, ui_tree_kind tree, ui_node** parent)
 ui_result ui_node_get_child_count(ui_node* node, ui_tree_kind tree, uint32_t* count);
 ui_result ui_node_get_child(ui_node* node, ui_tree_kind tree, uint32_t index, ui_node** child);
 /* Explicit Width fixes the track. Auto tracks use Weight; Flex grows from MinWidth. */
-/* Height is in logical pixels (0..4096); -1 restores automatic measurement. */
+/* Height is in logical pixels (0..10000000); -1 restores automatic measurement. */
 ui_result ui_node_set_height(ui_node* node, int32_t height);
 ui_result ui_node_get_height(const ui_node* node, int32_t* height);
 typedef enum ui_grid_unit { UI_GRID_PIXELS, UI_GRID_AUTO, UI_GRID_STAR } ui_grid_unit;
@@ -257,6 +257,12 @@ typedef struct ui_data_grid_column {
     uint32_t editable;
 } ui_data_grid_column;
 /* An empty definition enables automatic columns from the first object item. */
+/* Read-only, explicit columns. For collection entries without a model, the UI thread
+   requests only realized cells. Return borrowed UTF-8 valid until the next call,
+   or NULL for empty. Do not reenter the UI. Re-register to invalidate cached cells.
+   The context is borrowed until replacement, clearing columns or grid destruction. */
+typedef const char* (*ui_data_grid_cell_provider)(void* context, uint64_t identity, uint32_t index, const char* path);
+ui_result ui_data_grid_set_cell_provider(ui_node* grid, ui_data_grid_cell_provider provider, void* context);
 ui_result ui_data_grid_set_columns(ui_node* grid, const ui_data_grid_column* columns, uint32_t count);
 ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t descending);
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit);
@@ -268,7 +274,7 @@ ui_result ui_node_set_text(ui_node* node, const char* utf8);
 ui_result ui_node_get_text(ui_node* node, char* utf8, uint32_t* size);
 typedef enum ui_stretch { UI_STRETCH_NONE, UI_STRETCH_FILL, UI_STRETCH_UNIFORM, UI_STRETCH_UNIFORM_TO_FILL } ui_stretch;
 ui_result ui_node_set_stretch(ui_node* node, ui_stretch stretch);
-/* Packed, row-major images accept dimensions from 1 to 4096 pixels per axis. */
+/* Packed, row-major images accept dimensions from 1 to 16384 pixels per axis, up to 16777216 pixels total. */
 ui_result ui_node_set_image_rgba(ui_node* node, const uint8_t* rgba, uint32_t width, uint32_t height);
 /* Copy decoded RGBA pixels into the app's named image resources. Reusing a key
    updates all Images whose Source names it. Unresolved keys display no image. */
@@ -307,6 +313,9 @@ typedef enum ui_value_kind { UI_VALUE_STRING, UI_VALUE_BOOL, UI_VALUE_INT, UI_VA
     UI_VALUE_COLOR, UI_VALUE_THICKNESS, UI_VALUE_CORNER_RADIUS, UI_VALUE_POINT, UI_VALUE_SIZE, UI_VALUE_MATRIX,
     UI_VALUE_LENGTH, UI_VALUE_ENUM } ui_value_kind;
 typedef struct ui_thickness { double left, top, right, bottom; } ui_thickness;
+typedef enum ui_corner_mode {
+    UI_CORNER_INHERIT, UI_CORNER_FIXED, UI_CORNER_CONCENTRIC, UI_CORNER_ADAPTIVE
+} ui_corner_mode;
 typedef struct ui_corner_radius { double top_left, top_right, bottom_right, bottom_left; } ui_corner_radius;
 typedef struct ui_point { double x, y; } ui_point;
 typedef struct ui_size { double width, height; } ui_size;
@@ -383,7 +392,7 @@ typedef enum ui_text_trimming { UI_TEXT_TRIM_NONE, UI_TEXT_TRIM_CHARACTER_ELLIPS
 typedef enum ui_text_decorations { UI_TEXT_DECORATIONS_NONE, UI_TEXT_UNDERLINE, UI_TEXT_STRIKETHROUGH, UI_TEXT_UNDERLINE_STRIKETHROUGH } ui_text_decorations;
 typedef enum ui_flow_direction { UI_FLOW_LEFT_TO_RIGHT, UI_FLOW_RIGHT_TO_LEFT } ui_flow_direction;
 
-typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS_ENABLED, UI_PROPERTY_VALUE, UI_PROPERTY_COMMAND, UI_PROPERTY_HEIGHT, UI_PROPERTY_WIDTH, UI_PROPERTY_MIN_WIDTH, UI_PROPERTY_MAX_WIDTH, UI_PROPERTY_MIN_HEIGHT, UI_PROPERTY_MAX_HEIGHT, UI_PROPERTY_MARGIN, UI_PROPERTY_HORIZONTAL_ALIGNMENT, UI_PROPERTY_VERTICAL_ALIGNMENT, UI_PROPERTY_SPACING, UI_PROPERTY_PADDING, UI_PROPERTY_WEIGHT, UI_PROPERTY_DATA_CONTEXT, UI_PROPERTY_BACKGROUND, UI_PROPERTY_BORDER_BRUSH, UI_PROPERTY_BORDER_THICKNESS, UI_PROPERTY_CORNER_RADIUS, UI_PROPERTY_VISIBILITY, UI_PROPERTY_IS_HIT_TEST_VISIBLE, UI_PROPERTY_FONT_FAMILY, UI_PROPERTY_FONT_SIZE, UI_PROPERTY_FONT_WEIGHT, UI_PROPERTY_FONT_STYLE, UI_PROPERTY_FONT_STRETCH, UI_PROPERTY_FOREGROUND, UI_PROPERTY_TEXT_ALIGNMENT, UI_PROPERTY_TEXT_WRAPPING, UI_PROPERTY_TEXT_TRIMMING, UI_PROPERTY_LINE_HEIGHT, UI_PROPERTY_TEXT_DECORATIONS, UI_PROPERTY_FLOW_DIRECTION, UI_PROPERTY_CLIP_TO_BOUNDS, UI_PROPERTY_OPACITY, UI_PROPERTY_RENDER_TRANSFORM, UI_PROPERTY_RENDER_TRANSFORM_ORIGIN, UI_PROPERTY_LAYOUT_TRANSFORM, UI_PROPERTY_IS_TAB_STOP, UI_PROPERTY_TAB_INDEX, UI_PROPERTY_IS_FOCUS_SCOPE, UI_PROPERTY_ITEMS_SOURCE, UI_PROPERTY_SOURCE } ui_property;
+typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS_ENABLED, UI_PROPERTY_VALUE, UI_PROPERTY_COMMAND, UI_PROPERTY_HEIGHT, UI_PROPERTY_WIDTH, UI_PROPERTY_MIN_WIDTH, UI_PROPERTY_MAX_WIDTH, UI_PROPERTY_MIN_HEIGHT, UI_PROPERTY_MAX_HEIGHT, UI_PROPERTY_MARGIN, UI_PROPERTY_HORIZONTAL_ALIGNMENT, UI_PROPERTY_VERTICAL_ALIGNMENT, UI_PROPERTY_SPACING, UI_PROPERTY_PADDING, UI_PROPERTY_WEIGHT, UI_PROPERTY_DATA_CONTEXT, UI_PROPERTY_BACKGROUND, UI_PROPERTY_BORDER_BRUSH, UI_PROPERTY_BORDER_THICKNESS, UI_PROPERTY_CORNER_RADIUS, UI_PROPERTY_VISIBILITY, UI_PROPERTY_IS_HIT_TEST_VISIBLE, UI_PROPERTY_FONT_FAMILY, UI_PROPERTY_FONT_SIZE, UI_PROPERTY_FONT_WEIGHT, UI_PROPERTY_FONT_STYLE, UI_PROPERTY_FONT_STRETCH, UI_PROPERTY_FOREGROUND, UI_PROPERTY_TEXT_ALIGNMENT, UI_PROPERTY_TEXT_WRAPPING, UI_PROPERTY_TEXT_TRIMMING, UI_PROPERTY_LINE_HEIGHT, UI_PROPERTY_TEXT_DECORATIONS, UI_PROPERTY_FLOW_DIRECTION, UI_PROPERTY_CLIP_TO_BOUNDS, UI_PROPERTY_OPACITY, UI_PROPERTY_RENDER_TRANSFORM, UI_PROPERTY_RENDER_TRANSFORM_ORIGIN, UI_PROPERTY_LAYOUT_TRANSFORM, UI_PROPERTY_IS_TAB_STOP, UI_PROPERTY_TAB_INDEX, UI_PROPERTY_IS_FOCUS_SCOPE, UI_PROPERTY_ITEMS_SOURCE, UI_PROPERTY_SOURCE, UI_PROPERTY_CORNER_MODE, UI_PROPERTY_CHILD_CORNER_MODE } ui_property;
 /* Property descriptor v1 covers existing built-in mutable properties. Querying
    an unsupported kind/property pair fails. String defaults have static lifetime.
    Effects describe dependencies; they do not promise incremental rendering. */
@@ -662,6 +671,22 @@ ui_result ui_model_add_command(ui_model* model, const char* path, ui_command* co
 ui_result ui_model_notify_property_changed(ui_model* model, const char* path);
 ui_result ui_model_begin_update(ui_model* model);
 ui_result ui_model_end_update(ui_model* model);
+/* UI thread. Initialize struct_size before querying. Zero model_capacity means
+   no application quota. Queue capacity and host input byte budget must be positive.
+   Reducing capacity below current usage fails without changing any settings. */
+typedef struct ui_resource_limits {
+    uint32_t struct_size, post_capacity, host_input_bytes;
+    uint64_t model_capacity;
+} ui_resource_limits;
+typedef struct ui_resource_usage {
+    uint32_t struct_size, posts, peak_posts;
+    uint64_t models, peak_models, sources, commands, rejected_posts, rejected_models;
+    uint64_t replaced_refreshes, evicted_diagnostics;
+} ui_resource_usage;
+ui_result ui_app_get_resource_limits(ui_app* app, ui_resource_limits* limits);
+ui_result ui_app_set_resource_limits(ui_app* app, const ui_resource_limits* limits);
+ui_result ui_app_get_resource_usage(ui_app* app, ui_resource_usage* usage);
+
 /* Thread-safe enqueue while app is alive; execution/release occur on the UI thread.
    On success ownership of context passes to the queue. release also runs for work
    cancelled by app destruction. Callers must finish posting before destroying app. */
@@ -818,6 +843,10 @@ ui_result ui_app_set_style(ui_app* app, uint32_t dark, uint32_t compact);
 /* Returns a static UTF-8 name, or NULL for an invalid ID. */
 const char* ui_builtin_theme_name(ui_builtin_theme theme);
 /* Apply a built-in theme. dark and compact each accept 0 or 1. */
+/* Logical units. Distance includes any inset stroke. Inherit uses the fixed fallback. */
+double ui_resolve_corner_radius(double parent, double base, double distance, ui_corner_mode mode);
+ui_result ui_app_set_corner_mode(ui_app* app, ui_corner_mode mode);
+ui_result ui_app_get_corner_mode(const ui_app* app, ui_corner_mode* mode);
 ui_result ui_app_set_builtin_theme(ui_app* app, ui_builtin_theme theme, uint32_t dark, uint32_t compact);
 /* Initialize a customizable palette from Sunfleck Lite. */
 ui_result ui_theme_init(ui_theme* theme, uint32_t dark, uint32_t compact);

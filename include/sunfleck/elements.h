@@ -137,6 +137,7 @@ static inline ui_result ui_StackPanel_create(ui_app *app, ui_StackPanel *out) {
 static const ui_element_property ui_StackPanel_OrientationProperty = {"Orientation", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_StackPanel_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_StackPanel_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_StackPanel_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_StackPanel_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_StackPanel_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_StackPanel_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -191,6 +192,7 @@ static inline ui_result ui_Flex_create(ui_app *app, ui_Flex *out) {
 #define ui_Flex_DockProperty ui_VisualElement_DockProperty
 #define ui_Flex_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Flex_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Flex_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Flex_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Flex_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Flex_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -245,6 +247,7 @@ static inline ui_result ui_Grid_create(ui_app *app, ui_Grid *out) {
 #define ui_Grid_DockProperty ui_VisualElement_DockProperty
 #define ui_Grid_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Grid_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Grid_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Grid_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Grid_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Grid_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -301,6 +304,7 @@ static inline ui_result ui_ScrollView_create(ui_app *app, ui_ScrollView *out) {
 #define ui_ScrollView_DockProperty ui_VisualElement_DockProperty
 #define ui_ScrollView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ScrollView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ScrollView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ScrollView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ScrollView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ScrollView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -357,6 +361,7 @@ static inline ui_result ui_Panel_create(ui_app *app, ui_Panel *out) {
 #define ui_Panel_DockProperty ui_VisualElement_DockProperty
 #define ui_Panel_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Panel_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Panel_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Panel_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Panel_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Panel_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -411,6 +416,9 @@ static inline ui_result ui_Card_create(ui_app *app, ui_Card *out) {
 #define ui_Card_DockProperty ui_VisualElement_DockProperty
 #define ui_Card_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Card_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Card_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Card_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Card_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Card_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Card_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Card_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -472,6 +480,9 @@ static const ui_element_property ui_Button_TemplateProperty = {"Template", "stri
 #define ui_Button_DockProperty ui_VisualElement_DockProperty
 #define ui_Button_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Button_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Button_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Button_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Button_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Button_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -969,6 +980,9 @@ static const ui_element_property ui_Popup_ValueProperty = {"Value", "integer", U
 #define ui_Popup_DockProperty ui_VisualElement_DockProperty
 #define ui_Popup_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Popup_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Popup_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Popup_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Popup_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Popup_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Popup_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Popup_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1028,6 +1042,9 @@ static const ui_element_property ui_ComboBox_ItemsSourceProperty = {"ItemsSource
 #define ui_ComboBox_DockProperty ui_VisualElement_DockProperty
 #define ui_ComboBox_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ComboBox_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ComboBox_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBox_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBox_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ComboBox_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ComboBox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ComboBox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1084,6 +1101,8 @@ static const ui_element_property ui_TextBox_CommandModeProperty = {"CommandMode"
 #define ui_TextBox_DockProperty ui_VisualElement_DockProperty
 #define ui_TextBox_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TextBox_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TextBox_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TextBox_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TextBox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TextBox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1139,6 +1158,7 @@ static const ui_element_property ui_ItemsControl_ItemsSourceProperty = {"ItemsSo
 #define ui_ItemsControl_DockProperty ui_VisualElement_DockProperty
 #define ui_ItemsControl_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ItemsControl_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ItemsControl_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ItemsControl_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ItemsControl_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ItemsControl_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1195,6 +1215,7 @@ static const ui_element_property ui_ListView_ItemsSourceProperty = {"ItemsSource
 #define ui_ListView_DockProperty ui_VisualElement_DockProperty
 #define ui_ListView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ListView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ListView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ListView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ListView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ListView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1251,6 +1272,8 @@ static const ui_element_property ui_ListItem_TemplateProperty = {"Template", "st
 #define ui_ListItem_DockProperty ui_VisualElement_DockProperty
 #define ui_ListItem_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ListItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ListItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ListItem_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ListItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ListItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1306,6 +1329,7 @@ static const ui_element_property ui_TabView_ValueProperty = {"Value", "integer",
 #define ui_TabView_DockProperty ui_VisualElement_DockProperty
 #define ui_TabView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TabView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TabView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TabView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TabView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TabView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1363,6 +1387,9 @@ static const ui_element_property ui_TabItem_CommandModeProperty = {"CommandMode"
 #define ui_TabItem_DockProperty ui_VisualElement_DockProperty
 #define ui_TabItem_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TabItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TabItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TabItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TabItem_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TabItem_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TabItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TabItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1417,6 +1444,7 @@ static inline ui_result ui_Overlay_create(ui_app *app, ui_Overlay *out) {
 #define ui_Overlay_DockProperty ui_VisualElement_DockProperty
 #define ui_Overlay_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Overlay_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Overlay_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Overlay_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Overlay_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Overlay_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1472,6 +1500,7 @@ static inline ui_result ui_WrapPanel_create(ui_app *app, ui_WrapPanel *out) {
 static const ui_element_property ui_WrapPanel_OrientationProperty = {"Orientation", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_WrapPanel_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_WrapPanel_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_WrapPanel_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_WrapPanel_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_WrapPanel_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_WrapPanel_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1526,6 +1555,7 @@ static inline ui_result ui_DockPanel_create(ui_app *app, ui_DockPanel *out) {
 #define ui_DockPanel_DockProperty ui_VisualElement_DockProperty
 #define ui_DockPanel_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockPanel_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockPanel_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockPanel_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockPanel_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockPanel_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1583,6 +1613,7 @@ static const ui_element_property ui_SplitView_ValueProperty = {"Value", "integer
 #define ui_SplitView_DockProperty ui_VisualElement_DockProperty
 #define ui_SplitView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_SplitView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_SplitView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_SplitView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_SplitView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_SplitView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1801,6 +1832,8 @@ static const ui_element_property ui_IconButton_TemplateProperty = {"Template", "
 #define ui_IconButton_DockProperty ui_VisualElement_DockProperty
 #define ui_IconButton_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_IconButton_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_IconButton_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_IconButton_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_IconButton_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_IconButton_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_IconButton_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -1858,6 +1891,8 @@ static const ui_element_property ui_ToggleButton_TemplateProperty = {"Template",
 #define ui_ToggleButton_DockProperty ui_VisualElement_DockProperty
 #define ui_ToggleButton_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ToggleButton_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ToggleButton_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ToggleButton_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ToggleButton_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ToggleButton_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2028,6 +2063,8 @@ static const ui_element_property ui_PasswordBox_CommandModeProperty = {"CommandM
 #define ui_PasswordBox_DockProperty ui_VisualElement_DockProperty
 #define ui_PasswordBox_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_PasswordBox_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_PasswordBox_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_PasswordBox_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_PasswordBox_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_PasswordBox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_PasswordBox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2084,6 +2121,8 @@ static const ui_element_property ui_TextArea_CommandModeProperty = {"CommandMode
 #define ui_TextArea_DockProperty ui_VisualElement_DockProperty
 #define ui_TextArea_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TextArea_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TextArea_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextArea_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TextArea_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TextArea_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TextArea_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2140,6 +2179,8 @@ static const ui_element_property ui_SearchBox_CommandModeProperty = {"CommandMod
 #define ui_SearchBox_DockProperty ui_VisualElement_DockProperty
 #define ui_SearchBox_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_SearchBox_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_SearchBox_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_SearchBox_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_SearchBox_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_SearchBox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_SearchBox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2195,6 +2236,7 @@ static const ui_element_property ui_TreeView_ItemsSourceProperty = {"ItemsSource
 #define ui_TreeView_DockProperty ui_VisualElement_DockProperty
 #define ui_TreeView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TreeView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TreeView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TreeView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TreeView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TreeView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2250,6 +2292,7 @@ static const ui_element_property ui_DataGrid_ItemsSourceProperty = {"ItemsSource
 #define ui_DataGrid_DockProperty ui_VisualElement_DockProperty
 #define ui_DataGrid_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DataGrid_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DataGrid_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DataGrid_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DataGrid_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DataGrid_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2304,6 +2347,7 @@ static inline ui_result ui_MenuBar_create(ui_app *app, ui_MenuBar *out) {
 #define ui_MenuBar_DockProperty ui_VisualElement_DockProperty
 #define ui_MenuBar_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_MenuBar_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_MenuBar_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_MenuBar_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_MenuBar_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_MenuBar_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2358,6 +2402,7 @@ static inline ui_result ui_ToolBar_create(ui_app *app, ui_ToolBar *out) {
 #define ui_ToolBar_DockProperty ui_VisualElement_DockProperty
 #define ui_ToolBar_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ToolBar_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ToolBar_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ToolBar_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ToolBar_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ToolBar_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2413,6 +2458,7 @@ static const ui_element_property ui_NavigationView_ValueProperty = {"Value", "in
 #define ui_NavigationView_DockProperty ui_VisualElement_DockProperty
 #define ui_NavigationView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_NavigationView_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_NavigationView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_NavigationView_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_NavigationView_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_NavigationView_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2469,6 +2515,9 @@ static const ui_element_property ui_Dialog_ValueProperty = {"Value", "integer", 
 #define ui_Dialog_DockProperty ui_VisualElement_DockProperty
 #define ui_Dialog_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Dialog_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Dialog_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Dialog_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Dialog_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Dialog_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Dialog_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Dialog_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2525,6 +2574,9 @@ static const ui_element_property ui_Tooltip_ValueProperty = {"Value", "integer",
 #define ui_Tooltip_DockProperty ui_VisualElement_DockProperty
 #define ui_Tooltip_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Tooltip_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Tooltip_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Tooltip_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Tooltip_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Tooltip_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Tooltip_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Tooltip_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2581,6 +2633,9 @@ static const ui_element_property ui_ContextMenu_ValueProperty = {"Value", "integ
 #define ui_ContextMenu_DockProperty ui_VisualElement_DockProperty
 #define ui_ContextMenu_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ContextMenu_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ContextMenu_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ContextMenu_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ContextMenu_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ContextMenu_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ContextMenu_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ContextMenu_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2747,6 +2802,9 @@ static const ui_element_property ui_TreeItem_ItemsSourceProperty = {"ItemsSource
 #define ui_TreeItem_DockProperty ui_VisualElement_DockProperty
 #define ui_TreeItem_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TreeItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TreeItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeItem_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_TreeItem_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_TreeItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_TreeItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2801,6 +2859,7 @@ static inline ui_result ui_DockHost_create(ui_app *app, ui_DockHost *out) {
 #define ui_DockHost_DockProperty ui_VisualElement_DockProperty
 #define ui_DockHost_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockHost_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockHost_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockHost_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockHost_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockHost_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2858,6 +2917,7 @@ static const ui_element_property ui_DockSplit_OrientationProperty = {"Orientatio
 static const ui_element_property ui_DockSplit_RatioProperty = {"Ratio", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DockSplit_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockSplit_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockSplit_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockSplit_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockSplit_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockSplit_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2913,6 +2973,7 @@ static const ui_element_property ui_DockGroup_ValueProperty = {"Value", "integer
 #define ui_DockGroup_DockProperty ui_VisualElement_DockProperty
 #define ui_DockGroup_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockGroup_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockGroup_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockGroup_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockGroup_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockGroup_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -2973,6 +3034,7 @@ static const ui_element_property ui_DockDocument_CanFloatProperty = {"CanFloat",
 static const ui_element_property ui_DockDocument_CanAutoHideProperty = {"CanAutoHide", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DockDocument_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockDocument_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockDocument_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockDocument_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockDocument_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockDocument_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3033,6 +3095,7 @@ static const ui_element_property ui_DockTool_CanFloatProperty = {"CanFloat", "bo
 static const ui_element_property ui_DockTool_CanAutoHideProperty = {"CanAutoHide", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DockTool_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_DockTool_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_DockTool_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_DockTool_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_DockTool_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_DockTool_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3146,6 +3209,8 @@ static const ui_element_property ui_Border_BackgroundProperty = {"Background", "
 static const ui_element_property ui_Border_BorderBrushProperty = {"BorderBrush", "color", UI_VALUE_COLOR, 1, 0, UI_PROPERTY_BORDER_BRUSH, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Border_BorderThicknessProperty = {"BorderThickness", "thickness", UI_VALUE_THICKNESS, 1, 0, UI_PROPERTY_BORDER_THICKNESS, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Border_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Border_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Border_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Border_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Border_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Border_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3306,6 +3371,7 @@ static inline ui_result ui_Canvas_create(ui_app *app, ui_Canvas *out) {
 #define ui_Canvas_DockProperty ui_VisualElement_DockProperty
 #define ui_Canvas_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Canvas_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Canvas_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Canvas_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Canvas_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Canvas_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3362,6 +3428,7 @@ static const ui_element_property ui_ContentControl_ContentProperty = {"Content",
 #define ui_ContentControl_DockProperty ui_VisualElement_DockProperty
 #define ui_ContentControl_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ContentControl_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ContentControl_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ContentControl_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ContentControl_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ContentControl_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3418,6 +3485,7 @@ static const ui_element_property ui_ContentPresenter_ContentProperty = {"Content
 #define ui_ContentPresenter_DockProperty ui_VisualElement_DockProperty
 #define ui_ContentPresenter_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ContentPresenter_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ContentPresenter_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_ContentPresenter_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_ContentPresenter_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_ContentPresenter_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3472,6 +3540,7 @@ static inline ui_result ui_Viewbox_create(ui_app *app, ui_Viewbox *out) {
 #define ui_Viewbox_DockProperty ui_VisualElement_DockProperty
 #define ui_Viewbox_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Viewbox_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Viewbox_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 #define ui_Viewbox_VisibilityProperty ui_VisualElement_VisibilityProperty
 #define ui_Viewbox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
 #define ui_Viewbox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
@@ -3732,6 +3801,7 @@ typedef struct ui_DocumentWindow { ui_framework_element base; ui_node *node; } u
 static const ui_element_property ui_DocumentWindow_xmlnsProperty = {"xmlns", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentWindow_ModelProperty = {"Model", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentWindow_TitleProperty = {"Title", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DocumentWindow_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentWindow_WidthProperty = {"Width", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentWindow_HeightProperty = {"Height", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 

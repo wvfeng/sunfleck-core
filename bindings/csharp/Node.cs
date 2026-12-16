@@ -213,9 +213,9 @@ public sealed partial class Node
     public void SetStretch(Stretch value) => SunfleckException.Check(Native.SetStretch(Handle,value));
     public unsafe void SetImageRgba(ReadOnlySpan<byte> rgba, uint width, uint height)
     {
-        if (width is 0 or > 4096 || height is 0 or > 4096 || rgba.Length != width * height * 4)
+        if (width is 0 or > 16384 || height is 0 or > 16384 || (ulong)width * height > 16777216 || rgba.Length != width * height * 4)
         {
-            throw new SunfleckException(Result.InvalidArgument, "Expected a 1–4096 pixel RGBA8 image.");
+            throw new SunfleckException(Result.InvalidArgument, "Expected a valid packed RGBA8 image.");
         }
         fixed (byte* bytes = rgba)
         {
@@ -225,9 +225,9 @@ public sealed partial class Node
 
     public unsafe void SetImage(ReadOnlySpan<byte> rgb, uint width, uint height)
     {
-        if (width is 0 or > 4096 || height is 0 or > 4096 || rgb.Length != width * height * 3)
+        if (width is 0 or > 16384 || height is 0 or > 16384 || (ulong)width * height > 16777216 || rgb.Length != width * height * 3)
         {
-            throw new SunfleckException(Result.InvalidArgument, "Expected a 1–4096 pixel RGB8 image.");
+            throw new SunfleckException(Result.InvalidArgument, "Expected a valid packed RGB8 image.");
         }
         fixed (byte* bytes = rgb)
         {

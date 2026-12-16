@@ -38,7 +38,7 @@ inline ui_binding_value length(double number) {
 }
 inline bool scalar_metric(ui_property p) { return p==UI_PROPERTY_SPACING || p==UI_PROPERTY_PADDING; }
 inline bool valid_metric(ui_property p,double value) {
-    return (p==UI_PROPERTY_SPACING && value==-1) || (std::isfinite(value) && value>=0 && value<=64);
+    return (p==UI_PROPERTY_SPACING && value==-1) || (std::isfinite(value) && value>=0 && value<=maximum_extent);
 }
 inline ui_binding_value normalize(ui_property p,ui_binding_value value) {
     if (scalar_metric(p) && value.kind==UI_VALUE_INT) {
@@ -102,7 +102,7 @@ inline bool set(VisualLayout& layout, ui_property p, const ui_binding_value& val
     }
     if (p == UI_PROPERTY_MARGIN) {
         if (value.kind!=UI_VALUE_THICKNESS || !value.geometry ||
-            !std::all_of(value.geometry,value.geometry+4,[](double n){return std::isfinite(n) && n>=-4096 && n<=4096;})) return false;
+            !std::all_of(value.geometry,value.geometry+4,[](double n){return std::isfinite(n) && std::abs(n)<=maximum_extent;})) return false;
         std::ostringstream literal; literal.imbue(std::locale::classic()); literal<<std::setprecision(17);
         for (unsigned i=0;i<4;++i) { if(i) literal<<','; literal<<value.geometry[i]; }
         auto text=literal.str();

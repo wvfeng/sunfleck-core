@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
             node.setHeight(23); app.poll(0);
             require(node.height() == 23 && bounds("short").bottom - bounds("short").top == 23, "Native height setter");
             require(ui_node_set_height(node.nativeHandle(), -2) == UI_ERROR_INVALID_ARGUMENT, "Negative height accepted");
-            require(ui_node_set_height(node.nativeHandle(), 4097) == UI_ERROR_INVALID_ARGUMENT, "Oversized height accepted");
+            require(ui_node_set_height(node.nativeHandle(), 10000001) == UI_ERROR_INVALID_ARGUMENT, "Oversized height accepted");
             app.refreshFleck(xml.c_str()); app.poll(0);
             require(app.findFleckNode("short").height() == 10, "Refresh failed to apply new layout");
             require(ui_host_resize(app.nativeHandle(), 640, 480, 192) == UI_OK, "DPI resize");

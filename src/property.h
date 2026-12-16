@@ -52,7 +52,7 @@ struct Slot {
         return nullptr;
     }
 };
-inline constexpr unsigned count = UI_PROPERTY_SOURCE + 1;
+inline constexpr unsigned count = UI_PROPERTY_CHILD_CORNER_MODE + 1;
 inline bool metric(ui_property property) { return property >= UI_PROPERTY_SPACING && property <= UI_PROPERTY_WEIGHT; }
 inline ui_property canonical(ui_property property) {
     return property == UI_PROPERTY_CONTENT ? UI_PROPERTY_TEXT : property;

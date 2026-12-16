@@ -1,4 +1,5 @@
 #include "dock.h"
+#include "visual_layout.h"
 #include "dock_json.h"
 #include "fleck.h"
 #include <cstring>
@@ -314,9 +315,9 @@ Layout restore(std::string_view input, const ui_dock& dock)
     }
     for (const auto& entry : document.at("items").array()) {
         const auto& id = entry.at("id").string();
-        if (id.empty() || id.size() > 128 || id.find('\0') != std::string::npos || layout.placements.size() >= 512) { throw std::range_error("Invalid Dock item ID"); }
+        if (id.empty() || id.size() > 128 || id.find('\0') != std::string::npos) { throw std::range_error("Invalid Dock item ID"); }
         Placement p{static_cast<ui_dock_state>(entry.at("state").number(0, 4)),
-            static_cast<unsigned>(entry.at("group").number(1, 1000000)), static_cast<unsigned>(entry.at("index").number(0, 511)),
+            static_cast<unsigned>(entry.at("group").number(1, 1000000)), static_cast<unsigned>(entry.at("index").number(0, INT32_MAX)),
             static_cast<ui_dock_edge>(entry.at("edge").number(0, 3))};
         if (entry.has("returnWindow")) {
             p.window = entry.at("returnWindow").number(0, 1000000);
@@ -434,7 +435,7 @@ ui_result ui_dock_register(ui_dock* dock, const ui_dock_item_options* options, u
     if (const auto status = docking::check(dock, true); status != UI_OK) { return status; }
     if (!options || options->struct_size < sizeof(*options) || options->version != 1 || !options->content ||
         options->content->owner != dock->owner || options->content->window_owner != dock->host->window_owner || options->kind < UI_DOCK_DOCUMENT_KIND || options->kind > UI_DOCK_TOOL_KIND ||
-        options->capabilities > 7 || options->min_width > 4096 || options->min_height > 4096 || dock->items.size() >= 512) { return UI_ERROR_INVALID_ARGUMENT; }
+        options->capabilities > 7 || options->min_width > visual_layout::maximum_extent || options->min_height > visual_layout::maximum_extent) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         if (!docking::valid_text(options->id, 128, true) || !docking::valid_text(options->title, 4096)) { return UI_ERROR_INVALID_ARGUMENT; }
         if (docking::find(*dock, options->id)) { return UI_ERROR_INVALID_ARGUMENT; }

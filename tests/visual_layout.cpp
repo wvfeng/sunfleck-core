@@ -593,7 +593,7 @@ static void fractional_metrics() {
         app.refreshFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Id='theme' Spacing='Theme'/></Window>");
         require(app.findFleckNode("theme").propertyValue(UI_PROPERTY_SPACING).number==-1,"Explicit Theme spacing");
     }
-    for (const char* value:{"-0.5","-1","NaN","Infinity","64.25"}) {
+    for (const char* value:{"-0.5","-1","NaN","Infinity","10000000.25"}) {
         require(!fleck::parse("<Window xmlns='urn:sunfleck:v1'><StackPanel Spacing='"+std::string(value)+"'/></Window>",page,error),"Illegal spacing literal rejected");
     }
     auto previous=resource; previous[5]=14;
@@ -866,7 +866,7 @@ int main() {
         app.refreshFleck(xml("<StackPanel><WrapPanel><TextBlock Id='one' Text='70' Width='Auto'/></WrapPanel></StackPanel>")); app.poll(0);
         require(bounds("one").right-bounds("one").left == intrinsic, "WrapPanel uses TextBlock content width");
 
-        for (const char* attrs : {"Weight='Auto'", "Width='-2'", "MaxWidth='10000001'", "MinWidth='100' MaxWidth='20'", "MinHeight='40' MaxHeight='10'", "Margin='1,2,3'", "Margin='x'", "Margin='4097'", "HorizontalAlignment='Bottom'", "VerticalAlignment='Right'", "Width='{Binding W, Mode=TwoWay}'"}) {
+        for (const char* attrs : {"Weight='Auto'", "Width='-2'", "MaxWidth='10000001'", "MinWidth='100' MaxWidth='20'", "MinHeight='40' MaxHeight='10'", "Margin='1,2,3'", "Margin='x'", "Margin='10000001'", "HorizontalAlignment='Bottom'", "VerticalAlignment='Right'", "Width='{Binding W, Mode=TwoWay}'"}) {
             fleck::Page page; ui_fleck_diagnostic d{};
             require(!fleck::parse(xml(std::string("<TextBlock ")+attrs+"/>"),page,d),"Invalid layout accepted");
         }

@@ -61,7 +61,7 @@ public sealed partial class Node
             SunfleckException.Check(Native.SetBrush(Handle, target, null));
             return;
         }
-        if (brush.Kind == BrushKind.Image && (brush.Width is 0 or > 4096 || brush.Height is 0 or > 4096 ||
+        if (brush.Kind == BrushKind.Image && (brush.Width is 0 or > 16384 || brush.Height is 0 or > 16384 || (ulong)brush.Width * brush.Height > 16777216 ||
             brush.Rgba.Length != brush.Width * brush.Height * 4))
         {
             throw new SunfleckException(Result.InvalidArgument, "Image brush requires packed RGBA pixels.");
