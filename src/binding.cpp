@@ -61,7 +61,7 @@ bool boolean_target(const ui_node& node)
 bool writable(const ui_node& node, ui_property property)
 {
     return property == UI_PROPERTY_TEXT ? is_editor(node.kind)
-        : property == UI_PROPERTY_VALUE && (boolean_target(node) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR));
+        : property == UI_PROPERTY_IS_EXPANDED || (property == UI_PROPERTY_VALUE && (boolean_target(node) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR)));
 }
 bool valid_format(std::string_view format)
 {
@@ -82,6 +82,9 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     switch (canonical(property)) {
     case UI_PROPERTY_TEXT: return type == UI_VALUE_COMMAND ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_SOURCE: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_HEADER: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_EXPAND_DIRECTION: return type != UI_VALUE_ENUM ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_IS_EXPANDED:
     case UI_PROPERTY_IS_ENABLED: return type != UI_VALUE_BOOL ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_VALUE:
         return type != UI_VALUE_INT && type != UI_VALUE_DOUBLE && !(type == UI_VALUE_BOOL && boolean_target(node)) ? "type_mismatch" : "invalid_target_value";
@@ -114,6 +117,9 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         if (auto status = binding_copy_value(converted, target, converted.kind); status != UI_OK) return status;
         break;
     }
+    case UI_PROPERTY_HEADER:
+    case UI_PROPERTY_IS_EXPANDED:
+    case UI_PROPERTY_EXPAND_DIRECTION:
     case UI_PROPERTY_IS_ENABLED:
         break;
     case UI_PROPERTY_VALUE: {

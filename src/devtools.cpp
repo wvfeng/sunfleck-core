@@ -23,9 +23,9 @@ constexpr const char* names[] = {
     "DockPanel", "SplitView", "Label", "Icon", "Badge", "IconButton", "ToggleButton", "Hyperlink",
     "SpinBox", "PasswordBox", "TextArea", "SearchBox", "TreeView", "DataGrid", "MenuBar", "ToolBar",
     "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar", "TreeItem", "DockHost",
-    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path"
+    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander"
 };
-static_assert(std::size(names) == UI_PATH + 1);
+static_assert(std::size(names) == UI_EXPANDER + 1);
 using docking::json::quote;
 void strings_json(std::ostream& out, std::span<const std::string_view> values)
 {
@@ -109,7 +109,7 @@ ui_result copy_json(const std::string& json, char* output, size_t* size)
 }
 const char* control_name(ui_node_kind kind)
 {
-    return kind >= UI_STACK_PANEL && kind <= UI_PATH ? names[kind] : "Unknown";
+    return kind >= UI_STACK_PANEL && kind <= UI_EXPANDER ? names[kind] : "Unknown";
 }
 const char* value_type(ui_value_kind kind)
 {
@@ -153,6 +153,7 @@ bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child)
 }
 bool attribute_allowed(ui_node_kind kind, std::string_view name)
 {
+    if (name == "Header" || name == "IsExpanded" || name == "ExpandDirection") return kind == UI_EXPANDER;
     if (name=="Fill" || name=="Stroke" || name=="StrokeThickness") return drawing::shape_kind(kind);
     if (name=="Data") return kind==UI_PATH;
     if (name=="DragText") return kind==UI_BUTTON || kind==UI_ICON_BUTTON;
@@ -184,12 +185,15 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
         (name == "Title" || name == "Icon" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide" || name == "MinWidth" || name == "MinHeight");
 }
 inline constexpr const char* visual_attributes[] = {"Id", "Anchor", "IsEnabled", "DragText", "AllowDrop", "DataContext", "Text", "Content", "Command", "CommandMode", "Value", "Spacing", "Padding",
-        "Style", "Template", "ItemsSource", "Height", "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "CornerMode", "ChildCornerMode", "Visibility", "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope", "IsTabStop", "ClipToBounds", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "RowDefinitions", "ColumnDefinitions", "Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Panel.ZIndex", "Canvas.Left", "Canvas.Top", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source","Stretch","Fill","Stroke","StrokeThickness","Data"};
+        "Style", "Template", "ItemsSource", "Height", "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "CornerMode", "ChildCornerMode", "Visibility", "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope", "IsTabStop", "ClipToBounds", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "RowDefinitions", "ColumnDefinitions", "Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Panel.ZIndex", "Canvas.Left", "Canvas.Top", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source","Stretch","Fill","Stroke","StrokeThickness","Data","Header","IsExpanded","ExpandDirection"};
 
 
 std::string property_value(const ui_node& node, std::string_view name)
 {
     if (name == "Source") return quote(node.image_source);
+    if (name == "Header") return quote(utf8_text::encode(node.header));
+    if (name == "IsExpanded") return node.expanded ? "true" : "false";
+    if (name == "ExpandDirection") return quote(expand_directions[node.expand_direction]);
     const auto number = [](auto n) { return std::to_string(n); };
     ui_property fontProperty;
     if (properties::find(name,fontProperty) && text_format::property(fontProperty)) {
@@ -480,9 +484,9 @@ std::string schema_json()
             const bool described = properties::find(name, property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
             const bool bindable = described && (descriptor.flags & UI_PROPERTY_BINDABLE);
             const bool two_way = described && (descriptor.flags & UI_PROPERTY_TWO_WAY);
-            const bool boolean = name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
+            const bool boolean = name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
             const bool integer = name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
-            const auto type = name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource") ? "model" : "string";
+            const auto type = name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
                 << ",\"animatable\":" << (described && (descriptor.flags & UI_PROPERTY_ANIMATABLE) ? "true" : "false")
                 << ",\"propertyFlags\":" << (described ? descriptor.flags : 0)
@@ -498,6 +502,7 @@ std::string schema_json()
             else if (name == "FontStyle") { out << "\"Normal\",\"Oblique\",\"Italic\""; }
             else if (name == "FontStretch") { out << "\"UltraCondensed\",\"ExtraCondensed\",\"Condensed\",\"SemiCondensed\",\"Normal\",\"SemiExpanded\",\"Expanded\",\"ExtraExpanded\",\"UltraExpanded\""; }
             else if (name == "Visibility") { out << "\"Visible\",\"Hidden\",\"Collapsed\""; }
+            else if (name == "ExpandDirection") { out << "\"Down\",\"Up\",\"Left\",\"Right\""; }
             else if (name == "DataContext") { out << "\"null\""; }
             else if (name == "Dock") { out << "\"Left\",\"Top\",\"Right\",\"Bottom\""; }
             else if (name == "Stretch") { out << "\"None\",\"Fill\",\"Uniform\",\"UniformToFill\""; }
@@ -529,7 +534,7 @@ std::string schema_json()
         }
         out << "],\"children\":[";
         comma = false;
-        for (int c = UI_STACK_PANEL; c <= UI_PATH; ++c) {
+        for (int c = UI_STACK_PANEL; c <= UI_EXPANDER; ++c) {
             const auto child = static_cast<ui_node_kind>(c);
             if (legacy_element(child) || !accepts_child(kind, 0, child)) { continue; }
             if (std::exchange(comma, true)) { out << ','; }
@@ -539,7 +544,7 @@ std::string schema_json()
     };
     out << "},\"elements\":[";
     bool element_comma = false;
-    for (int k = UI_STACK_PANEL; k <= UI_PATH; ++k) {
+    for (int k = UI_STACK_PANEL; k <= UI_EXPANDER; ++k) {
         const auto kind = static_cast<ui_node_kind>(k);
         if (legacy_element(kind)) { continue; }
         if (std::exchange(element_comma, true)) { out << ','; }

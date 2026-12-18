@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Sunfleck VERSION 1.0.2 LANGUAGES C CXX)
+project(Sunfleck VERSION 1.0.3 LANGUAGES C CXX)
 include(build/Sunfleck.MsvcDependencies.cmake)
 include(build/Sunfleck.Development.cmake)
 set(CMAKE_C_STANDARD 11)

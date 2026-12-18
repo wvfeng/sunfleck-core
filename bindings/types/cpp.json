@@ -15848,39 +15848,317 @@
       ]
     },
     {
-      "group": "Document",
-      "name": "Window",
-      "className": "sunfleck::elements::DocumentWindow",
+      "group": "",
+      "name": "Expander",
+      "className": "sunfleck::elements::Expander",
       "line": 703,
       "properties": [
         {
+          "name": "Id",
+          "line": 29,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "IsEnabled",
+          "line": 30,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "DataContext",
+          "line": 28,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Text",
+          "line": 707,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "Content",
+          "line": 708,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "Command",
+          "line": 709,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "CommandMode",
+          "line": 710,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "Spacing",
+          "line": 76,
+          "declaringType": "sunfleck::elements::LayoutElement"
+        },
+        {
+          "name": "Padding",
+          "line": 77,
+          "declaringType": "sunfleck::elements::LayoutElement"
+        },
+        {
+          "name": "Style",
+          "line": 27,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Height",
+          "line": 53,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Width",
+          "line": 54,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "MaxWidth",
+          "line": 56,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "MaxHeight",
+          "line": 58,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Margin",
+          "line": 59,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "HorizontalAlignment",
+          "line": 60,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "VerticalAlignment",
+          "line": 61,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Weight",
+          "line": 62,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Dock",
+          "line": 63,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "MinWidth",
+          "line": 55,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "MinHeight",
+          "line": 57,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 711,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "Visibility",
+          "line": 31,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "LayoutTransform",
+          "line": 32,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "RenderTransform",
+          "line": 33,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "RenderTransformOrigin",
+          "line": 34,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Opacity",
+          "line": 35,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "TabIndex",
+          "line": 37,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "IsFocusScope",
+          "line": 36,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "IsTabStop",
+          "line": 38,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "ClipToBounds",
+          "line": 39,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "IsHitTestVisible",
+          "line": 40,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FontFamily",
+          "line": 41,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FontSize",
+          "line": 42,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FontWeight",
+          "line": 43,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FontStyle",
+          "line": 44,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FontStretch",
+          "line": 45,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Foreground",
+          "line": 46,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "TextAlignment",
+          "line": 47,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "TextWrapping",
+          "line": 48,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "TextTrimming",
+          "line": 49,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "LineHeight",
+          "line": 50,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "TextDecorations",
+          "line": 51,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "FlowDirection",
+          "line": 52,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Grid.Row",
+          "line": 64,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Grid.Column",
+          "line": 65,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Grid.RowSpan",
+          "line": 66,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Grid.ColumnSpan",
+          "line": 67,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Panel.ZIndex",
+          "line": 68,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Canvas.Left",
+          "line": 69,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Canvas.Top",
+          "line": 70,
+          "declaringType": "sunfleck::elements::VisualElement"
+        },
+        {
+          "name": "Header",
+          "line": 712,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "IsExpanded",
+          "line": 713,
+          "declaringType": "sunfleck::elements::Expander"
+        },
+        {
+          "name": "ExpandDirection",
+          "line": 714,
+          "declaringType": "sunfleck::elements::Expander"
+        }
+      ]
+    },
+    {
+      "group": "Document",
+      "name": "Window",
+      "className": "sunfleck::elements::DocumentWindow",
+      "line": 717,
+      "properties": [
+        {
           "name": "xmlns",
-          "line": 706,
+          "line": 720,
           "declaringType": "sunfleck::elements::DocumentWindow"
         },
         {
           "name": "Model",
-          "line": 707,
+          "line": 721,
           "declaringType": "sunfleck::elements::DocumentWindow"
         },
         {
           "name": "Title",
-          "line": 708,
+          "line": 722,
           "declaringType": "sunfleck::elements::DocumentWindow"
         },
         {
           "name": "CornerMode",
-          "line": 709,
+          "line": 723,
           "declaringType": "sunfleck::elements::DocumentWindow"
         },
         {
           "name": "Width",
-          "line": 710,
+          "line": 724,
           "declaringType": "sunfleck::elements::DocumentWindow"
         },
         {
           "name": "Height",
-          "line": 711,
+          "line": 725,
           "declaringType": "sunfleck::elements::DocumentWindow"
         }
       ]
@@ -15889,31 +16167,31 @@
       "group": "Document",
       "name": "UserControl",
       "className": "sunfleck::elements::DocumentUserControl",
-      "line": 714,
+      "line": 728,
       "properties": [
         {
           "name": "xmlns",
-          "line": 717,
+          "line": 731,
           "declaringType": "sunfleck::elements::DocumentUserControl"
         },
         {
           "name": "Class",
-          "line": 718,
+          "line": 732,
           "declaringType": "sunfleck::elements::DocumentUserControl"
         },
         {
           "name": "Namespace",
-          "line": 719,
+          "line": 733,
           "declaringType": "sunfleck::elements::DocumentUserControl"
         },
         {
           "name": "Model",
-          "line": 720,
+          "line": 734,
           "declaringType": "sunfleck::elements::DocumentUserControl"
         },
         {
           "name": "TargetType",
-          "line": 721,
+          "line": 735,
           "declaringType": "sunfleck::elements::DocumentUserControl"
         }
       ]
@@ -15922,31 +16200,31 @@
       "group": "Document",
       "name": "ControlTemplate",
       "className": "sunfleck::elements::DocumentControlTemplate",
-      "line": 724,
+      "line": 738,
       "properties": [
         {
           "name": "xmlns",
-          "line": 727,
+          "line": 741,
           "declaringType": "sunfleck::elements::DocumentControlTemplate"
         },
         {
           "name": "Class",
-          "line": 728,
+          "line": 742,
           "declaringType": "sunfleck::elements::DocumentControlTemplate"
         },
         {
           "name": "Namespace",
-          "line": 729,
+          "line": 743,
           "declaringType": "sunfleck::elements::DocumentControlTemplate"
         },
         {
           "name": "Model",
-          "line": 730,
+          "line": 744,
           "declaringType": "sunfleck::elements::DocumentControlTemplate"
         },
         {
           "name": "TargetType",
-          "line": 731,
+          "line": 745,
           "declaringType": "sunfleck::elements::DocumentControlTemplate"
         }
       ]
@@ -15955,36 +16233,36 @@
       "group": "Document",
       "name": "Theme",
       "className": "sunfleck::elements::DocumentTheme",
-      "line": 734,
+      "line": 748,
       "properties": [
         {
           "name": "xmlns",
-          "line": 737,
+          "line": 751,
           "declaringType": "sunfleck::elements::DocumentTheme"
         },
         {
           "name": "Version",
-          "line": 738,
+          "line": 752,
           "declaringType": "sunfleck::elements::DocumentTheme"
         },
         {
           "name": "Base",
-          "line": 739,
+          "line": 753,
           "declaringType": "sunfleck::elements::DocumentTheme"
         },
         {
           "name": "Dark",
-          "line": 740,
+          "line": 754,
           "declaringType": "sunfleck::elements::DocumentTheme"
         },
         {
           "name": "Compact",
-          "line": 741,
+          "line": 755,
           "declaringType": "sunfleck::elements::DocumentTheme"
         },
         {
           "name": "Skin",
-          "line": 742,
+          "line": 756,
           "declaringType": "sunfleck::elements::DocumentTheme"
         }
       ]
@@ -15993,16 +16271,16 @@
       "group": "Document",
       "name": "Resource",
       "className": "sunfleck::elements::DocumentResource",
-      "line": 745,
+      "line": 759,
       "properties": [
         {
           "name": "Key",
-          "line": 748,
+          "line": 762,
           "declaringType": "sunfleck::elements::DocumentResource"
         },
         {
           "name": "Value",
-          "line": 749,
+          "line": 763,
           "declaringType": "sunfleck::elements::DocumentResource"
         }
       ]
@@ -16011,16 +16289,16 @@
       "group": "Document",
       "name": "DockTemplate",
       "className": "sunfleck::elements::DocumentDockTemplate",
-      "line": 752,
+      "line": 766,
       "properties": [
         {
           "name": "Part",
-          "line": 755,
+          "line": 769,
           "declaringType": "sunfleck::elements::DocumentDockTemplate"
         },
         {
           "name": "State",
-          "line": 756,
+          "line": 770,
           "declaringType": "sunfleck::elements::DocumentDockTemplate"
         }
       ]
@@ -16029,56 +16307,56 @@
       "group": "Theme",
       "name": "Fill",
       "className": "sunfleck::elements::ThemeFill",
-      "line": 759,
+      "line": 773,
       "properties": [
         {
           "name": "Background",
-          "line": 762,
+          "line": 776,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Foreground",
-          "line": 763,
+          "line": 777,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Text",
-          "line": 764,
+          "line": 778,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Role",
-          "line": 765,
+          "line": 779,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Orientation",
-          "line": 766,
+          "line": 780,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Radius",
-          "line": 767,
+          "line": 781,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Thickness",
-          "line": 768,
+          "line": 782,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Width",
-          "line": 769,
+          "line": 783,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Height",
-          "line": 770,
+          "line": 784,
           "declaringType": "sunfleck::elements::ThemeFill"
         },
         {
           "name": "Padding",
-          "line": 771,
+          "line": 785,
           "declaringType": "sunfleck::elements::ThemeFill"
         }
       ]
@@ -16087,56 +16365,56 @@
       "group": "Theme",
       "name": "Border",
       "className": "sunfleck::elements::ThemeBorder",
-      "line": 774,
+      "line": 788,
       "properties": [
         {
           "name": "Background",
-          "line": 777,
+          "line": 791,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Foreground",
-          "line": 778,
+          "line": 792,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Text",
-          "line": 779,
+          "line": 793,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Role",
-          "line": 780,
+          "line": 794,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Orientation",
-          "line": 781,
+          "line": 795,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Radius",
-          "line": 782,
+          "line": 796,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Thickness",
-          "line": 783,
+          "line": 797,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Width",
-          "line": 784,
+          "line": 798,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Height",
-          "line": 785,
+          "line": 799,
           "declaringType": "sunfleck::elements::ThemeBorder"
         },
         {
           "name": "Padding",
-          "line": 786,
+          "line": 800,
           "declaringType": "sunfleck::elements::ThemeBorder"
         }
       ]
@@ -16145,56 +16423,56 @@
       "group": "Theme",
       "name": "Text",
       "className": "sunfleck::elements::ThemeText",
-      "line": 789,
+      "line": 803,
       "properties": [
         {
           "name": "Background",
-          "line": 792,
+          "line": 806,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Foreground",
-          "line": 793,
+          "line": 807,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Text",
-          "line": 794,
+          "line": 808,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Role",
-          "line": 795,
+          "line": 809,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Orientation",
-          "line": 796,
+          "line": 810,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Radius",
-          "line": 797,
+          "line": 811,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Thickness",
-          "line": 798,
+          "line": 812,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Width",
-          "line": 799,
+          "line": 813,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Height",
-          "line": 800,
+          "line": 814,
           "declaringType": "sunfleck::elements::ThemeText"
         },
         {
           "name": "Padding",
-          "line": 801,
+          "line": 815,
           "declaringType": "sunfleck::elements::ThemeText"
         }
       ]
@@ -16203,56 +16481,56 @@
       "group": "Theme",
       "name": "Button",
       "className": "sunfleck::elements::ThemeButton",
-      "line": 804,
+      "line": 818,
       "properties": [
         {
           "name": "Background",
-          "line": 807,
+          "line": 821,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Foreground",
-          "line": 808,
+          "line": 822,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Text",
-          "line": 809,
+          "line": 823,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Role",
-          "line": 810,
+          "line": 824,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Orientation",
-          "line": 811,
+          "line": 825,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Radius",
-          "line": 812,
+          "line": 826,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Thickness",
-          "line": 813,
+          "line": 827,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Width",
-          "line": 814,
+          "line": 828,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Height",
-          "line": 815,
+          "line": 829,
           "declaringType": "sunfleck::elements::ThemeButton"
         },
         {
           "name": "Padding",
-          "line": 816,
+          "line": 830,
           "declaringType": "sunfleck::elements::ThemeButton"
         }
       ]
@@ -16261,56 +16539,56 @@
       "group": "Theme",
       "name": "Stack",
       "className": "sunfleck::elements::ThemeStack",
-      "line": 819,
+      "line": 833,
       "properties": [
         {
           "name": "Background",
-          "line": 822,
+          "line": 836,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Foreground",
-          "line": 823,
+          "line": 837,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Text",
-          "line": 824,
+          "line": 838,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Role",
-          "line": 825,
+          "line": 839,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Orientation",
-          "line": 826,
+          "line": 840,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Radius",
-          "line": 827,
+          "line": 841,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Thickness",
-          "line": 828,
+          "line": 842,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Width",
-          "line": 829,
+          "line": 843,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Height",
-          "line": 830,
+          "line": 844,
           "declaringType": "sunfleck::elements::ThemeStack"
         },
         {
           "name": "Padding",
-          "line": 831,
+          "line": 845,
           "declaringType": "sunfleck::elements::ThemeStack"
         }
       ]

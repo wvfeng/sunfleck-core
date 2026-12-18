@@ -36,7 +36,7 @@ public enum NodeKind
     ListItem, TabView, TabItem, Overlay, WrapPanel, DockPanel, SplitView, Label, Icon, Badge,
     IconButton, ToggleButton, Hyperlink, SpinBox, PasswordBox, TextArea, SearchBox, TreeView,
     DataGrid, MenuBar, ToolBar, NavigationView, Dialog, Tooltip, ContextMenu, Spinner, InfoBar, TreeItem,
-    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path
+    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path, Expander
 }
 
 public class SunfleckException(Result result, string? message = null)
@@ -75,4 +75,5 @@ public enum TextTrimming { None, CharacterEllipsis, WordEllipsis }
 [Flags] public enum TextDecorations { None=0, Underline=1, Strikethrough=2 }
 public enum FlowDirection { LeftToRight, RightToLeft }
 
+public enum ExpandDirection { Down, Up, Left, Right }
 public enum Visibility { Visible, Hidden, Collapsed }

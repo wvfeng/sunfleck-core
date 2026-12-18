@@ -226,10 +226,8 @@ public:
             } else if (root_tag == "ControlTemplate" && a.name == "TargetType") {
                 target = a.value;
             } else if (a.name == "Model") {
-                if (!valid_binding_name(a.value)) {
-                    throw Failure{a.offset, UI_FLECK_VALUE, "Invalid model name"};
-                }
-                page.model = a.value;
+                page.model_text = a.value;
+                page.model_offset = a.value_offset;
             } else if (root_tag == "Window" && a.name == "CornerMode") {
                 ui_corner_mode mode;
                 if (!corners::parse(a.value, mode)) throw Failure{a.offset, UI_FLECK_VALUE, "Invalid Window CornerMode"};
@@ -242,6 +240,31 @@ public:
                 page.height = number(a, schema::window_attributes);
             } else {
                 throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Unknown Window attribute"};
+            }
+        }
+        if (page.model_offset) {
+            const std::string_view raw = page.model_text;
+            const auto colon = raw.find(':');
+            if (colon == raw.npos) {
+                page.model = raw;
+            } else {
+                const auto prefix = raw.substr(0, colon);
+                const auto local = raw.substr(colon + 1);
+                const auto ns = namespaces_.find(std::string(prefix));
+                if (!valid_binding_name(prefix) || prefix.find_first_of(".:") != prefix.npos ||
+                    ns == namespaces_.end() || local.find_first_of(".:") != local.npos) {
+                    throw Failure{page.model_offset, UI_FLECK_VALUE, "Invalid or undeclared Model prefix"};
+                }
+                std::string_view value = ns->second;
+                const bool cpp = value.starts_with("cpp-namespace:");
+                if (!cpp && !value.starts_with("clr-namespace:")) {
+                    throw Failure{page.model_offset, UI_FLECK_VALUE, "Expected cpp-namespace: or clr-namespace:"};
+                }
+                value.remove_prefix(14);
+                page.model = std::string(value) + (cpp ? "::" : ".") + std::string(local);
+            }
+            if (!valid_model_name(page.model)) {
+                throw Failure{page.model_offset, UI_FLECK_VALUE, "Invalid model name"};
             }
         }
         if (!resource_limits::dimensions(page.width, page.height)) fail(UI_FLECK_LIMIT, "Window exceeds pixel budget");
@@ -1177,8 +1200,8 @@ private:
                 } else fail(UI_FLECK_ATTRIBUTE, "Unknown Style attribute");
             }
             int kind = UI_STACK_PANEL;
-            while (kind <= UI_PATH && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
-            if (kind > UI_PATH) fail(UI_FLECK_VALUE, "Style requires a built-in TargetType");
+            while (kind <= UI_EXPANDER && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
+            if (kind > UI_EXPANDER) fail(UI_FLECK_VALUE, "Style requires a built-in TargetType");
             const auto key = style.key.empty() ? "." + style.target_type : style.key;
             if (!style.key.empty() && !valid_binding_name(style.key)) fail(UI_FLECK_VALUE, "Invalid Style Key");
             if (!keys.insert(key).second) fail(UI_FLECK_VALUE, "Duplicate Style");
@@ -1244,8 +1267,8 @@ private:
         auto qualified = qualify(tag);
         const bool custom = qualified.first != "urn:sunfleck:v1";
         int found = UI_STACK_PANEL;
-        while (found <= UI_PATH && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
-        if ((found > UI_PATH || found == UI_ICON || found == UI_ICON_BUTTON) && !custom) {
+        while (found <= UI_EXPANDER && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
+        if ((found > UI_EXPANDER || found == UI_ICON || found == UI_ICON_BUTTON) && !custom) {
             throw Failure{node.offset, UI_FLECK_ELEMENT, "Unknown Fleck element"};
         }
         if (custom) {
@@ -1327,7 +1350,7 @@ private:
                 else if (a.name == "ItemsSource") { property = UI_PROPERTY_ITEMS_SOURCE; }
                 else if (a.name == "Source") { property = UI_PROPERTY_SOURCE; }
                 else if (a.name == "DataContext") { property = UI_PROPERTY_DATA_CONTEXT; }
-                else if (properties::find(a.name, property) && (property == UI_PROPERTY_LAYOUT_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN || property == UI_PROPERTY_OPACITY || properties::metric(property) || border::property(property) || visual_state::property(property) || text_format::property(property))) { }
+                else if (properties::find(a.name, property) && (properties::expander_property(property) || property == UI_PROPERTY_LAYOUT_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN || property == UI_PROPERTY_OPACITY || properties::metric(property) || border::property(property) || visual_state::property(property) || text_format::property(property))) { }
                 else { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Property does not support Binding"}; }
                 auto binding = parse_binding(a, property, &node);
                 ui_node probe{};
@@ -1336,6 +1359,11 @@ private:
                 const char* message = nullptr;
                 if (binding_validate(probe, options, &message) != UI_OK) { throw Failure{a.offset, UI_FLECK_VALUE, message}; }
                 node.bindings.push_back(std::move(binding));
+            } else if (ui_property property; properties::find(a.name, property) && properties::expander_property(property)) {
+                BindingValue value;
+                if (!style_value(node.kind, a.name, a.value, property, value))
+                    throw Failure{a.offset, UI_FLECK_VALUE, "Invalid Expander property"};
+                node.properties[std::string(a.name)] = a.value;
             } else if (a.name == "Source") {
                 if (a.value.size() > 1024) throw Failure{a.offset, UI_FLECK_VALUE, "Image source key exceeds 1024 bytes"};
                 node.properties["Source"] = a.value;
@@ -1575,6 +1603,16 @@ private:
                     }
                     close_tag(full); trivia(); continue;
                 }
+                if (key == "Content" && node.kind == UI_EXPANDER) {
+                    if (!node.children.empty() || targets.contains(UI_PROPERTY_TEXT))
+                        fail(UI_FLECK_ATTRIBUTE, "Duplicate Expander content");
+                    whitespace(); expect(">"); trivia();
+                    auto child = element(depth + 1);
+                    if (!devtools::accepts_child(node.kind, 0, child.kind))
+                        fail(UI_FLECK_ELEMENT, "Invalid Expander content");
+                    node.children.push_back(std::move(child));
+                    trivia(); close_tag(full); trivia(); continue;
+                }
                 if (key == "ItemTemplateSelector") {
                     if (node.kind != UI_LIST_VIEW && node.kind != UI_ITEMS_CONTROL)
                         fail(UI_FLECK_ATTRIBUTE,"ItemTemplateSelector requires ListView or ItemsControl");
@@ -1805,6 +1843,14 @@ bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_
 bool style_value(ui_node_kind kind, std::string_view name, const std::string& literal, ui_property& property, BindingValue& value) {
     ui_property_descriptor descriptor{sizeof(descriptor), 1};
     if (!properties::find(name, property) || ui_property_describe(kind, property, &descriptor) != UI_OK) return false;
+    if (property == UI_PROPERTY_EXPAND_DIRECTION) {
+        const auto direction = std::find(std::begin(expand_directions), std::end(expand_directions), literal);
+        if (direction == std::end(expand_directions)) return false;
+        ui_binding_value parsed{};
+        parsed.kind = UI_VALUE_ENUM;
+        parsed.integer = direction - std::begin(expand_directions);
+        return binding_copy_value(parsed, value, descriptor.kind) == UI_OK;
+    }
     if (text_format::property(property) || visual_state::property(property)) {
         ui_binding_value parsed{};
         bool valid = text_format::property(property) ? text_format::parse(property,literal,parsed)
@@ -1950,6 +1996,21 @@ bool parse(std::string_view input, Page& page, ui_fleck_diagnostic& diagnostic,
 }
 }
 
+
+bool fleck::valid_model_name(std::string_view name)
+{
+    if (name.size() > max_model_name) return false;
+    const std::string_view separator = name.find(':') == name.npos ? "." : "::";
+    for (;;) {
+        const auto end = name.find(separator);
+        const auto part = name.substr(0, end);
+        if (part.empty() || !letter(part.front()) || !std::all_of(part.begin(), part.end(), [](char ch) {
+            return letter(ch) || (ch >= '0' && ch <= '9');
+        })) return false;
+        if (end == name.npos) return true;
+        name.remove_prefix(end + separator.size());
+    }
+}
 
 bool fleck::valid_binding_name(std::string_view name)
 {

@@ -226,6 +226,9 @@ struct ui_node {
     layout::Rect scrollbar_thumb{};
     bool dragging = false;
     bool expanded = false;
+    std::wstring header;
+    layout::Rect expander_header_hit{};
+    ui_expand_direction expand_direction = UI_EXPAND_DOWN;
     bool tree_selected = false;
     bool select_all = false;
     bool text_selectable = false;
@@ -264,11 +267,12 @@ struct ui_node {
     }
 
     bool is_visible() const {
-        for (auto* n = this; n; n = n->parent) if (n->visibility != UI_VISIBLE) return false;
+        for (auto* n = this; n; n = n->parent) if (n->visibility != UI_VISIBLE || (n->parent && n->parent->kind == UI_EXPANDER && !n->parent->expanded)) return false;
         return true;
     }
     bool accepts_input() const {
-        for (auto* n = this; n; n = n->parent) if (!n->enabled || !n->hit_test_visible || n->visibility != UI_VISIBLE) return false;
+        for (auto* n = this; n; n = n->parent) if (!n->enabled || !n->hit_test_visible || n->visibility != UI_VISIBLE ||
+            (n->parent && n->parent->kind == UI_EXPANDER && !n->parent->expanded)) return false;
         return true;
     }
 
@@ -301,8 +305,9 @@ void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count);
 ui_result realize_list_range(ui_node& host, uint32_t first, uint32_t count);
 bool panel_drawing(ui_app* app, bool active);
 bool is_container(ui_node_kind kind);
+inline constexpr std::string_view expand_directions[] = {"Down", "Up", "Left", "Right"};
 inline bool content_host(ui_node_kind kind) { return kind == UI_CONTENT_CONTROL || kind == UI_CONTENT_PRESENTER; }
-inline bool has_content(ui_node_kind kind) { return kind == UI_BUTTON || content_host(kind); }
+inline bool has_content(ui_node_kind kind) { return kind == UI_BUTTON || kind == UI_EXPANDER || content_host(kind); }
 bool is_interactive(ui_node_kind kind);
 bool is_editor(ui_node_kind kind);
 bool is_popup(ui_node_kind kind);

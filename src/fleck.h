@@ -68,7 +68,8 @@ struct Page {
     std::string component_manifest;
     std::string document_kind = "Window", class_name, type_namespace, target_namespace, target_name, source_uri;
     std::string title = "Sunfleck";
-    std::string model;
+    std::string model, model_text;
+    std::size_t model_offset = 0;
     int width = 400;
     int height = 240;
     Element root;
@@ -80,6 +81,8 @@ bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_
 bool style_value(ui_node_kind kind, std::string_view name, const std::string& literal, ui_property& property, BindingValue& value);
 bool read_storyboard(std::string_view xml,ui_node_kind kind,std::vector<animation::Track>& tracks);
 bool valid_binding_name(std::string_view name);
+inline constexpr std::size_t max_model_name = 512;
+bool valid_model_name(std::string_view name);
 using DictionarySources = std::map<std::string,std::string,std::less<>>;
 using PointerBindingKey = std::pair<ui_pointer_action,ui_event_phase>;
 std::optional<PointerBindingKey> pointer_binding(std::string_view action,std::string_view phase);

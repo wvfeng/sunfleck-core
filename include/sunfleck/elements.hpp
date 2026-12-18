@@ -700,6 +700,20 @@ public:
     inline static constexpr ElementProperty<std::string> DataProperty{"Data", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
+class Expander : public LayoutElement {
+public:
+    using LayoutElement::LayoutElement;
+    explicit Expander(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(65))) {}
+    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> HeaderProperty{"Header", "string", true, false, UI_PROPERTY_HEADER, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsExpandedProperty{"IsExpanded", "bool", true, true, UI_PROPERTY_IS_EXPANDED, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<ui_expand_direction> ExpandDirectionProperty{"ExpandDirection", "expandDirection", true, false, UI_PROPERTY_EXPAND_DIRECTION, UI_BIND_ONE_WAY};
+};
+
 class DocumentWindow : public Element {
 public:
     using Element::Element;

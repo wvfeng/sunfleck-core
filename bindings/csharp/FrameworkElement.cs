@@ -40,9 +40,15 @@ public abstract partial class FrameworkElement
         if (property.Target is PropertyTarget.Spacing or PropertyTarget.Padding) { return (T)Node.GetProperty(property.Target.Value)!; }
         if (property.Target is PropertyTarget.TabIndex or PropertyTarget.Weight) { return (T)(object)checked((int)(long)Node.GetProperty(property.Target.Value)!); }
         if (property.Target is >= PropertyTarget.Width and <= PropertyTarget.VerticalAlignment) { return (T)Node.GetLayoutValue(property.Target.Value); }
+        if (property.Target == PropertyTarget.ExpandDirection)
+        {
+            return (T)(object)(ExpandDirection)(long)Node.GetProperty(PropertyTarget.ExpandDirection)!;
+        }
         object? value = property.Target switch {
             PropertyTarget.ItemsSource => Node.GetProperty(PropertyTarget.ItemsSource),
             PropertyTarget.Source => Node.GetProperty(PropertyTarget.Source),
+            PropertyTarget.Header => Node.GetProperty(PropertyTarget.Header),
+            PropertyTarget.IsExpanded => Node.GetProperty(PropertyTarget.IsExpanded),
             PropertyTarget.DataContext => Node.DataContext,
             PropertyTarget.Text or PropertyTarget.Content => Node.Text,
             PropertyTarget.Height => Node.Height,
@@ -62,6 +68,9 @@ public abstract partial class FrameworkElement
             case PropertyTarget.ChildCornerMode:
             case PropertyTarget.ItemsSource:
             case PropertyTarget.Source:
+            case PropertyTarget.Header:
+            case PropertyTarget.IsExpanded:
+            case PropertyTarget.ExpandDirection:
                 Node.SetProperty(property.Target.Value, value);
                 break;
             case PropertyTarget.DataContext: Node.DataContext = (PropertyModel?)(object?)value; break;

@@ -429,6 +429,15 @@ struct ui_app : ui_window_context, ui_window_session {
                 }
             }
         }
+        if (node.kind == UI_EXPANDER) {
+            if (node.expanded == (value != 0)) return;
+            node.expanded = value != 0;
+            binding_user_changed(node, UI_PROPERTY_IS_EXPANDED);
+            reconcile_input_state(node);
+            dirty = true;
+            execute_command(node, command, model);
+            return;
+        }
         node.value = value;
         if (node.items_source && devtools::indexed(node.kind) && value < node.item_count()) {
             node.selected_identity = node.items_source->collection->items[value].identity;
@@ -601,7 +610,7 @@ struct ui_app : ui_window_context, ui_window_session {
         } else if (node.kind == UI_SPIN_BOX) {
             invoke(node, std::min(100u, node.value + 1));
         } else if (!is_editor(node.kind) && node.kind != UI_SPLIT_VIEW) {
-            invoke(node, node.kind == UI_RADIO_BUTTON ? 1 : !node.value);
+            invoke(node, node.kind == UI_RADIO_BUTTON ? 1 : node.kind == UI_EXPANDER ? !node.expanded : !node.value);
         }
     }
 
@@ -735,7 +744,7 @@ struct ui_app : ui_window_context, ui_window_session {
             auto inverse = affine::inverse(ancestor->world_transform);
             if (!inverse) return false;
             auto p = affine::map(*inverse,x+0.5,y+0.5);
-            const auto& b = ancestor->local_hit;
+            const auto& b = ancestor == node && node->kind == UI_EXPANDER ? node->expander_header_hit : ancestor->local_hit;
             if (p.x < b.left || p.y < b.top || p.x >= b.right || p.y >= b.bottom) return false;
         }
         return true;
@@ -2611,6 +2620,16 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         }
         ui_property property; ui_binding_value value{};
         if (!properties::find(name,property)) continue;
+        if (node->kind == UI_EXPANDER && properties::expander_property(property)) {
+            BindingValue parsed;
+            if (!fleck::style_value(node->kind, name, text, property, parsed))
+                throw std::range_error("Invalid Expander property");
+            if (property == UI_PROPERTY_HEADER) node->header = utf8_text::decode(parsed.value.string);
+            else if (property == UI_PROPERTY_IS_EXPANDED) node->expanded = parsed.value.integer != 0;
+            else node->expand_direction = ui_expand_direction(parsed.value.integer);
+            properties::written(*node, property);
+            continue;
+        }
         if (property == UI_PROPERTY_SOURCE) {
             (void)utf8_text::decode(text);
             node->image_source = text;
@@ -2787,7 +2806,7 @@ static void update_x11_accessibility(ui_app& app)
         if (app.owns_input(&node) && r.right > r.left && r.bottom > r.top &&
             (is_interactive(node.kind) || node.kind == UI_LABEL || node.kind == UI_TEXT_BLOCK ||
              node.kind == UI_PROGRESS_BAR || node.kind == UI_TREE_VIEW || node.kind == UI_TAB_VIEW || node.kind == UI_LIST_VIEW)) {
-            auto label = is_editor(node.kind) ? node.fleck_id : utf8_text::encode(node.display_text());
+            auto label = is_editor(node.kind) ? node.fleck_id : utf8_text::encode(node.kind == UI_EXPANDER ? node.header : node.display_text());
             if (label.empty()) { label = node.fleck_id; }
             if (label.empty() && is_editor(node.kind)) { label = node.kind == UI_PASSWORD_BOX ? "Password" : "Text"; }
             const bool focusable = std::find(app.interactive.begin(), app.interactive.end(), &node) != app.interactive.end();
@@ -2798,6 +2817,7 @@ static void update_x11_accessibility(ui_app& app)
                 origin_x + r.left, origin_y + r.top, r.right - r.left, r.bottom - r.top,
                 node.is_enabled(), focusable, app.focused && app.focus == &node, checked,
                 is_editor(node.kind) && node.kind != UI_PASSWORD_BOX ? static_cast<int>(node.caret) : 0});
+            elements.back().expanded = node.expanded;
             parent = node.debug_id;
         }
         for (auto* child_node : node.children) { self(self, *child_node, parent); }
@@ -2854,7 +2874,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                         (node.kind==UI_LIST_ITEM || node.kind==UI_TAB_ITEM) && node.is_selected_item();
                     e.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
                     e.automation_id=utf8_text::decode(node.fleck_id);
-                    e.name=is_editor(node.kind) ? e.automation_id : node.display_text();
+                    e.name=is_editor(node.kind) ? e.automation_id : node.kind == UI_EXPANDER ? node.header : node.display_text();
                     if (e.name.empty()) e.name=e.automation_id;
                     if (is_editor(node.kind) && node.kind!=UI_PASSWORD_BOX) e.value=node.display_text();
                     request.elements.push_back(std::move(e));
@@ -2875,6 +2895,10 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     case Action::invoke: case Action::toggle: case Action::select:
         app.activate_node(*target); break;
     case Action::expand: case Action::collapse:
+        if (target->kind == UI_EXPANDER) {
+            app.invoke(*target, request.action == Action::expand);
+            break;
+        }
         target->expanded=request.action==Action::expand;
         if(target->items_source) queue_items_refresh(*target);
         app.dirty=true; break;
@@ -3213,7 +3237,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                 if (app->workspace) { docking::cancel(*app->workspace); }
                 for (const auto& node : app->nodes) {
                     if (!app->owns_input(node.get())) { continue; }
-                    if (node->expanded || (is_popup(node->kind) && node->value)) {
+                    if ((node->expanded && node->kind != UI_EXPANDER) || (is_popup(node->kind) && node->value)) {
                         node->expanded = false;
                         if (is_popup(node->kind)) {
                             node->value = 0;
@@ -5540,7 +5564,7 @@ ui_result ui_node_create(ui_app* app, ui_node_kind kind, ui_node** out_node)
         return status;
     }
     for (const auto& model : app->models) { if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; } }
-    if (kind < UI_STACK_PANEL || kind > UI_PATH) {
+    if (kind < UI_STACK_PANEL || kind > UI_EXPANDER) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     if (app->closing) {
@@ -7895,7 +7919,7 @@ ui_result ui_app_attach_fleck_source_map(ui_app* app, const char* text, size_t s
         locations.reserve(entries.size());
         for (size_t i = 0; i < entries.size(); ++i) {
             const auto& entry = entries[i];
-            if (entry.at("kind").number(0, UI_PATH) != app->fleck_page.nodes[i]->kind || entry.at("id").string() != app->fleck_page.nodes[i]->fleck_id) { throw std::range_error("Source map node mismatch"); }
+            if (entry.at("kind").number(0, UI_EXPANDER) != app->fleck_page.nodes[i]->kind || entry.at("id").string() != app->fleck_page.nodes[i]->fleck_id) { throw std::range_error("Source map node mismatch"); }
             const auto& location = entry.at("location");
             devtools::Location next;
             if (location.has("uri")) { next.source_uri = location.at("uri").string(); }
@@ -8512,6 +8536,7 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                 std::string label(length, '\0');
                 if (ui_node_get_text(node, label.data(), &length) != UI_OK) { continue; }
                 if (!label.empty()) { label.pop_back(); }
+                if (node->kind == UI_EXPANDER) label = utf8_text::encode(node->header);
                 if(node->kind == UI_DOCUMENT_VIEW && node->document) label = node->fleck_id;
                 if (std::exchange(node_comma, true)) { json << ','; }
                 json << "{\"id\":\"" << node->debug_id << "\",\"parent\":\"" << (node->parent ? node->parent->debug_id : 0)

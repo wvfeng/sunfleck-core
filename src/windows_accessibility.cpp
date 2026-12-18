@@ -78,7 +78,7 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
     }
     static int type(ui_node_kind k) {
         switch(k) {
-        case UI_BUTTON: case UI_ICON_BUTTON: case UI_TOGGLE_BUTTON: return UIA_ButtonControlTypeId;
+        case UI_BUTTON: case UI_ICON_BUTTON: case UI_TOGGLE_BUTTON: case UI_EXPANDER: return UIA_ButtonControlTypeId;
         case UI_CHECK_BOX: case UI_SWITCH: return UIA_CheckBoxControlTypeId;
         case UI_RADIO_BUTTON: return UIA_RadioButtonControlTypeId;
         case UI_SLIDER: return UIA_SliderControlTypeId;
@@ -114,7 +114,7 @@ public:
             if (pattern==UIA_TogglePatternId && (k==UI_TOGGLE_BUTTON || k==UI_CHECK_BOX || k==UI_SWITCH)) *out=static_cast<IToggleProvider*>(this);
             if (pattern==UIA_RangeValuePatternId && (k==UI_SLIDER || k==UI_PROGRESS_BAR || k==UI_SPIN_BOX)) *out=static_cast<IRangeValueProvider*>(this);
             if (pattern==UIA_ValuePatternId && type(k)==UIA_EditControlTypeId) *out=static_cast<IValueProvider*>(this);
-            if (pattern==UIA_ExpandCollapsePatternId && (k==UI_TREE_ITEM || k==UI_COMBO_BOX)) *out=static_cast<IExpandCollapseProvider*>(this);
+            if (pattern==UIA_ExpandCollapsePatternId && (k==UI_TREE_ITEM || k==UI_COMBO_BOX || k==UI_EXPANDER)) *out=static_cast<IExpandCollapseProvider*>(this);
             if (pattern==UIA_SelectionItemPatternId && (k==UI_LIST_ITEM || k==UI_RADIO_BUTTON || k==UI_TAB_ITEM || k==UI_TREE_ITEM)) *out=static_cast<ISelectionItemProvider*>(this);
             if (pattern==UIA_SelectionPatternId && (k==UI_LIST_VIEW || k==UI_TREE_VIEW || k==UI_TAB_VIEW || k==UI_COMBO_BOX)) *out=static_cast<ISelectionProvider*>(this);
             if (*out) (*out)->AddRef();

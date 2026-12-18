@@ -749,6 +749,37 @@ static void incremental_layout() {
     require(second.layout_cache.measures > current, "Component metadata invalidates measurement without a built-in field change");
 }
 
+static void expander_layout_and_input() {
+    sunfleck::App app(UI_SOFTWARE, true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Spacing='0'>"
+        "<Expander Id='details' Header='Details' ExpandDirection='Up'>"
+        "<Expander.Content><Button Id='content' Height='60'/></Expander.Content></Expander>"
+        "<Label Id='below' Text='Below'/></StackPanel></Window>");
+    const auto expander = app.findFleckNode("details");
+    auto* header = expander.nativeHandle();
+    auto* content = app.findFleckNode("content").nativeHandle();
+    auto* below = app.findFleckNode("below").nativeHandle();
+    bool expanded = false;
+    sunfleck::PropertyModel model(app);
+    model.property("Expanded", [&] { return expanded; }, [&](bool value) { expanded = value; });
+    model.bind(expander, UI_PROPERTY_IS_EXPANDED, "Expanded");
+    app.openWindow();
+    app.poll(0);
+    const auto collapsed_top = below->bounds.top;
+    require(!content->is_visible() && !content->accepts_input(), "Collapsed Expander hides content and input");
+
+    const int x = header->visible.left + 8, y = header->visible.top + 8;
+    require(ui_host_pointer(app.nativeHandle(), UI_POINTER_DOWN, x, y) == UI_OK &&
+            ui_host_pointer(app.nativeHandle(), UI_POINTER_UP, x, y) == UI_OK, "Expander header click");
+    app.poll(0);
+    require(expanded && content->bounds.bottom <= header->visible.top && below->bounds.top > collapsed_top,
+        "Up Expander lays out content above the header and writes back IsExpanded");
+    require(ui_host_key_event(app.nativeHandle(), UI_HOST_ACTIVATE, 0) == UI_OK, "Expander keyboard activation");
+    app.poll(0);
+    require(!expanded && below->bounds.top == collapsed_top && !content->is_visible(),
+        "Expander collapse restores the original layout");
+}
+
 int main() {
     try {
         grid_tracks();
@@ -758,6 +789,7 @@ int main() {
         canvas_offsets();
         overflow_clip();
         visual_content();
+        expander_layout_and_input();
         fractional_scroll();
         two_axis_scroll();
         glass_navigation_appearance();

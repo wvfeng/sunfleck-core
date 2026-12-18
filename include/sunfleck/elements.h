@@ -3797,6 +3797,68 @@ static const ui_element_property ui_Path_StrokeProperty = {"Stroke", "color", UI
 static const ui_element_property ui_Path_StrokeThicknessProperty = {"StrokeThickness", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Path_DataProperty = {"Data", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
+typedef struct ui_Expander { ui_LayoutElement base; } ui_Expander;
+static inline ui_node *ui_Expander_node(const ui_Expander *element) { return element ? element->base.base.node : NULL; }
+static inline ui_result ui_Expander_create(ui_app *app, ui_Expander *out) {
+    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
+    out->base.base.base.component = NULL; out->base.base.node = NULL;
+    return ui_node_create(app, (ui_node_kind)65, &out->base.base.node);
+}
+#define ui_Expander_IdProperty ui_VisualElement_IdProperty
+#define ui_Expander_IsEnabledProperty ui_VisualElement_IsEnabledProperty
+#define ui_Expander_DataContextProperty ui_VisualElement_DataContextProperty
+static const ui_element_property ui_Expander_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Expander_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Expander_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Expander_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_Expander_SpacingProperty ui_LayoutElement_SpacingProperty
+#define ui_Expander_PaddingProperty ui_LayoutElement_PaddingProperty
+#define ui_Expander_StyleProperty ui_VisualElement_StyleProperty
+#define ui_Expander_HeightProperty ui_VisualElement_HeightProperty
+#define ui_Expander_WidthProperty ui_VisualElement_WidthProperty
+#define ui_Expander_MaxWidthProperty ui_VisualElement_MaxWidthProperty
+#define ui_Expander_MaxHeightProperty ui_VisualElement_MaxHeightProperty
+#define ui_Expander_MarginProperty ui_VisualElement_MarginProperty
+#define ui_Expander_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
+#define ui_Expander_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
+#define ui_Expander_WeightProperty ui_VisualElement_WeightProperty
+#define ui_Expander_DockProperty ui_VisualElement_DockProperty
+#define ui_Expander_MinWidthProperty ui_VisualElement_MinWidthProperty
+#define ui_Expander_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_Expander_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+#define ui_Expander_VisibilityProperty ui_VisualElement_VisibilityProperty
+#define ui_Expander_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
+#define ui_Expander_RenderTransformProperty ui_VisualElement_RenderTransformProperty
+#define ui_Expander_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
+#define ui_Expander_OpacityProperty ui_VisualElement_OpacityProperty
+#define ui_Expander_TabIndexProperty ui_VisualElement_TabIndexProperty
+#define ui_Expander_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
+#define ui_Expander_IsTabStopProperty ui_VisualElement_IsTabStopProperty
+#define ui_Expander_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
+#define ui_Expander_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
+#define ui_Expander_FontFamilyProperty ui_VisualElement_FontFamilyProperty
+#define ui_Expander_FontSizeProperty ui_VisualElement_FontSizeProperty
+#define ui_Expander_FontWeightProperty ui_VisualElement_FontWeightProperty
+#define ui_Expander_FontStyleProperty ui_VisualElement_FontStyleProperty
+#define ui_Expander_FontStretchProperty ui_VisualElement_FontStretchProperty
+#define ui_Expander_ForegroundProperty ui_VisualElement_ForegroundProperty
+#define ui_Expander_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
+#define ui_Expander_TextWrappingProperty ui_VisualElement_TextWrappingProperty
+#define ui_Expander_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
+#define ui_Expander_LineHeightProperty ui_VisualElement_LineHeightProperty
+#define ui_Expander_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
+#define ui_Expander_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
+#define ui_Expander_GridRowProperty ui_VisualElement_GridRowProperty
+#define ui_Expander_GridColumnProperty ui_VisualElement_GridColumnProperty
+#define ui_Expander_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
+#define ui_Expander_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
+#define ui_Expander_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
+#define ui_Expander_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
+#define ui_Expander_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_Expander_HeaderProperty = {"Header", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_HEADER, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Expander_IsExpandedProperty = {"IsExpanded", "bool", UI_VALUE_BOOL, 1, 1, UI_PROPERTY_IS_EXPANDED, UI_BIND_TWO_WAY};
+static const ui_element_property ui_Expander_ExpandDirectionProperty = {"ExpandDirection", "expandDirection", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_EXPAND_DIRECTION, UI_BIND_ONE_WAY};
+
 typedef struct ui_DocumentWindow { ui_framework_element base; ui_node *node; } ui_DocumentWindow;
 static const ui_element_property ui_DocumentWindow_xmlnsProperty = {"xmlns", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentWindow_ModelProperty = {"Model", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};

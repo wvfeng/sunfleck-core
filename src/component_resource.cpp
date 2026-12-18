@@ -108,6 +108,7 @@ template<bool HashOnly = false> struct Writer {
         string(p.source_uri);
         string(p.component_manifest);
         string(p.title);
+        if (!p.model.empty() && !fleck::valid_model_name(p.model)) throw std::range_error("Invalid model name");
         string(p.model);
         number(p.width);
         number(p.height);
@@ -177,7 +178,7 @@ struct Reader {
         }
         fleck::Element n;
         auto kind = number();
-        if (kind > UI_PATH) {
+        if (kind > UI_EXPANDER) {
             throw std::range_error("Unknown resource node kind");
         }
         n.kind = ui_node_kind(kind);
@@ -251,7 +252,7 @@ struct Reader {
             auto trigger = number();
             auto source = number();
             b.target = string(128);
-            if (property > UI_PROPERTY_CHILD_CORNER_MODE || mode > UI_BIND_DEFAULT ||
+            if (!properties::valid(ui_property(property)) || mode > UI_BIND_DEFAULT ||
                 trigger > UI_UPDATE_LOST_FOCUS ||
                 source > fleck::Binding::Ancestor ||
                 !binding_path(b.path)) {
@@ -406,6 +407,11 @@ struct Reader {
                  }
                  if (property.first == "DataContext") return property.second != "null";
                  if (property.first == "Source") return n.kind != UI_IMAGE || property.second.size() > 1024;
+                 ui_property expander;
+                 if (properties::find(property.first, expander) && properties::expander_property(expander)) {
+                     BindingValue value;
+                     return !fleck::style_value(n.kind, property.first, property.second, expander, value);
+                 }
                  if ((n.kind == UI_DOCK_DOCUMENT || n.kind == UI_DOCK_TOOL) &&
                      (property.first == "MinWidth" || property.first == "MinHeight")) {
                      auto declared=n.layout;
@@ -440,7 +446,8 @@ struct Reader {
         p.source_uri = string();
         p.component_manifest = string(1024 * 1024);
         p.title = string(resource_limits::mib);
-        p.model = string(128);
+        p.model = string(fleck::max_model_name);
+        if (!p.model.empty() && !fleck::valid_model_name(p.model)) throw std::range_error("Invalid model name");
         p.width = int(number());
         p.height = int(number());
         if (!resource_limits::dimensions(p.width,p.height) ||

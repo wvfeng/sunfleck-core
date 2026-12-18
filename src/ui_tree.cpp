@@ -82,12 +82,18 @@ void rounded(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color
     drawing::rounded(commands, area, clip, color, radius);
 }
 
-void tree_chevron(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color color, bool expanded)
+void tree_chevron(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color color, ui_expand_direction direction)
 {
     const double size = area.right - area.left;
-    const std::array<std::array<double, 2>, 3> points = expanded
-        ? std::array<std::array<double, 2>, 3>{{{0.25, 0.375}, {0.5, 0.625}, {0.75, 0.375}}}
-        : std::array<std::array<double, 2>, 3>{{{0.375, 0.25}, {0.625, 0.5}, {0.375, 0.75}}};
+    std::array<std::array<double, 2>, 3> points{{{0.25, 0.375}, {0.5, 0.625}, {0.75, 0.375}}};
+    for (auto& [x, y] : points) {
+        switch (direction) {
+        case UI_EXPAND_UP: y = 1 - y; break;
+        case UI_EXPAND_LEFT: std::swap(x, y); x = 1 - x; break;
+        case UI_EXPAND_RIGHT: std::swap(x, y); break;
+        default: break;
+        }
+    }
     const double radius = size / 24.0;
     for (int y = area.top; y < area.bottom; ++y) {
         for (int x = area.left; x < area.right; ++x) {
@@ -163,7 +169,9 @@ struct Painter {
         // Visibility changes can retire geometry globally; normal paint clears only its own surface.
         if (!node.is_visible()) { node.visible = {}; node.bounds = {}; }
         node.layout_children.clear();
-        for (auto* child : node.children) if (child->visibility != UI_COLLAPSED) node.layout_children.push_back(child);
+        if (node.kind != UI_EXPANDER || node.expanded) {
+            for (auto* child : node.children) if (child->visibility != UI_COLLAPSED) node.layout_children.push_back(child);
+        }
         auto& cache = node.layout_cache;
         auto& old = cache.inputs;
         const auto parent = node.parent ? node.parent->kind : UI_STACK_PANEL;
@@ -200,7 +208,7 @@ struct Painter {
         }
         for (auto* child : node.children) changed = prepare_layout(*child) || changed;
         cache.width_dependent_height=(!affine::trivial(node.layout_transform) && node.layout.width<0) || node.height<0 &&
-            (node.kind == UI_VIEWBOX || node.panel_callbacks || (node.kind==UI_TEXT_BLOCK && node.resolved_font.wrapping==UI_TEXT_WRAP) || node.kind==UI_WRAP_PANEL ||
+            (node.kind == UI_VIEWBOX || node.kind == UI_EXPANDER || node.panel_callbacks || (node.kind==UI_TEXT_BLOCK && node.resolved_font.wrapping==UI_TEXT_WRAP) || node.kind==UI_WRAP_PANEL ||
              (is_container(node.kind) && node.kind!=UI_SCROLL_VIEW && node.kind!=UI_LIST_VIEW && node.kind!=UI_DATA_GRID &&
               std::any_of(node.layout_children.begin(),node.layout_children.end(),[](const auto* child){return child->layout_cache.width_dependent_height;})));
         if (changed) {
@@ -478,10 +486,76 @@ struct Painter {
         return {scaled(node.panel_desired.width)+inset,scaled(node.panel_desired.height)+inset};
     }
 
+    bool expander_horizontal(const ui_node& node) const
+    {
+        return node.expand_direction == UI_EXPAND_LEFT || node.expand_direction == UI_EXPAND_RIGHT;
+    }
+
+    double expander_header_width(const ui_node& node) const
+    {
+        return scaled(36) + metric_width(node.header.c_str(), dpi);
+    }
+
+    double expander_header_height(const ui_node& node) const
+    {
+        return std::max(scaled(style.control_height), metric_height(node.header.c_str(), dpi, scaled(100000)) + scaled(8));
+    }
+
+    double expander_gap(const ui_node& node) const
+    {
+        return scaled(node.spacing < 0 ? style.gap : node.spacing);
+    }
+
+    void expander(ui_node& node, Box area, Rect clip)
+    {
+        const auto inner = inset(area, scaled(node.padding));
+        auto header = inner;
+        auto content = inner;
+        const bool horizontal = expander_horizontal(node);
+        const double gap = expander_gap(node);
+        const double width = std::min(inner.right - inner.left, expander_header_width(node));
+        const double height = std::min(inner.bottom - inner.top, expander_header_height(node));
+        switch (node.expand_direction) {
+        case UI_EXPAND_UP:
+            header.top = inner.bottom - height;
+            content.bottom = header.top - gap;
+            break;
+        case UI_EXPAND_LEFT:
+            header.left = inner.right - width;
+            content.right = header.left - gap;
+            break;
+        case UI_EXPAND_RIGHT:
+            header.right = inner.left + width;
+            content.left = header.right + gap;
+            break;
+        default:
+            header.bottom = inner.top + height;
+            content.top = header.bottom + gap;
+            break;
+        }
+        if (horizontal) header.bottom = header.top + height;
+        node.expander_header_hit = intersect(header, clip);
+        node.visible = node.expander_header_hit;
+        if (!empty(node.visible)) leaf(node, header, node.visible);
+        const auto content_clip = intersect(content, clip);
+        if (node.expanded && !empty(content_clip)) {
+            if (!node.layout_children.empty()) draw(*node.layout_children.front(), content, content_clip);
+            else if (!node.display_text().empty())
+                append_text(commands, content, content_clip, text_foreground(color(node, UI_THEME_TEXT)), dpi, node.display_text().c_str(), false);
+        }
+    }
+
     double compute_natural_width(const ui_node& node) const
     {
         InlineTextScope runs_scope(node.resolved_runs);
         if (drawing::shape_kind(node.kind)) return node.geometry ? scaled(node.geometry->size.width+node.stroke_thickness) : 0;
+        if (node.kind == UI_EXPANDER) {
+            const double header = expander_header_width(node);
+            const double padding = 2 * scaled(node.padding);
+            if (!node.expanded || (node.layout_children.empty() && node.display_text().empty())) return header + padding;
+            const double content = node.layout_children.empty() ? metric_width(node.display_text().c_str(), dpi) : measure_width(*node.layout_children.front());
+            return padding + (expander_horizontal(node) ? header + expander_gap(node) + content : std::max(header, content));
+        }
         if (node.kind == UI_VIEWBOX) return 2*scaled(node.padding) + (node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front()));
         if (node.panel_callbacks) return panel_measure(node,std::numeric_limits<double>::infinity()).width;
         if (content_host(node.kind)) {
@@ -563,6 +637,15 @@ struct Painter {
     {
         InlineTextScope runs_scope(node.resolved_runs);
         if (drawing::shape_kind(node.kind)) return node.geometry ? scaled(node.geometry->size.height+node.stroke_thickness) : 0;
+        if (node.kind == UI_EXPANDER) {
+            const double header = expander_header_height(node);
+            const double padding = 2 * scaled(node.padding);
+            if (!node.expanded || (node.layout_children.empty() && node.display_text().empty())) return header + padding;
+            const bool horizontal = expander_horizontal(node);
+            const double available = std::max(0.0, width - padding - (horizontal ? expander_header_width(node) + expander_gap(node) : 0));
+            const double content = node.layout_children.empty() ? metric_height(node.display_text().c_str(), dpi, available) : measure(*node.layout_children.front(), available);
+            return padding + (horizontal ? std::max(header, content) : header + expander_gap(node) + content);
+        }
         if (node.kind == UI_VIEWBOX) {
             const double padding = 2*scaled(node.padding);
             if (node.layout_children.empty()) return padding;
@@ -1004,6 +1087,18 @@ struct Painter {
             }
             return;
         }
+        case UI_EXPANDER: {
+            const auto background = &node == pressed ? selected : &node == hovered ? track : color(node, UI_THEME_PANEL);
+            drawing::rounded(commands, area, clip, background, radii);
+            const int side = px(16);
+            const int top = (area.top + area.bottom - side) / 2;
+            const auto direction = node.expanded
+                ? static_cast<ui_expand_direction>(node.expand_direction ^ 1) : node.expand_direction;
+            tree_chevron(commands, {area.left + px(8), top, area.left + px(8) + side, top + side}, clip, ink, direction);
+            label.left = area.left + px(30);
+            append_text(commands, label, clip, text_foreground(ink), dpi, node.header.c_str(), true);
+            return;
+        }
         case UI_TREE_ITEM: {
             if (node.tree_selected || &node == hovered || &node == pressed) {
                 drawing::rounded(commands, area, clip, node.tree_selected || &node == pressed ? selected : track, radii);
@@ -1020,7 +1115,7 @@ struct Painter {
             const int top = (area.top + area.bottom - side) / 2;
             if (node.items_source ? node.item_count() > 0 : !node.layout_children.empty()) {
                 tree_chevron(commands, {area.left + px(8), top, area.left + px(8) + side, top + side},
-                             clip, ink, node.expanded);
+                             clip, ink, node.expanded ? UI_EXPAND_DOWN : UI_EXPAND_RIGHT);
             }
             label.left = area.left + px(28);
             append_text(commands, label, clip, ink, dpi, node.display_text().c_str(), true);
@@ -1408,6 +1503,7 @@ struct Painter {
             }
             return;
         }
+        if (node.kind == UI_EXPANDER) { expander(node, area, clip); return; }
         if (has_content(node.kind)) {
             const bool button = node.kind == UI_BUTTON;
             const auto content = inset(area, scaled(node.padding + (button ? style.gap : 0)));
@@ -1899,7 +1995,7 @@ bool is_container(ui_node_kind kind)
 
 bool is_interactive(ui_node_kind kind)
 {
-    return kind == UI_BUTTON || (kind >= UI_CHECK_BOX && kind <= UI_SLIDER) ||
+    return kind == UI_EXPANDER || kind == UI_BUTTON || (kind >= UI_CHECK_BOX && kind <= UI_SLIDER) ||
         kind == UI_COMBO_BOX || is_editor(kind) || kind == UI_LIST_ITEM || kind == UI_TAB_ITEM ||
         (kind >= UI_ICON_BUTTON && kind <= UI_SPIN_BOX) || kind == UI_TREE_ITEM ||
         kind == UI_SPLIT_VIEW || kind == UI_DOCUMENT_VIEW;

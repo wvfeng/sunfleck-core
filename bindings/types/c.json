@@ -15848,39 +15848,317 @@
       ]
     },
     {
-      "group": "Document",
-      "name": "Window",
-      "className": "ui_DocumentWindow",
+      "group": "",
+      "name": "Expander",
+      "className": "ui_Expander",
       "line": 3800,
       "properties": [
         {
+          "name": "Id",
+          "line": 24,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsEnabled",
+          "line": 25,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "DataContext",
+          "line": 23,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Text",
+          "line": 3810,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "Content",
+          "line": 3811,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "Command",
+          "line": 3812,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "CommandMode",
+          "line": 3813,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "Spacing",
+          "line": 68,
+          "declaringType": "ui_LayoutElement"
+        },
+        {
+          "name": "Padding",
+          "line": 69,
+          "declaringType": "ui_LayoutElement"
+        },
+        {
+          "name": "Style",
+          "line": 22,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Height",
+          "line": 48,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Width",
+          "line": 49,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxWidth",
+          "line": 51,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxHeight",
+          "line": 53,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Margin",
+          "line": 54,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "HorizontalAlignment",
+          "line": 55,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "VerticalAlignment",
+          "line": 56,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Weight",
+          "line": 57,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Dock",
+          "line": 58,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinWidth",
+          "line": 50,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinHeight",
+          "line": 52,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 3828,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "Visibility",
+          "line": 26,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LayoutTransform",
+          "line": 27,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransform",
+          "line": 28,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransformOrigin",
+          "line": 29,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Opacity",
+          "line": 30,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TabIndex",
+          "line": 32,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsFocusScope",
+          "line": 31,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsTabStop",
+          "line": 33,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ClipToBounds",
+          "line": 34,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsHitTestVisible",
+          "line": 35,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontFamily",
+          "line": 36,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontSize",
+          "line": 37,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontWeight",
+          "line": 38,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStyle",
+          "line": 39,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStretch",
+          "line": 40,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Foreground",
+          "line": 41,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextAlignment",
+          "line": 42,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextWrapping",
+          "line": 43,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextTrimming",
+          "line": 44,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LineHeight",
+          "line": 45,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextDecorations",
+          "line": 46,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FlowDirection",
+          "line": 47,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Row",
+          "line": 59,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Column",
+          "line": 60,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.RowSpan",
+          "line": 61,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.ColumnSpan",
+          "line": 62,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Panel.ZIndex",
+          "line": 63,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Left",
+          "line": 64,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Top",
+          "line": 65,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Header",
+          "line": 3858,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "IsExpanded",
+          "line": 3859,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "ExpandDirection",
+          "line": 3860,
+          "declaringType": "ui_Expander"
+        }
+      ]
+    },
+    {
+      "group": "Document",
+      "name": "Window",
+      "className": "ui_DocumentWindow",
+      "line": 3862,
+      "properties": [
+        {
           "name": "xmlns",
-          "line": 3801,
+          "line": 3863,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Model",
-          "line": 3802,
+          "line": 3864,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Title",
-          "line": 3803,
+          "line": 3865,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "CornerMode",
-          "line": 3804,
+          "line": 3866,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Width",
-          "line": 3805,
+          "line": 3867,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Height",
-          "line": 3806,
+          "line": 3868,
           "declaringType": "ui_DocumentWindow"
         }
       ]
@@ -15889,31 +16167,31 @@
       "group": "Document",
       "name": "UserControl",
       "className": "ui_DocumentUserControl",
-      "line": 3808,
+      "line": 3870,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3809,
+          "line": 3871,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Class",
-          "line": 3810,
+          "line": 3872,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Namespace",
-          "line": 3811,
+          "line": 3873,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Model",
-          "line": 3812,
+          "line": 3874,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "TargetType",
-          "line": 3813,
+          "line": 3875,
           "declaringType": "ui_DocumentUserControl"
         }
       ]
@@ -15922,31 +16200,31 @@
       "group": "Document",
       "name": "ControlTemplate",
       "className": "ui_DocumentControlTemplate",
-      "line": 3815,
+      "line": 3877,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3816,
+          "line": 3878,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Class",
-          "line": 3817,
+          "line": 3879,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Namespace",
-          "line": 3818,
+          "line": 3880,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Model",
-          "line": 3819,
+          "line": 3881,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "TargetType",
-          "line": 3820,
+          "line": 3882,
           "declaringType": "ui_DocumentControlTemplate"
         }
       ]
@@ -15955,36 +16233,36 @@
       "group": "Document",
       "name": "Theme",
       "className": "ui_DocumentTheme",
-      "line": 3822,
+      "line": 3884,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3823,
+          "line": 3885,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Version",
-          "line": 3824,
+          "line": 3886,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Base",
-          "line": 3825,
+          "line": 3887,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Dark",
-          "line": 3826,
+          "line": 3888,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Compact",
-          "line": 3827,
+          "line": 3889,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Skin",
-          "line": 3828,
+          "line": 3890,
           "declaringType": "ui_DocumentTheme"
         }
       ]
@@ -15993,16 +16271,16 @@
       "group": "Document",
       "name": "Resource",
       "className": "ui_DocumentResource",
-      "line": 3830,
+      "line": 3892,
       "properties": [
         {
           "name": "Key",
-          "line": 3831,
+          "line": 3893,
           "declaringType": "ui_DocumentResource"
         },
         {
           "name": "Value",
-          "line": 3832,
+          "line": 3894,
           "declaringType": "ui_DocumentResource"
         }
       ]
@@ -16011,16 +16289,16 @@
       "group": "Document",
       "name": "DockTemplate",
       "className": "ui_DocumentDockTemplate",
-      "line": 3834,
+      "line": 3896,
       "properties": [
         {
           "name": "Part",
-          "line": 3835,
+          "line": 3897,
           "declaringType": "ui_DocumentDockTemplate"
         },
         {
           "name": "State",
-          "line": 3836,
+          "line": 3898,
           "declaringType": "ui_DocumentDockTemplate"
         }
       ]
@@ -16029,56 +16307,56 @@
       "group": "Theme",
       "name": "Fill",
       "className": "ui_ThemeFill",
-      "line": 3838,
+      "line": 3900,
       "properties": [
         {
           "name": "Background",
-          "line": 3839,
+          "line": 3901,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Foreground",
-          "line": 3840,
+          "line": 3902,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Text",
-          "line": 3841,
+          "line": 3903,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Role",
-          "line": 3842,
+          "line": 3904,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Orientation",
-          "line": 3843,
+          "line": 3905,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Radius",
-          "line": 3844,
+          "line": 3906,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Thickness",
-          "line": 3845,
+          "line": 3907,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Width",
-          "line": 3846,
+          "line": 3908,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Height",
-          "line": 3847,
+          "line": 3909,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Padding",
-          "line": 3848,
+          "line": 3910,
           "declaringType": "ui_ThemeFill"
         }
       ]
@@ -16087,56 +16365,56 @@
       "group": "Theme",
       "name": "Border",
       "className": "ui_ThemeBorder",
-      "line": 3850,
+      "line": 3912,
       "properties": [
         {
           "name": "Background",
-          "line": 3851,
+          "line": 3913,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Foreground",
-          "line": 3852,
+          "line": 3914,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Text",
-          "line": 3853,
+          "line": 3915,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Role",
-          "line": 3854,
+          "line": 3916,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Orientation",
-          "line": 3855,
+          "line": 3917,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Radius",
-          "line": 3856,
+          "line": 3918,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Thickness",
-          "line": 3857,
+          "line": 3919,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Width",
-          "line": 3858,
+          "line": 3920,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Height",
-          "line": 3859,
+          "line": 3921,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Padding",
-          "line": 3860,
+          "line": 3922,
           "declaringType": "ui_ThemeBorder"
         }
       ]
@@ -16145,56 +16423,56 @@
       "group": "Theme",
       "name": "Text",
       "className": "ui_ThemeText",
-      "line": 3862,
+      "line": 3924,
       "properties": [
         {
           "name": "Background",
-          "line": 3863,
+          "line": 3925,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Foreground",
-          "line": 3864,
+          "line": 3926,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Text",
-          "line": 3865,
+          "line": 3927,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Role",
-          "line": 3866,
+          "line": 3928,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Orientation",
-          "line": 3867,
+          "line": 3929,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Radius",
-          "line": 3868,
+          "line": 3930,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Thickness",
-          "line": 3869,
+          "line": 3931,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Width",
-          "line": 3870,
+          "line": 3932,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Height",
-          "line": 3871,
+          "line": 3933,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Padding",
-          "line": 3872,
+          "line": 3934,
           "declaringType": "ui_ThemeText"
         }
       ]
@@ -16203,56 +16481,56 @@
       "group": "Theme",
       "name": "Button",
       "className": "ui_ThemeButton",
-      "line": 3874,
+      "line": 3936,
       "properties": [
         {
           "name": "Background",
-          "line": 3875,
+          "line": 3937,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Foreground",
-          "line": 3876,
+          "line": 3938,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Text",
-          "line": 3877,
+          "line": 3939,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Role",
-          "line": 3878,
+          "line": 3940,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Orientation",
-          "line": 3879,
+          "line": 3941,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Radius",
-          "line": 3880,
+          "line": 3942,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Thickness",
-          "line": 3881,
+          "line": 3943,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Width",
-          "line": 3882,
+          "line": 3944,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Height",
-          "line": 3883,
+          "line": 3945,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Padding",
-          "line": 3884,
+          "line": 3946,
           "declaringType": "ui_ThemeButton"
         }
       ]
@@ -16261,56 +16539,56 @@
       "group": "Theme",
       "name": "Stack",
       "className": "ui_ThemeStack",
-      "line": 3886,
+      "line": 3948,
       "properties": [
         {
           "name": "Background",
-          "line": 3887,
+          "line": 3949,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Foreground",
-          "line": 3888,
+          "line": 3950,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Text",
-          "line": 3889,
+          "line": 3951,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Role",
-          "line": 3890,
+          "line": 3952,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Orientation",
-          "line": 3891,
+          "line": 3953,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Radius",
-          "line": 3892,
+          "line": 3954,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Thickness",
-          "line": 3893,
+          "line": 3955,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Width",
-          "line": 3894,
+          "line": 3956,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Height",
-          "line": 3895,
+          "line": 3957,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Padding",
-          "line": 3896,
+          "line": 3958,
           "declaringType": "ui_ThemeStack"
         }
       ]

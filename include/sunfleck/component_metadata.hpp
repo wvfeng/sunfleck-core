@@ -43,10 +43,10 @@ inline const char *nodeName(ui_node_kind kind) {
         "IconButton", "ToggleButton", "Hyperlink", "SpinBox", "PasswordBox",
         "TextArea", "SearchBox", "TreeView", "DataGrid", "MenuBar", "ToolBar",
         "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar",
-        "TreeItem", "DockHost", "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView"
+        "TreeItem", "DockHost", "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander"
     };
-    static_assert(sizeof(names) / sizeof(*names) == UI_DOCUMENT_VIEW + 1);
-    if (kind < UI_STACK_PANEL || kind > UI_DOCUMENT_VIEW) { throw std::invalid_argument("Unknown template part kind"); }
+    static_assert(sizeof(names) / sizeof(*names) == UI_EXPANDER + 1);
+    if (kind < UI_STACK_PANEL || kind > UI_EXPANDER) { throw std::invalid_argument("Unknown template part kind"); }
     return names[kind];
 }
 // Serializes declarations only. Does not call lifecycle/change callbacks or create an App.

@@ -6,7 +6,7 @@
 
 namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
-    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode"};
+    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -19,7 +19,7 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_CHILD_CORNER_MODE; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_EXPAND_DIRECTION; }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
@@ -68,7 +68,7 @@ const char* properties::source_name(ui_property_source source) {
 
 ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_property_descriptor* descriptor) {
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
-        kind < UI_STACK_PANEL || kind > UI_PATH || !properties::valid(property) ||
+        kind < UI_STACK_PANEL || kind > UI_EXPANDER || !properties::valid(property) ||
         (!devtools::attribute_allowed(kind, names[property]) && property != UI_PROPERTY_DATA_CONTEXT && !(property == UI_PROPERTY_COMMAND && devtools::indexed(kind)))) return UI_ERROR_INVALID_ARGUMENT;
     ui_property_descriptor result{};
     result.struct_size = sizeof(result); result.version = 1; result.property = property; result.name = names[property];
@@ -128,6 +128,19 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
     case UI_PROPERTY_DATA_CONTEXT:
         result.default_value.kind = UI_VALUE_MODEL;
         result.flags = UI_PROPERTY_INHERITS | UI_PROPERTY_BINDABLE;
+        break;
+    case UI_PROPERTY_HEADER:
+        result.default_value = string("");
+        result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER;
+        break;
+    case UI_PROPERTY_IS_EXPANDED:
+        result.default_value.kind = UI_VALUE_BOOL;
+        result.flags |= UI_PROPERTY_TWO_WAY | UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_EXPAND_DIRECTION:
+        result.default_value.kind = UI_VALUE_ENUM;
+        result.default_value.integer = UI_EXPAND_DOWN;
+        result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
         break;
     case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT:
         result.default_value = string("");
@@ -259,6 +272,22 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
         node->image_source = value->string;
         binding_app_dirty(node->owner);
         return UI_OK;
+    case UI_PROPERTY_HEADER:
+        node->header = utf8_text::decode(value->string);
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    case UI_PROPERTY_IS_EXPANDED:
+        node->expanded = value->integer != 0;
+        invalidate_layout(*node, descriptor.flags);
+        reconcile_input_state(*node);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    case UI_PROPERTY_EXPAND_DIRECTION:
+        node->expand_direction = ui_expand_direction(value->integer);
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
     case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT: return ui_node_set_text(node, value->string);
     case UI_PROPERTY_IS_ENABLED:
         if (value->integer < 0 || value->integer > 1) return UI_ERROR_INVALID_ARGUMENT;
@@ -312,6 +341,10 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
         case UI_PROPERTY_SOURCE: result.string = node->image_source.c_str(); break;
         case UI_PROPERTY_ITEMS_SOURCE: result.model = node->items_source; break;
         case UI_PROPERTY_DATA_CONTEXT: result.model = binding_data_context(*node); break;
+        case UI_PROPERTY_HEADER:
+            node->property_text = utf8_text::encode(node->header); result.string = node->property_text.c_str(); break;
+        case UI_PROPERTY_IS_EXPANDED: result.integer = node->expanded; break;
+        case UI_PROPERTY_EXPAND_DIRECTION: result.integer = node->expand_direction; break;
         case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT:
             node->property_text = utf8_text::encode(node->display_text()); result.string = node->property_text.c_str(); break;
         case UI_PROPERTY_IS_ENABLED: result.integer = node->is_enabled(); break;
@@ -359,6 +392,13 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         return !value.model || (value.model->owner == node.owner && value.model->collection) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_DATA_CONTEXT:
         return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_IS_EXPANDED:
+        return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_EXPAND_DIRECTION:
+        return value.integer >= UI_EXPAND_DOWN && value.integer <= UI_EXPAND_RIGHT ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_HEADER:
+        (void)utf8_text::decode(value.string);
+        return UI_OK;
     case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT: {
         auto text = utf8_text::decode(value.string);
         if (is_editor(node.kind) && node.kind != UI_TEXT_AREA && text.find_first_of(L"\r\n") != text.npos) return UI_ERROR_INVALID_ARGUMENT;

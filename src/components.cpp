@@ -528,7 +528,7 @@ ui_result ui_app_register_component_type(ui_app *app,
             const auto &p = descriptor->parts[i];
             if (!p.name || !fleck::valid_binding_name(p.name) ||
                 !names.insert(p.name).second || p.kind < UI_STACK_PANEL ||
-                p.kind > UI_PATH || p.required > 1) {
+                p.kind > UI_EXPANDER || p.required > 1) {
                 return UI_ERROR_INVALID_ARGUMENT;
             }
             type->parts.push_back({p.name, p.kind, p.required != 0});
@@ -1492,7 +1492,7 @@ ui_result ui_app_register_component_manifest(ui_app *app, const char *json,
             if (item.has("parts")) {
                 for (const auto &part : item.at("parts").array()) {
                     int kind = UI_STACK_PANEL;
-                    for (; kind <= UI_PATH &&
+                    for (; kind <= UI_EXPANDER &&
                            part.at("kind").string() !=
                                devtools::control_name(ui_node_kind(kind));
                          ++kind) {
@@ -1603,8 +1603,8 @@ ui_result ui_app_validate_fleck(ui_app *app, const char *utf8, size_t length,
             host.location = page.root.location;
             if (page.document_kind == "ControlTemplate") {
                 unsigned kind = 0;
-                while (kind <= UI_PATH && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
-                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_PATH && fleck::supports_template(ui_node_kind(kind))) {
+                while (kind <= UI_EXPANDER && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
+                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_EXPANDER && fleck::supports_template(ui_node_kind(kind))) {
                     host.kind = ui_node_kind(kind);
                 } else {
                     host.type_namespace = page.target_namespace;
