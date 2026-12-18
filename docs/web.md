@@ -55,7 +55,7 @@ Emscripten 项目通过 `find_package(Sunfleck CONFIG REQUIRED)` 加载 SDK 后�
 
 .NET Wasm 宿主可通过 Debug 配置的 JS 导出调用 `App.GetDebugSnapshot`、`App.SetDebugHighlight`、`App.SetDebugPicking` 和 `HostedSurface.DebugPointer`，并通过 `backend.inspector` 交给共享宿主。Core 自带的 .NET Wasm 示例包含对应接法。C++ 和 .NET 示例的构建脚本均可用 `-Configuration Debug` 启用检查器。
 
-用 SDK 的 `share/sunfleck/web/preview.py` 启动预览，`--directory` 指向 Web 输出目录。可用 `--port` 指定端口，用 `--open-inspector` 打开调试页面。浏览器页面须为 `http://127.0.0.1`，并带 `?sunfleckInspector=1`。VS Code 与 Visual Studio 沿用现有快照连接，Visual Studio 工程可通过 `sunfleck-inspector.json` 配置地址。Debug 构建包含桥接导出，Release 构建不启用。
+完成 Debug 构建后，从 IDE 启动 Sunfleck Web 调试。SDK 会生成预览启动描述，IDE 使用它启动本机预览并连接对象树，端口由系统分配。独立运行预览时仍可使用 `share/sunfleck/web/preview.py --directory <Web 输出目录> --open-inspector`。Debug 构建包含桥接导出，Release 构建关闭检查器。
 
 ## DOM 编辑会话
 
@@ -99,7 +99,7 @@ C++ 示例通过 `emscripten_async_call` 演示非阻塞延迟完成，工作区
 
 ### 独立 C++
 
-安装并激活官方 Emscripten SDK；最初使用 4.0.12 验证，当前编辑版本使用官方 3.1.56 与 .NET 工具链保持一致：
+以下命令使用已激活的 Emscripten 3.1.56。
 
 ```powershell
 ./tools/web/build.ps1 -Target Cpp -EmsdkRoot C:/tools/emsdk -Font C:/fonts/application.ttf
@@ -112,11 +112,13 @@ python -m http.server 8765 --bind 127.0.0.1 --directory out/web-cpp/web
 
 ### .NET
 
-示例目标为 .NET 10，安装对应 SDK 的 `wasm-tools` 工作负载。编译核心和链接 .NET 宿主必须使用兼容的 Emscripten ABI，不要混用独立 C++ 产物。
+示例使用 .NET 11 SDK 构建 `net10.0`，在 `web/dotnet` 目录中安装对应的工作负载。编译核心和链接 .NET 宿主必须使用兼容的 Emscripten ABI，不要混用独立 C++ 产物。
 
 ```powershell
-dotnet workload install wasm-tools
-# 使用独立 SDK 目录，安装并激活与本机 .NET 10.0.14 配套版本一致的官方工具链。
+Push-Location web/dotnet
+dotnet workload install wasm-tools-net10
+Pop-Location
+# 使用独立 SDK 目录，安装并激活与本机 .NET 10.0.16 配套版本一致的官方工具链。
 C:/tools/emsdk-dotnet/emsdk.bat install 3.1.56
 C:/tools/emsdk-dotnet/emsdk.bat activate 3.1.56
 ./tools/web/build.ps1 -Target Dotnet -Dotnet dotnet -EmsdkRoot C:/tools/emsdk-dotnet -Font C:/fonts/application.ttf
@@ -127,11 +129,13 @@ python -m http.server 8766 --bind 127.0.0.1 --directory web/dotnet/bin/Release/n
 
 Web 托管构建显式设置 `Platform=AnyCPU` / `PlatformTarget=AnyCPU`，避免 VS 开发者终端的 `Platform=x64` 环境变量影响 browser-wasm。原生核心仍由 Emscripten 编译，并非将 Wasm 改为 x64。`-DotnetProject` 可以构建独立应用，`-CppProject` 对应独立 CMake 工程，具体用法见应用交付文档。
 
-本机使用 SDK 10.0.403 / 工作负载 10.0.14。其自带的 Emscripten 3.1.56 / LLVM 19 组合在编译 FreeType 后出现 `__wasm_setjmp`、`__wasm_setjmp_test` 未定义。显式指定官方 Emscripten 3.1.56 后，原生链接及真实浏览器测试均通过；上面的命令使用这条已验证路径。此问题是原生工具链一致性问题，不是 .NET Task 异步限制。其他 SDK/工作负载版本需重新核对工具链，不应盲目固定为 3.1.56。
+已验证的组合为 .NET SDK 11.0.101、.NET 10.0.16 和独立 Emscripten 3.1.56。若链接时报 `__wasm_setjmp` 或 `__wasm_setjmp_test` 未定义，请核对原生库与宿主的工具链，并使用新的构建目录重新编译。
 
 访问 `http://127.0.0.1:8766/`。静态资源由 .NET 10 的 Content/wwwroot 规则打包；支持 `-Publish` 生成正式发布产物，并通过泛型属性模型保留标注处理裁剪；AOT 仍是未启用的可选发布模式。更新工具链版本时应使用新的构建目录，避免复用旧版本原生对象。
 
 ## 回归与证据
+
+从 Core 根目录运行 `python tests/web/preview-auto.py`，验证动态端口、并行预览、页面替换和服务重启。
 
 原生测试新增 `hosted_runtime`，覆盖实际 down/up、取消手势、尺寸边界、单次在途命令、重复完成、错误线程、协作取消和 App 销毁后的迟到完成。
 
@@ -155,7 +159,7 @@ node tests/web/text-input.cjs http://127.0.0.1:8766/ out/web-evidence/text-dotne
 
 `ui_host_text_state` 返回渲染器实际文本区域、行高、光标及滚动位置；原生库、C++/C# 序列化、语言绑定和浏览器资源须成套重建。Hosted 接口尚未形成独立的稳定版本兼容承诺，不能混用旧版 Wasm 与新版 JS。
 
-## 当前环境的完整回归入口
+## 完整回归
 
 ```powershell
 $env:SUNFLECK_BROWSER_TEST_MODULES = "$PWD/out/web-test" # 已安装测试依赖的本地目录；npm ci 后可省略

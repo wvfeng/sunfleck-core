@@ -4,6 +4,8 @@
 #include <sunfleck/ui.hpp>
 #include <future>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 static void require(bool value, const char* message)
@@ -40,9 +42,72 @@ static std::string exchange(const std::string& name, const std::string& request)
     }
     return response;
 }
+
+static void automatic_discovery()
+{
+    namespace fs = std::filesystem;
+    const auto pid = GetCurrentProcessId();
+    const auto directory = fs::temp_directory_path() / ("sunfleck-debug-" + std::to_string(pid) + "-" + std::to_string(GetTickCount64()));
+    const auto previous_size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    std::wstring previous(previous_size, L'\0');
+    if (previous_size) {
+        GetEnvironmentVariableW(L"LOCALAPPDATA", previous.data(), previous_size);
+    }
+    struct Cleanup {
+        fs::path directory;
+        std::wstring previous;
+        ~Cleanup() {
+            SetEnvironmentVariableW(L"LOCALAPPDATA", previous.empty() ? nullptr : previous.c_str());
+            std::error_code ignored;
+            fs::remove_all(directory, ignored);
+        }
+    } cleanup{directory, previous};
+    require(SetEnvironmentVariableW(L"LOCALAPPDATA", directory.c_str()) != FALSE, "cannot redirect inspector test records");
+    const auto root = directory / "Sunfleck" / "Inspector" / "v1";
+    fs::create_directories(root / "grants");
+    sunfleck::App app(UI_SOFTWARE, true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><TextBox Text='Automatic snapshot'/></Window>");
+    app.openWindow();
+    for (int i = 0; i < 20; ++i) { app.poll(0); Sleep(5); }
+    require(!fs::exists(root / "targets"), "ordinary application published an inspector target");
+    FILETIME created{}, exited{}, kernel{}, user{};
+    require(GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) != FALSE, "cannot obtain process identity");
+    const auto started = (uint64_t{created.dwHighDateTime} << 32) | created.dwLowDateTime;
+    const auto grant = root / "grants" / ("pid-" + std::to_string(pid) + "-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json");
+    std::ofstream(grant) << "{\"version\":1,\"launch\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"ownerPid\":" << pid
+        << ",\"ownerStart\":\"" << started << "\",\"pid\":" << pid << ",\"start\":\"" << started
+        << "\",\"root\":\"\",\"label\":\"Automatic test\"}";
+    const auto wait_for = [&](const auto& ready) {
+        const auto deadline = GetTickCount64() + 4000;
+        do {
+            app.poll(0);
+            if (ready()) { return true; }
+            Sleep(5);
+        } while (GetTickCount64() < deadline);
+        return false;
+    };
+    fs::path target;
+    require(wait_for([&] {
+        if (!fs::exists(root / "targets")) { return false; }
+        for (const auto& entry : fs::directory_iterator(root / "targets")) {
+            if (entry.path().extension() == ".json") { target = entry.path(); return true; }
+        }
+        return false;
+    }), "authorized application did not publish an inspector target");
+    auto answer = std::async(std::launch::async, [&] {
+        return exchange(target.stem().string(), "{\"method\":\"snapshot\"}\n");
+    });
+    require(wait_for([&] { return answer.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; }),
+        "automatic inspector snapshot timed out");
+    require(answer.get().find("Automatic snapshot") != std::string::npos, "automatic snapshot missing nodes");
+    fs::remove(grant);
+    require(wait_for([&] { return !fs::exists(target); }), "revoked target was not withdrawn");
+}
+
 int main()
 {
     try {
+        automatic_discovery();
         const auto pipe = "sunfleck-native-test-" + std::to_string(GetCurrentProcessId());
         sunfleck::App app(UI_SOFTWARE, true), other(UI_SOFTWARE, true);
         app.loadFleck("<Window xmlns='urn:sunfleck:v1'><TextBox Id='editor' Text='Native snapshot'/></Window>");

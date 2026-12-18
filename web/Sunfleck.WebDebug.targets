@@ -1,0 +1,16 @@
+<Project>
+  <Target Name="WriteSunfleckWebDebugLaunch" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <PropertyGroup>
+      <SunfleckWebDebugOutput Condition="'$(SunfleckWebDebugOutput)' == ''">$(TargetDir)wwwroot</SunfleckWebDebugOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SunfleckWebDebugLine Include="$(MSBuildProjectDirectory)" />
+      <_SunfleckWebDebugLine Include="$(SunfleckWebDebugOutput)" />
+      <_SunfleckWebDebugLine Include="$(MSBuildThisFileDirectory)preview.py" />
+      <_SunfleckWebDebugLine Include="index.html" />
+      <_SunfleckWebDebugLine Include="$(EMSDK_PYTHON)" Condition="'$(EMSDK_PYTHON)' != ''" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(TargetDir)sunfleck-web-$(MSBuildProjectName)-Debug.debug"
+      Lines="@(_SunfleckWebDebugLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

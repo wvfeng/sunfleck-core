@@ -12,6 +12,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $fontPath = (Resolve-Path -LiteralPath $Font).Path
+if ($EmsdkRoot) { $EmsdkRoot = (Resolve-Path -LiteralPath $EmsdkRoot).Path }
+if ($DotnetProject) { $DotnetProject = (Resolve-Path -LiteralPath $DotnetProject).Path }
 if ($BuildDirectory) { $BuildDirectory = [IO.Path]::GetFullPath($BuildDirectory) }
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -28,7 +30,7 @@ try {
         '-DUI_BUILD_EXAMPLES=OFF', '-DUI_BUILD_DEMOS=OFF', '-DUI_BUILD_CSHARP=OFF')
     if ($Target -eq 'Cpp') {
         if (!$EmsdkRoot) { throw 'Specify -EmsdkRoot for an installed and activated Emscripten SDK.' }
-        $emsdk = (Resolve-Path -LiteralPath $EmsdkRoot).Path
+        $emsdk = $EmsdkRoot
         # emcc.bat finds the SDK Python through its activated .emscripten config.
         $output = Join-Path $root 'out/web-cpp'
         if ($BuildDirectory) { $output = $BuildDirectory }
@@ -46,7 +48,9 @@ try {
         $env:DOTNET_CLI_HOME = Join-Path $root 'out/web-dotnet-home'
         $env:NUGET_PACKAGES = Join-Path $root 'out/nuget'
         $project = Join-Path $root 'web/dotnet/Sunfleck.Web.csproj'
-        if ($DotnetProject) { $project = (Resolve-Path -LiteralPath $DotnetProject).Path }
+        if ($DotnetProject) { $project = $DotnetProject }
+        # Resolve the SDK from the Web project for both MSBuild and the final link.
+        Set-Location -LiteralPath (Split-Path -Parent $project)
         $json = & $Dotnet msbuild $project '-getProperty:EmscriptenSdkToolsPath,EmscriptenPythonToolsPath,EmscriptenNodeToolsPath'
         if ($LASTEXITCODE -ne 0) { throw 'Install the .NET wasm-tools workload for the selected SDK first.' }
         $props = ($json | Out-String | ConvertFrom-Json).Properties
@@ -57,7 +61,7 @@ try {
         $toolchainProperties = @()
         $suffix = ''
         if ($EmsdkRoot) {
-            $sdk = Join-Path (Resolve-Path -LiteralPath $EmsdkRoot).Path 'upstream'
+            $sdk = Join-Path $EmsdkRoot 'upstream'
             $suffix = '-emsdk'
             $toolchainProperties = @("-p:EmscriptenSdkToolsPath=$sdk/",
                 "-p:EmscriptenUpstreamBinPath=$sdk/bin/",

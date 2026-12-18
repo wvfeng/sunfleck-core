@@ -3,6 +3,7 @@ name: Publish SDK
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +24,7 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/sunfleck-dotnet
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.1xx'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -62,7 +63,7 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/sunfleck-dotnet
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.1xx'
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -135,6 +136,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'push' && !github.event.deleted
     needs: [windows, unix, web]
     runs-on: ubuntu-24.04
     permissions:

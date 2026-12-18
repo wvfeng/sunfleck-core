@@ -297,6 +297,10 @@ struct ui_app : ui_window_context, ui_window_session {
     std::vector<devtools::Diagnostic> diagnostics;
     bool debug_picking = false;
     std::unique_ptr<devtools::DebugPipe> debug_pipe;
+#ifdef _WIN32
+    std::optional<devtools::DebugDiscovery> debug_discovery;
+    bool debug_discovery_disabled = false;
+#endif
     uint64_t debug_selection = 0;
     uint64_t debug_highlight = 0;
     std::chrono::steady_clock::time_point debug_highlight_until{};
@@ -3363,8 +3367,8 @@ ui_result ui_app_create(const ui_app_options* options, ui_app** out_app)
             app->show_renderer = (options->flags & UI_SHOW_RENDERER) != 0;
             app->renderer = static_cast<ui_renderer>(options->renderer);
         }
-        if (options && (options->flags & UI_DEBUG_PIPE)) {
-            const auto status = ui_app_enable_debug_server(app.get(), std::getenv("SUNFLECK_DEBUG_PIPE"));
+        if (const char* pipe = std::getenv("SUNFLECK_DEBUG_PIPE"); pipe && options && (options->flags & UI_DEBUG_PIPE)) {
+            const auto status = ui_app_enable_debug_server(app.get(), pipe);
             if (status != UI_OK) { return status; }
         }
         *out_app = app.release();
@@ -5472,6 +5476,17 @@ ui_result ui_app_poll(ui_app* app, uint32_t timeout_ms)
             else ++it;
         }
         binding_flush_focus(app);
+#ifdef _WIN32
+        if (!app->debug_discovery_disabled) {
+            try {
+                if (!app->debug_discovery) { app->debug_discovery.emplace(); }
+                app->debug_discovery->poll(app);
+            } catch (...) {
+                app->debug_discovery.reset();
+                app->debug_discovery_disabled = true;
+            }
+        }
+#endif
         if (app->debug_pipe) { app->debug_pipe->poll(app); }
         if (app->debug_highlight && (std::chrono::steady_clock::now() >= app->debug_highlight_until ||
             std::none_of(app->nodes.begin(), app->nodes.end(), [&](const auto& n) { return n->debug_id == app->debug_highlight; }))) {
@@ -8147,7 +8162,14 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
 ui_result ui_app_enable_debug_server(ui_app* app, const char* name)
 {
     if (const auto status = check(app); status != UI_OK) { return status; }
-    if (!name) { app->debug_pipe.reset(); return UI_OK; }
+    if (!name) {
+        app->debug_pipe.reset();
+#ifdef _WIN32
+        app->debug_discovery_disabled = true;
+        app->debug_discovery.reset();
+#endif
+        return UI_OK;
+    }
     if (!*name || std::strlen(name) > 240 || std::strpbrk(name, "\\/ \t\r\n")) { return UI_ERROR_INVALID_ARGUMENT; }
 #ifdef _WIN32
     try {
@@ -8155,6 +8177,8 @@ ui_result ui_app_enable_debug_server(ui_app* app, const char* name)
         if (app->debug_pipe && app->debug_pipe->name() == name) { return UI_OK; }
         auto next = std::make_unique<devtools::DebugPipe>(name);
         app->debug_pipe = std::move(next);
+        app->debug_discovery_disabled = true;
+        app->debug_discovery.reset();
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (...) { return UI_ERROR_PLATFORM; }

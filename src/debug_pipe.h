@@ -16,6 +16,18 @@ public:
     DebugPipe(const DebugPipe&) = delete;
     DebugPipe& operator=(const DebugPipe&) = delete;
     const std::string& name() const;
+    const std::string& session() const;
     void poll(ui_app* app);
 };
+
+#ifdef _WIN32
+class DebugDiscovery {
+    struct State;
+    std::unique_ptr<State> state_;
+public:
+    DebugDiscovery();
+    ~DebugDiscovery();
+    void poll(ui_app* app);
+};
+#endif
 }

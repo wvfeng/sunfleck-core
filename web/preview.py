@@ -7,20 +7,26 @@ import json
 from pathlib import Path
 import re
 import socket
-from threading import Lock
+import sys
+from threading import Lock, Thread
 from time import monotonic
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
+from uuid import uuid4
 from urllib.request import Request, urlopen
 import webbrowser
 
 
 ENDPOINT = "/__sunfleck/snapshot"
 HEALTH = "/__sunfleck/preview"
+PAGE = "/__sunfleck/page"
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
 
 
 class PreviewServer(ThreadingHTTPServer):
+    # Keep inspector polls queued while the browser reloads the Wasm assets.
+    request_queue_size = 64
+
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.allow_reuse_address = False
@@ -36,6 +42,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 
     def inspector_request(self):
         return self.headers.get("X-Sunfleck-Inspector") == "1" and not self.headers.get("Origin")
+
+    def authorized_session(self):
+        return not self.server.token or self.inspector_session() == self.server.token
 
     def browser_page(self):
         page = self.headers.get("X-Sunfleck-Page", "")
@@ -64,7 +73,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         if path not in (ENDPOINT, HEALTH):
             super().do_GET()
             return
-        if self.headers.get("Host") != self.server.host:
+        if self.headers.get("Host") != self.server.host or not self.authorized_session():
             self.send_error(404)
             return
         if path == HEALTH:
@@ -76,7 +85,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         if self.inspector_request():
             with self.server.lock:
                 state = self.server.sessions.get(self.inspector_session())
-                snapshot = (state["page"], state["snapshot"]) if state else None
+                snapshot = (state["page"], state["snapshot"]) if state and state["snapshot"] else None
             if snapshot:
                 self.reply(snapshot[1], "gzip", snapshot[0])
             else:
@@ -96,7 +105,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self.reply(json.dumps(controls).encode())
 
     def do_POST(self):
-        if urlsplit(self.path).path != ENDPOINT or self.headers.get("Host") != self.server.host:
+        path = urlsplit(self.path).path
+        if (path not in (ENDPOINT, PAGE) or self.headers.get("Host") != self.server.host
+                or not self.authorized_session()):
             self.send_error(404)
             return
         page = self.browser_page()
@@ -104,6 +115,16 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         editor = self.inspector_request()
         if not page or not (browser or editor):
             self.send_error(404)
+            return
+        if path == PAGE:
+            if not self.server.token or not browser:
+                self.send_error(404)
+                return
+            with self.server.lock:
+                self.server.sessions[self.inspector_session()] = {
+                    "page": page, "snapshot": b"", "highlight": ("0", 0), "pick": (None, 0)
+                }
+            self.reply()
             return
         if (self.headers.get_content_type() != "application/json"
                 or self.headers.get("Content-Encoding") != ("gzip" if browser else None)):
@@ -130,6 +151,14 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         session = self.inspector_session()
         if browser:
             with self.server.lock:
+                active = self.server.sessions.get(session)
+                if self.server.token:
+                    if not active:
+                        self.send_error(428)
+                        return
+                    if active["page"] != page:
+                        self.send_error(409)
+                        return
                 state = self.server.sessions.pop(session, None)
                 if not state or state["page"] != page:
                     state = {"page": page, "highlight": ("0", 0), "pick": (None, 0)}
@@ -175,14 +204,15 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             self.send_error(status)
 
     def log_request(self, code="-", size="-"):
-        if urlsplit(self.path).path not in (ENDPOINT, HEALTH) or str(code) not in ("200", "204"):
+        if not self.server.token and (urlsplit(self.path).path not in (ENDPOINT, HEALTH) or str(code) not in ("200", "204")):
             super().log_request(code, size)
 
 
-def start_server(directory, port, open_inspector=False):
+def start_server(directory, port, open_inspector=False, automatic=False, entry="index.html", owned=False, token=None):
     def show_browser():
-        webbrowser.open(f"http://127.0.0.1:{port}/?sunfleckInspector=1")
+        webbrowser.open(address)
 
+    address = f"http://127.0.0.1:{port}/?sunfleckInspector=1"
     identity = json.dumps({"root": sha256(str(Path(directory).resolve()).encode()).hexdigest(),
                            "version": sha256(Path(__file__).read_bytes()).hexdigest()}).encode()
     handler = partial(PreviewHandler, directory=directory)
@@ -204,13 +234,26 @@ def start_server(directory, port, open_inspector=False):
         return
     with server:
         server.host = f"127.0.0.1:{server.server_port}"
+        server.token = (token or str(uuid4())) if automatic else None
         server.identity = identity
         server.sessions = {}
         server.lock = Lock()
-        print(f"Serving HTTP on 127.0.0.1 port {server.server_port}", flush=True)
+        address = f"http://{server.host}/?sunfleckInspector=1"
+        if automatic:
+            address = (f"http://{server.host}/{quote(entry, safe='/')}?sunfleckInspector=1"
+                       f"&sunfleckInspectorSession={server.token}&sunfleckPreview=1")
+            print(json.dumps({"version": 1, "url": address}), flush=True)
+        else:
+            print(f"Serving HTTP on 127.0.0.1 port {server.server_port}", flush=True)
         try:
             if open_inspector:
                 show_browser()
+            if owned:
+                def wait_for_owner():
+                    sys.stdin.buffer.read(1)
+                    server.shutdown()
+
+                Thread(target=wait_for_owner, daemon=True).start()
             server.serve_forever()
         except KeyboardInterrupt:
             pass
@@ -221,5 +264,13 @@ if __name__ == "__main__":
     parser.add_argument("--directory", required=True)
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--open-inspector", action="store_true")
+    parser.add_argument("--automatic", action="store_true")
+    parser.add_argument("--entry", default="index.html")
+    parser.add_argument("--owned", action="store_true")
+    parser.add_argument("--resume-port", type=int, default=0)
+    parser.add_argument("--resume-token")
     args = parser.parse_args()
-    start_server(args.directory, args.port, args.open_inspector)
+    if args.resume_token and not UUID.fullmatch(args.resume_token):
+        parser.error("Invalid preview token")
+    start_server(args.directory, args.resume_port if args.automatic else args.port,
+                 args.open_inspector, args.automatic, args.entry, args.owned, args.resume_token)

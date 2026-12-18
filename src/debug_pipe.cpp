@@ -8,7 +8,11 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <objbase.h>
 #include <sddl.h>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #endif
 
 namespace devtools {
@@ -52,6 +56,9 @@ struct DebugPipe::State {
         try {
             const auto request = docking::json::Reader(line).parse();
             const auto method = request.at("method").string();
+            if (request.has("session") && request.at("session").string() != session) {
+                throw std::runtime_error("The selected Sunfleck session has ended.");
+            }
             if (method == "hello") {
                 return "{\"protocol\":1,\"session\":" + quote(session) + ",\"methods\":[\"snapshot\",\"request\"]}";
             }
@@ -167,11 +174,167 @@ DebugPipe::DebugPipe(const char* name) : state_(std::make_unique<State>())
 }
 void DebugPipe::poll(ui_app* app) { state_->poll(app); }
 const std::string& DebugPipe::name() const { return state_->name; }
+const std::string& DebugPipe::session() const { return state_->session; }
+
+namespace {
+namespace fs = std::filesystem;
+using docking::json::quote;
+
+std::string process_start(DWORD pid)
+{
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+    if (!process) { return {}; }
+    FILETIME created{}, exited{}, kernel{}, user{};
+    const bool alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT &&
+        GetProcessTimes(process, &created, &exited, &kernel, &user);
+    CloseHandle(process);
+    return alive ? std::to_string((uint64_t{created.dwHighDateTime} << 32) | created.dwLowDateTime) : std::string{};
+}
+
+std::wstring environment(const wchar_t* name)
+{
+    const auto count = GetEnvironmentVariableW(name, nullptr, 0);
+    if (!count || count > 32768) { return {}; }
+    std::wstring value(count, L'\0');
+    const auto length = GetEnvironmentVariableW(name, value.data(), count);
+    if (!length || length >= count) { return {}; }
+    value.resize(length);
+    return value;
+}
+
+bool launch_id(std::wstring_view value)
+{
+    return value.size() == 32 && value.find_first_not_of(L"0123456789abcdef") == std::wstring_view::npos;
+}
+
+struct Grant {
+    std::string id, root, label;
+};
+
+Grant read_grant(const fs::path& path, DWORD pid, const std::string& started)
+{
+    try {
+        std::ifstream stream(path, std::ios::binary);
+        std::string data(16385, '\0');
+        stream.read(data.data(), static_cast<std::streamsize>(data.size()));
+        if (stream.gcount() == 0 || stream.gcount() == data.size()) { return {}; }
+        data.resize(static_cast<size_t>(stream.gcount()));
+        auto record = docking::json::Reader(data).parse();
+        if (record.at("version").number(1, 1) != 1) { return {}; }
+        const auto owner = record.at("ownerPid").number(1, INT_MAX);
+        const auto owner_started = process_start(static_cast<DWORD>(owner));
+        if (owner_started.empty() || owner_started != record.at("ownerStart").string()) { return {}; }
+        if (record.has("pid") && (static_cast<DWORD>(record.at("pid").number(1, INT_MAX)) != pid ||
+            record.at("start").string() != started)) { return {}; }
+        const auto& id = record.at("launch").string();
+        if (id.size() != 32 || id.find_first_not_of("0123456789abcdef") != std::string::npos) { return {}; }
+        return {id, record.at("root").string(), record.at("label").string()};
+    } catch (...) { return {}; }
+}
+
+Grant find_grant(const fs::path& folder, DWORD pid, const std::string& started, const std::wstring& token)
+{
+    if (launch_id(token)) {
+        if (auto grant = read_grant(folder / (token + L".json"), pid, started); !grant.id.empty()) { return grant; }
+    }
+    const auto prefix = L"pid-" + std::to_wstring(pid) + L"-";
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        const auto file = it->path().filename().wstring();
+        if (!file.starts_with(prefix) || !file.ends_with(L".json")) { continue; }
+        if (auto grant = read_grant(it->path(), pid, started); !grant.id.empty()) { return grant; }
+    }
+    return {};
+}
+}
+
+struct DebugDiscovery::State {
+    fs::path base = fs::path(environment(L"LOCALAPPDATA")) / L"Sunfleck" / L"Inspector" / L"v1";
+    const DWORD pid = GetCurrentProcessId();
+    const std::string started = process_start(pid);
+    const std::wstring token = environment(L"SUNFLECK_INSPECTOR_LAUNCH");
+    std::future<Grant> pending;
+    std::unique_ptr<DebugPipe> pipe;
+    fs::path record;
+    std::string launch;
+    ULONGLONG next_check = 0;
+
+    ~State() { clear(); }
+
+    void clear()
+    {
+        pipe.reset();
+        if (!record.empty()) {
+            std::error_code ignored;
+            fs::remove(record, ignored);
+            record.clear();
+        }
+        launch.clear();
+    }
+
+    void publish(const Grant& grant)
+    {
+        GUID guid{};
+        wchar_t id[39]{};
+        if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, 39)) {
+            throw std::runtime_error("Cannot allocate inspector Pipe name.");
+        }
+        std::string name = "sunfleck-";
+        for (const wchar_t digit : std::wstring_view(id + 1, 36)) {
+            name.push_back(static_cast<char>(digit));
+        }
+        auto listener = std::make_unique<DebugPipe>(name.c_str());
+        auto directory = base / L"targets";
+        fs::create_directories(directory);
+        auto destination = directory / (name + ".json");
+        auto temporary = directory / (name + ".tmp");
+        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        stream << "{\"version\":1,\"kind\":\"pipe\",\"id\":" << quote(listener->session())
+            << ",\"pid\":" << pid << ",\"start\":" << quote(started) << ",\"launch\":" << quote(grant.id)
+            << ",\"root\":" << quote(grant.root) << ",\"label\":" << quote(grant.label)
+            << ",\"pipe\":" << quote(name) << "}";
+        stream.close();
+        std::error_code error;
+        if (stream) { fs::rename(temporary, destination, error); }
+        if (!stream || error) {
+            fs::remove(temporary, error);
+            throw std::runtime_error("Cannot publish the Sunfleck inspector target.");
+        }
+        record = std::move(destination);
+        pipe = std::move(listener);
+        launch = grant.id;
+    }
+
+    void poll(ui_app* app)
+    {
+        if (!base.is_absolute() || started.empty()) { return; }
+        if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try {
+                const auto grant = pending.get();
+                if (grant.id != launch) { clear(); }
+                if (!grant.id.empty() && !pipe) { publish(grant); }
+            } catch (const std::exception& error) {
+                OutputDebugStringA(error.what());
+            }
+        }
+        const auto now = GetTickCount64();
+        if (!pending.valid() && now >= next_check) {
+            next_check = now + 750;
+            pending = std::async(std::launch::async, find_grant, base / L"grants", pid, started, token);
+        }
+        if (pipe) { pipe->poll(app); }
+    }
+};
+
+DebugDiscovery::DebugDiscovery() : state_(std::make_unique<State>()) {}
+DebugDiscovery::~DebugDiscovery() = default;
+void DebugDiscovery::poll(ui_app* app) { state_->poll(app); }
 #else
 struct DebugPipe::State {};
 DebugPipe::DebugPipe(const char*) { throw std::runtime_error("Named Pipe requires Windows."); }
 void DebugPipe::poll(ui_app*) {}
 const std::string& DebugPipe::name() const { static const std::string empty; return empty; }
+const std::string& DebugPipe::session() const { static const std::string empty; return empty; }
 #endif
 DebugPipe::~DebugPipe() = default;
 }

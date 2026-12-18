@@ -32,4 +32,5 @@
     <Error Condition="!Exists('$(SunfleckNativeLibrary)')" Text="Build the core with the .NET Emscripten toolchain first; see docs/web.md." />
     <Error Condition="!Exists('$(SunfleckWebFont)')" Text="Set SunfleckWebFont to a licensed TTF/OTF file." />
   </Target>
+  <Import Project="../Sunfleck.WebDebug.targets" />
 </Project>

@@ -3,12 +3,16 @@ export function startInspector(url, runtime, surfaces) {
   const endpoint = new URL('/__sunfleck/snapshot', url);
   const session = url.searchParams.get('sunfleckInspectorSession');
   if (session) endpoint.searchParams.set('session', session);
+  const pageEndpoint = url.searchParams.get('sunfleckPreview') === '1' ? new URL(endpoint) : undefined;
+  if (pageEndpoint) pageEndpoint.pathname = '/__sunfleck/page';
   const headers = { 'X-Sunfleck-Page': crypto.randomUUID() };
   const events = new AbortController();
   const options = { capture: true, signal: events.signal };
   let request, result, hover, timer;
   let reading = false;
   let lastSnapshot = -Infinity;
+  let registered = !pageEndpoint;
+  let replaced = false;
 
   function stopPicking() {
     if (!request) return;
@@ -75,6 +79,13 @@ export function startInspector(url, runtime, surfaces) {
   async function exchange() {
     reading = true;
     try {
+      if (!registered) {
+        const registration = await fetch(pageEndpoint, {
+          method: 'POST', headers, signal: AbortSignal.any([events.signal, AbortSignal.timeout(1500)])
+        });
+        if (!registration.ok) throw new Error('Sunfleck inspector page registration failed');
+        registered = true;
+      }
       if (performance.now() - lastSnapshot >= 900) {
         const raw = runtime.snapshot();
         if (raw) {
@@ -87,6 +98,8 @@ export function startInspector(url, runtime, surfaces) {
             body: await new Response(stream).blob(),
             signal: AbortSignal.any([events.signal, AbortSignal.timeout(1500)])
           });
+          if (response.status === 409 && pageEndpoint) replaced = true;
+          if (response.status === 428 && pageEndpoint) registered = false;
           if (!response.ok) throw new Error('Sunfleck inspector snapshot upload failed');
           if (sentResult === result) lastSnapshot = performance.now();
         }
@@ -114,13 +127,13 @@ export function startInspector(url, runtime, surfaces) {
       }
     } finally {
       reading = false;
-      if (!events.signal.aborted) timer = setTimeout(exchange, 125);
+      if (!events.signal.aborted && !replaced) timer = setTimeout(exchange, 125);
     }
   }
 
   function wake() {
     clearTimeout(timer);
-    if (!reading) void exchange();
+    if (!reading && !replaced) void exchange();
   }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {

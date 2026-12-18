@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -154,6 +155,9 @@ internal sealed class DebugServer : IDisposable
 
 public sealed partial class App
 {
+    [DllImport("sunfleck_native", EntryPoint = "ui_app_enable_debug_server", CallingConvention = CallingConvention.Cdecl)]
+    private static extern Result DisableNativeDebugServer(nint app, nint pipe);
+
     private DebugServer? debugServer;
 
     /// <summary>Override or disable the local editor service automatically configured by SUNFLECK_DEBUG_PIPE.</summary>
@@ -168,11 +172,19 @@ public sealed partial class App
             }
             if (debugServer?.PipeName == pipeName) { return; }
             var next = new DebugServer(this, pipeName);
+            if (OperatingSystem.IsWindows())
+            {
+                SunfleckException.Check(DisableNativeDebugServer(Handle, 0));
+            }
             debugServer?.Dispose();
             debugServer = next;
         }
         else
         {
+            if (OperatingSystem.IsWindows())
+            {
+                SunfleckException.Check(DisableNativeDebugServer(Handle, 0));
+            }
             debugServer?.Dispose();
             debugServer = null;
         }
