@@ -66,7 +66,6 @@ internal sealed class DebugServer : IDisposable
     private async Task HandleClientAsync(Stream stream, CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, leaveOpen: true);
-        await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true };
         while (!cancellationToken.IsCancellationRequested)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -83,7 +82,15 @@ internal sealed class DebugServer : IDisposable
             {
                 response = new JsonObject { ["error"] = error.Message };
             }
-            await writer.WriteLineAsync(response.ToJsonString().AsMemory(), timeout.Token);
+            var payload = Encoding.UTF8.GetBytes(response.ToJsonString() + "\n");
+            const int chunkSize = 65536;
+            for (int offset = 0; offset < payload.Length;)
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                int count = Math.Min(chunkSize, payload.Length - offset);
+                await stream.WriteAsync(payload.AsMemory(offset, count), timeout.Token);
+                offset += count;
+            }
         }
     }
 

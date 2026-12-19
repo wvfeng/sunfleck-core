@@ -91,7 +91,8 @@ struct DebugPipe::State {
     }
     void poll(ui_app* app)
     {
-        if (deadline && GetTickCount64() >= deadline) { disconnect(); }
+        // A write may have completed while the UI thread was busy. Check it before timing out.
+        if (phase != write && deadline && GetTickCount64() >= deadline) { disconnect(); }
         // Bound work per frame, including a client pipelining many requests.
         for (unsigned work = 0; work < 8; ++work) {
             if (!pending) {
@@ -118,7 +119,10 @@ struct DebugPipe::State {
                 }
             } else {
                 if (!GetOverlappedResult(pipe, &operation, &transferred, FALSE)) {
-                    if (GetLastError() == ERROR_IO_INCOMPLETE) { return; }
+                    if (GetLastError() == ERROR_IO_INCOMPLETE) {
+                        if (phase == write && GetTickCount64() >= deadline) { disconnect(); }
+                        return;
+                    }
                     pending = false; disconnect(); return;
                 }
                 pending = false;
@@ -129,8 +133,11 @@ struct DebugPipe::State {
                 input.append(buffer, transferred);
                 if (input.size() > 65536) { disconnect(); return; }
             } else {
+                if (!transferred) { disconnect(); return; }
                 written += transferred;
-                if (written == output.size()) { output.clear(); phase = read; deadline = GetTickCount64() + 2000; }
+                // Bound idle time per chunk, not the duration of a multi-buffer snapshot.
+                deadline = GetTickCount64() + 2000;
+                if (written == output.size()) { output.clear(); phase = read; }
             }
         }
     }
