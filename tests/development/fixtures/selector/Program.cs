@@ -22,6 +22,9 @@ app.LoadFleck("""
                 <Border><TextBlock Text="{Binding Name}"/></Border>
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
+            <DataGridTemplateColumn.CellEditingTemplateSelector Path="Kind">
+              <DataTemplate Key="Custom"><TextBox Text="{Binding Name, Mode=TwoWay}" Opacity="0.75"/></DataTemplate>
+            </DataGridTemplateColumn.CellEditingTemplateSelector>
             <DataGridTemplateColumn.CellEditingTemplate>
               <DataTemplate><TextBox Text="{Binding Name, Mode=TwoWay}"/></DataTemplate>
             </DataGridTemplateColumn.CellEditingTemplate>
@@ -142,6 +145,49 @@ void CheckCells()
         throw new InvalidOperationException("Template column lost row context");
     }
 }
+CheckCells();
+int cellCalls = 0;
+int editorCalls = 0;
+bool ValidCell(ItemTemplateContext context) =>
+    context.Host == grid && context.ColumnIndex == 1 && context.Identity != 0 &&
+    context.Model == root && context.Label == "root label";
+grid.SetSelectorDependencies("Kind");
+grid.SetCellTemplateSelector(1, context =>
+{
+    cellCalls++;
+    return ValidCell(context) ? "Special" : null;
+});
+grid.SetCellEditingTemplateSelector(1, context =>
+{
+    if (ValidCell(context))
+    {
+        editorCalls++;
+    }
+    return "Custom";
+});
+GC.Collect();
+var cellVisual = grid.GetChild(TreeKind.Visual, 0).GetChild(TreeKind.Visual, 0).GetChild(TreeKind.Visual, 1);
+if (cellVisual.GetChild(TreeKind.Visual, 1).Text != "selected cell" || cellCalls == 0)
+{
+    throw new InvalidOperationException("SDK cell selector lost host, column or row");
+}
+int previousCalls = cellCalls;
+root.NotifyPropertyChanged("Name");
+app.Poll();
+if (cellCalls != previousCalls)
+{
+    throw new InvalidOperationException("Cell selector ignored dependencies");
+}
+var customInput = grid.GetChild(TreeKind.Visual, 0).BeginCellEdit(1);
+if (editorCalls != 1 || customInput.Text != rootName)
+{
+    throw new InvalidOperationException("SDK editing selector did not run on edit");
+}
+grid.SetCellEditingTemplateSelector(1, null);
+customInput.FinishCellEdit(false);
+app.Poll();
+grid.SetCellTemplateSelector(1, null);
+grid.SetSelectorDependencies();
 CheckCells();
 var input = grid.GetChild(TreeKind.Visual, 0).BeginCellEdit(1);
 if (input.Text != rootName)

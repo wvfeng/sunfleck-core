@@ -266,6 +266,15 @@ ui_result ui_node_set_item_template(ui_node* node, const char* label, const char
    refresh external conditions. A failed registration keeps the old selector. */
 typedef ui_result (*ui_item_template_selector)(void* context, uint64_t identity,
     const char* label, const ui_model* item, const char** key);
+/* Borrowed on the callback thread only. NULL outside selection. Column is the
+   absolute column index for a cell, UINT32_MAX for all other selectors. */
+typedef struct ui_template_selector_context {
+    const ui_node* host;
+    uint32_t column;
+} ui_template_selector_context;
+const ui_template_selector_context* ui_current_template_selector_context(void);
+ui_result ui_data_grid_set_cell_template_selector(ui_node* grid, uint32_t column, ui_item_template_selector selector, void* context);
+ui_result ui_data_grid_set_cell_editing_template_selector(ui_node* grid, uint32_t column, ui_item_template_selector selector, void* context);
 ui_result ui_node_set_item_template_selector(ui_node* node, ui_item_template_selector selector, void* context);
 /* Optional union of model paths used by the host's SDK selectors. An empty list
    restores selection on any field change. Declarative paths remain independent. */
@@ -822,6 +831,8 @@ typedef enum ui_command_execution_modes {
    ui_model_add_command infers these flags from the registered command. */
 ui_result ui_model_set_command_modes(ui_model* model, const char* path, uint32_t modes);
 ui_result ui_app_get_debug_snapshot(ui_app* app, char* utf8, size_t* size);
+/* Keep all nodes. Large trees omit expensive properties outside detail (0: none, UINT64_MAX: all). */
+ui_result ui_app_get_debug_tree(ui_app* app, uint64_t detail, char* utf8, size_t* size);
 /* On Windows, intercept the next client-area click to select a rendered node. */
 ui_result ui_app_set_debug_picking(ui_app* app, uint32_t enabled);
 /* Transient inspector overlay; 0 clears. A lease (1..5000 ms) prevents stale highlights. */

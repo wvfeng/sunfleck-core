@@ -374,6 +374,23 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                 node.template_namespace = selected.first;
                 node.template_name = selected.second;
             }
+            if (button && is_editor(node.kind)) {
+                // The native editor alone owns text, selection, IME and hit testing.
+                // In particular a presenter must never project PasswordBox.Text.
+                auto validate_frame = [&](auto& self, const fleck::Element& part) -> void {
+                    if (!part.type_name.empty() || !part.template_name.empty() ||
+                        (part.kind != UI_BORDER && part.kind != UI_GRID && part.kind != UI_RECTANGLE &&
+                         part.kind != UI_ELLIPSE && part.kind != UI_LINE && part.kind != UI_PATH))
+                        throw std::range_error("Editor template requires a decorative Border, Grid or shape");
+                    for (const auto& binding : part.bindings) {
+                        if (binding.source != fleck::Binding::TemplatedParent ||
+                            binding.path == "Text" || binding.path == "Value")
+                            throw std::range_error("Editor frames allow only visual TemplateBinding properties");
+                    }
+                    for (const auto& child : part.children) self(self, child);
+                };
+                validate_frame(validate_frame, definition->root);
+            }
             node.supplied_content = std::move(node.children);
             node.children = {definition->root};
             fleck::Element* presenter = nullptr;

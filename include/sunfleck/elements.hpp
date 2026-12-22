@@ -240,6 +240,7 @@ public:
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, true, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<bool> AcceptsReturnProperty{"AcceptsReturn", "bool", true, false, UI_PROPERTY_ACCEPTS_RETURN, UI_BIND_ONE_WAY};
@@ -384,6 +385,7 @@ public:
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, true, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 };

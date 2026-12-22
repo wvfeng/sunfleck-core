@@ -1,6 +1,7 @@
 #include <sunfleck/property_model.hpp>
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <vector>
 #include <iostream>
 #include <stdexcept>
@@ -95,9 +96,140 @@ static void measureTemplates(unsigned rows, bool grid)
               << ",\"fieldReads\":" << reads << ",\"sampledPrivateBytes\":" << memory << "}\n";
 }
 
+// Exercise independent row contexts, not just a repeated template over a shared model.
+static void stressSources(bool grid)
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    constexpr unsigned count = 1000;
+    std::vector<std::unique_ptr<sunfleck::PropertyModel>> models;
+    sunfleck::PropertyModel a(app), b(app);
+    unsigned reads[2]{};
+    auto populate = [&](sunfleck::PropertyModel& source, unsigned group) {
+        source.enableTextCollection();
+        std::vector<const char*> labels(count,"record");
+        std::vector<ui_model*> contexts;
+        for (unsigned i=0;i<count;++i) {
+            auto& model = models.emplace_back(std::make_unique<sunfleck::PropertyModel>(app));
+            model->property("Kind", [&,group] { ++reads[group]; return std::string("Entry"); });
+            model->property("Caption", [&,group,i] { ++reads[group]; return std::to_string(i); });
+            contexts.push_back(model->nativeHandle());
+        }
+        source.spliceModels(0,0,labels,contexts);
+    };
+    populate(a,0);
+    populate(b,1);
+    app.loadFleck(grid ?
+        R"(<Window xmlns="urn:sunfleck:v1" Width="800" Height="600"><DataGrid Id="host" SelectionMode="Multiple">
+          <DataGrid.RowTemplate><Grid><Border Width="4" CornerRadius="2" IsHitTestVisible="false" Visibility="{TemplateBinding IsSelected}"/><DataGridCellsPresenter/></Grid></DataGrid.RowTemplate>
+          <DataGrid.Columns><DataGridTemplateColumn Header="Name" Width="240"><DataGridTemplateColumn.CellTemplateSelector Path="Kind">
+          <DataTemplate Key="Entry"><TextBlock Text="{Binding Caption}"/></DataTemplate></DataGridTemplateColumn.CellTemplateSelector></DataGridTemplateColumn></DataGrid.Columns></DataGrid></Window>)" :
+        R"(<Window xmlns="urn:sunfleck:v1" Width="800" Height="600"><ListView Id="host"><ListView.ItemTemplateSelector Path="Kind">
+          <DataTemplate Key="Entry"><TextBlock Text="{Binding Caption}"/></DataTemplate></ListView.ItemTemplateSelector></ListView></Window>)");
+    auto host = app.findFleckNode("host");
+    host.setItemsSource(a.nativeHandle());
+    app.openWindow();
+    sunfleck::detail::check(ui_host_resize(app.nativeHandle(),800,600,96));
+    sunfleck::detail::check(ui_host_focus(app.nativeHandle(),1));
+    app.poll(0);
+    std::vector<double> frames;
+    unsigned peak = 0;
+    std::size_t warm = 0;
+    for (unsigned cycle=0;cycle<64;++cycle) {
+        if (cycle==8) warm=privateBytes();
+        auto first=host.child(UI_VISUAL_TREE,2); // Skip the offscreen overscan row.
+        const auto start=host.child(UI_VISUAL_TREE,0).itemIdentity();
+        uint64_t focused_id = 0;
+        sunfleck::detail::check(ui_node_get_debug_id(first.nativeHandle(), &focused_id));
+        if (ui_node_focus(first.nativeHandle()) != UI_OK) throw std::runtime_error("Visible row not focusable");
+        if (grid) {
+            sunfleck::detail::check(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,80,55));
+            sunfleck::detail::check(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,80,55));
+        }
+        for (int i=0;i<16;++i) {
+            const auto frame=timed([&]{
+                sunfleck::detail::check(ui_host_scroll(app.nativeHandle(),100,100,(cycle%2 ? -1 : 1)*120));
+                app.poll(0);
+            });
+            if (cycle>=8) frames.push_back(frame);
+            peak=(std::max)(peak,host.childCount(UI_VISUAL_TREE));
+        }
+        if (host.child(UI_VISUAL_TREE,0).itemIdentity()==start && !(cycle%2))
+            throw std::runtime_error("Scroll did not advance");
+        host.setItemsSource((cycle%2 ? a : b).nativeHandle());
+        app.poll(0);
+        if (grid && host.isRowSelected(start)) throw std::runtime_error("Selection leaked across sources");
+        ui_node* expired = nullptr;
+        if (ui_app_find_debug_node(app.nativeHandle(), focused_id, &expired)==UI_OK && expired)
+            throw std::runtime_error("Focused row survived source replacement");
+        // The binding engine evaluates the notified property once even without subscribers.
+        // A detached model must not cause a second read or invalidate the current view.
+        const auto before=reads[cycle%2], live=reads[1-cycle%2];
+        const auto liveId=host.child(UI_VISUAL_TREE,0).itemIdentity();
+        models[(cycle%2)*count]->notify("Caption");
+        app.poll(0);
+        if (reads[cycle%2]>before+1 || reads[1-cycle%2]!=live || host.child(UI_VISUAL_TREE,0).itemIdentity()!=liveId)
+            throw std::runtime_error("Detached notification affected the live source");
+    }
+    std::sort(frames.begin(),frames.end());
+    const auto p95=frames[(frames.size()*95+99)/100-1];
+    const auto end=privateBytes();
+    std::cout << "{\"control\":\"" << (grid ? "DataGrid" : "ListView")
+              << "\",\"models\":2000,\"swaps\":64,\"scrolls\":1024,\"peakRows\":" << peak
+              << ",\"scrollP95Ms\":" << p95 << ",\"warmBytes\":" << warm << ",\"endBytes\":" << end << "}\n";
+    if (peak>=64 || p95>16.67 || (warm && end>warm+32*1024*1024))
+        throw std::runtime_error("Virtualization stress budget exceeded");
+    host.setItemsSource(nullptr);
+}
+
+static void measureVariable()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel shortRow(app), tallRow(app), source(app);
+    shortRow.property("Size",[]{return std::string("Small");});
+    tallRow.property("Size",[]{return std::string("Large");});
+    source.enableTextCollection();
+    std::vector<const char*> labels(1000,"row");
+    std::vector<ui_model*> contexts;
+    for (int i=0; i<1000; ++i) contexts.push_back((i%2 ? tallRow : shortRow).nativeHandle());
+    source.spliceModels(0,0,labels,contexts);
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" Width="800" Height="600"><ScrollView><ItemsControl Id="host">
+      <ItemsControl.ItemTemplateSelector Path="Size">
+        <DataTemplate Key="Small"><Border Height="24"/></DataTemplate>
+        <DataTemplate Key="Large"><Border Height="52"/></DataTemplate>
+      </ItemsControl.ItemTemplateSelector></ItemsControl></ScrollView></Window>)");
+    auto host=app.findFleckNode("host");
+    const auto first=timed([&]{
+        host.setItemsSource(source.nativeHandle());
+        app.openWindow();
+        sunfleck::detail::check(ui_host_resize(app.nativeHandle(),800,600,96));
+        app.poll(0);
+    });
+    for (unsigned i=0;i<1000;++i) {
+        if (host.child(UI_VISUAL_TREE,i).child(UI_VISUAL_TREE,0).height()!=(i%2 ? 52 : 24))
+            throw std::runtime_error("Incorrect height in mixed templates");
+    }
+    std::vector<double> frames;
+    for (int i=0;i<55;++i) {
+        auto ms=timed([&]{
+            sunfleck::detail::check(ui_host_scroll(app.nativeHandle(),80,100,120));
+            app.poll(0);
+        });
+        if (i>=5) frames.push_back(ms);
+    }
+    std::sort(frames.begin(),frames.end());
+    std::cout << "{\"control\":\"ItemsControl\",\"variableHeights\":[24,52],\"rows\":1000,\"firstFrameMs\":" << first
+              << ",\"scrollP95Ms\":" << frames[47] << ",\"realized\":" << host.childCount(UI_VISUAL_TREE) << "}\n";
+}
+
 int main(int argc, char** argv)
 {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--stress") {
+            measureVariable();
+            stressSources(false);
+            stressSources(true);
+            return 0;
+        }
         if (argc == 2 && std::string_view(argv[1]) == "--templates") {
             for (auto count : {1000u,10000u,100000u}) {
                 measureTemplates(count,false);

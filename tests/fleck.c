@@ -45,6 +45,8 @@ static ui_node* template_content(ui_node* host, unsigned index, const char* expe
 static ui_result select_folder(void* context, uint64_t identity, const char* label,
                                const ui_model* item, const char** key)
 {
+    const ui_template_selector_context* info = ui_current_template_selector_context();
+    if (!info || !info->host || info->column != UINT32_MAX) return UI_ERROR_INVALID_STATE;
     if (!identity || strcmp(label, "same") || !item) return UI_ERROR_INVALID_ARGUMENT;
     *key = item == context ? "Folder" : NULL;
     return context ? UI_OK : UI_ERROR_INVALID_STATE;

@@ -64,7 +64,14 @@ struct DebugPipe::State {
             }
             if (method == "snapshot") {
                 std::string snapshot;
-                if (debug_snapshot_json(app, snapshot) != UI_OK) {
+                uint64_t detail = UINT64_MAX;
+                if (request.has("detailObject")) {
+                    const auto& text = request.at("detailObject").string();
+                    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), detail);
+                    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
+                        throw std::runtime_error("Invalid object identity.");
+                }
+                if (debug_snapshot_json(app, snapshot, detail) != UI_OK) {
                     throw std::runtime_error("Debug snapshot is unavailable.");
                 }
                 snapshot.pop_back();

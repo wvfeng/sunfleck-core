@@ -392,7 +392,7 @@ struct Reader {
                      if (name==".ColumnHeader") return false;
                      if (name==".ColumnReadOnly") return property.second!="true";
                      double width;
-                     return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || width<16 || width>visual_layout::maximum_extent;
+                     return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || (width!=0 && width<16) || width>visual_layout::maximum_extent;
                  }
                  if (property.first==".ChildrenPath" || property.first==".TreeLabelPath") return n.kind!=UI_TREE_VIEW || !binding_path(property.second);
                  if (property.first==".ContentPath") return !has_content(n.kind) || !binding_path(property.second);

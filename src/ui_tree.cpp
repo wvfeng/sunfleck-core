@@ -581,7 +581,7 @@ struct Painter {
         if (node.kind == UI_CANVAS) return 2 * scaled(node.padding);
         if (node.kind == UI_BORDER) return (node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front())) +
             2 * scaled(node.padding) + border_inset(node, 0) + border_inset(node, 2);
-        if (node.component) return node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front());
+        if (node.component && !is_editor(node.kind)) return node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front());
         if (node.kind == UI_DOCK_PANEL) return dock_extent(node, true);
         if (is_button(node.kind)) return button_width(node);
         if (!is_container(node.kind)) {
@@ -684,7 +684,7 @@ struct Painter {
         if (node.kind == UI_CANVAS) return 2 * scaled(node.padding);
         if (node.kind == UI_BORDER) return (node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),remaining(2*scaled(node.padding)+border_inset(node,0)+border_inset(node,2)))) +
             2 * scaled(node.padding) + border_inset(node, 1) + border_inset(node, 3);
-        if (node.component) return node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),width);
+        if (node.component && !is_editor(node.kind)) return node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),width);
         if (has_content(node.kind)) {
             const double padding = scaled(node.padding + (node.kind == UI_BUTTON ? style.gap : 0));
             if (!node.layout_children.empty()) {
@@ -970,7 +970,7 @@ struct Painter {
         if (node.kind == UI_TEXT_BLOCK) { label.left = area.left; label.right = area.right; }
         if (is_interactive(node.kind) || (node.kind == UI_LABEL && node.anchor)) {
             if (node.is_enabled()) { interactive.push_back(&node); }
-            if (show_focus && !is_button(node.kind) && node.kind != UI_SWITCH && node.kind != UI_CHECK_BOX &&
+            if (show_focus && !(node.component && is_editor(node.kind)) && !is_button(node.kind) && node.kind != UI_SWITCH && node.kind != UI_CHECK_BOX &&
                 node.kind != UI_RADIO_BUTTON && node.kind != UI_SLIDER && node.kind != UI_TREE_ITEM &&
                 !glass_navigation_item && !dock_editor(node)) {
                 if (!disabled_button) {
@@ -1123,8 +1123,10 @@ struct Painter {
             }
             // A root document editor is the group's surface. The group owns
             // its border and corners; nested editors retain their own outline.
-            if (dock_editor(node)) { fill(commands, area, clip, track); }
-            else { outlined(node, area, clip, track, radii); }
+            if (!node.component) {
+                if (dock_editor(node)) { fill(commands, area, clip, track); }
+                else { outlined(node, area, clip, track, radii); }
+            }
             const auto button = node.clear_button_hit;
             if (button.right > button.left) {
                 const int cx = (button.left + button.right)/2, cy = (button.top + button.bottom)/2;
@@ -1541,6 +1543,12 @@ struct Painter {
         if (clip_children && empty(node.visible)) return;
         if (paint_order && !empty(node.visible)) paint_order->push_back(&node);
         if (clip_children) clip = node.visible;
+        if (node.component && is_editor(node.kind)) {
+            // Keep the same editor bounds and a single native interaction target.
+            for (auto* frame : node.layout_children) draw(*frame, area, node.visible);
+            leaf(node, area, node.visible);
+            return;
+        }
         // A component boundary contributes scope and behavior, while its visual root owns appearance.
         if (node.component) {
             if (is_interactive(node.kind) && node.is_enabled() && !empty(node.visible)) interactive.push_back(&node);
@@ -1757,6 +1765,7 @@ struct Painter {
                 end=begin;
                 while (end<table.columns.size() && x<area.right) {
                     auto& col=table.columns[end++];
+                    if (!col.width) continue;
                     double right=x+scaled(col.width);
                     Box head{x,area.top,right,header_bottom};
                     fill(commands,head,clip,color(node,UI_THEME_CONTROL));

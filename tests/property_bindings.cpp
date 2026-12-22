@@ -1414,10 +1414,14 @@ static void multiple_grid_selection()
     replacement.spliceModels(0,0,labels,models);
     app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><DataGrid Id="grid" SelectionMode="Multiple">
       <DataGrid.RowTemplate><Grid>
-        <Border Width="3" Visibility="{TemplateBinding IsSelected}" IsHitTestVisible="false"/>
+        <Border Width="4" CornerRadius="2" Background="#247BC4" Visibility="{TemplateBinding IsSelected}" IsHitTestVisible="false"/>
         <DataGridCellsPresenter/>
       </Grid></DataGrid.RowTemplate>
-      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding Name}"/></DataGrid.Columns>
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="120"/>
+        <DataGridTextColumn Header="Hidden" Binding="{Binding Name}" Width="0"/>
+        <DataGridTextColumn Header="Status" Binding="{Binding Name}" Width="80"/>
+      </DataGrid.Columns>
     </DataGrid></Window>)xml");
     auto grid = app.findFleckNode("grid");
     grid.setItemsSource(rows.nativeHandle());
@@ -1439,6 +1443,20 @@ static void multiple_grid_selection()
     click(0);
     click(1);
     REQUIRE(stripe(0) && stripe(1) && grid.isRowSelected(a) && grid.isRowSelected(b));
+    auto cell = [&](unsigned col) {
+        return row(0).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,1).child(UI_VISUAL_TREE,col).nativeHandle();
+    };
+    REQUIRE(cell(1)->visibility==UI_COLLAPSED);
+    REQUIRE(cell(2)->bounds.left == cell(0)->bounds.right);
+    for (bool dark : {true,false}) {
+        app.setTheme(UI_BUILTIN_FLUENT_2,dark);
+        grid.setColumnWidth(0,dark ? 160 : 120);
+        grid.setColumnWidth(1,dark ? 60 : 0);
+        app.poll(0);
+        REQUIRE(stripe(0) && stripe(1));
+        REQUIRE(cell(0)->bounds.right-cell(0)->bounds.left==(dark ? 160 : 120));
+        REQUIRE(cell(2)->bounds.left-cell(0)->bounds.right==(dark ? 60 : 0));
+    }
     click(0);
     grid.sortColumn(0,true);
     app.poll(0);

@@ -347,6 +347,15 @@ public:
     void setSelectorDependencies(std::initializer_list<const char*> paths) const {
         detail::check(ui_node_set_selector_dependencies(node_, paths.begin(), paths.size()));
     }
+    static const ui_template_selector_context* currentTemplateSelectorContext() noexcept {
+        return ui_current_template_selector_context();
+    }
+    void setCellTemplateSelector(uint32_t column, ui_item_template_selector selector, void* context = nullptr) const {
+        detail::check(ui_data_grid_set_cell_template_selector(node_, column, selector, context));
+    }
+    void setCellEditingTemplateSelector(uint32_t column, ui_item_template_selector selector, void* context = nullptr) const {
+        detail::check(ui_data_grid_set_cell_editing_template_selector(node_, column, selector, context));
+    }
     void setItemTemplateSelector(ui_item_template_selector selector, void* context = nullptr) const {
         detail::check(ui_node_set_item_template_selector(node_, selector, context));
     }

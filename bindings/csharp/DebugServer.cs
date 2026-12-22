@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -76,19 +77,34 @@ internal sealed class DebugServer : IDisposable
             try
             {
                 var request = JsonNode.Parse(line)?.AsObject() ?? throw new ArgumentException("Invalid debug request.");
+                if (request["method"]?.GetValue<string>() == "snapshot")
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                }
                 response = await HandleRequestAsync(request, timeout.Token);
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or IOException or JsonException or NotSupportedException or SunfleckException)
             {
                 response = new JsonObject { ["error"] = error.Message };
             }
-            var payload = Encoding.UTF8.GetBytes(response.ToJsonString() + "\n");
+            // Write a single UTF-8 frame. Avoid duplicating a large tree as a UTF-16 string.
+            var buffer = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                response.WriteTo(writer);
+            }
+            buffer.GetSpan(1)[0] = (byte)'\n';
+            buffer.Advance(1);
+            var payload = buffer.WrittenMemory;
             const int chunkSize = 65536;
             for (int offset = 0; offset < payload.Length;)
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                // Unix domain sockets can buffer several chunks before one write
+                // completes. Allow a slow reader to drain that queue, but still
+                // retire a stalled connection and service the next client.
+                timeout.CancelAfter(TimeSpan.FromSeconds(6));
                 int count = Math.Min(chunkSize, payload.Length - offset);
-                await stream.WriteAsync(payload.AsMemory(offset, count), timeout.Token);
+                await stream.WriteAsync(payload.Slice(offset, count), timeout.Token);
                 offset += count;
             }
         }
@@ -105,16 +121,23 @@ internal sealed class DebugServer : IDisposable
                 ["session"] = session,
                 ["methods"] = new JsonArray("snapshot", "request")
             },
-            "snapshot" => new JsonObject { ["result"] = JsonNode.Parse(await SnapshotAsync(cancellationToken)) },
+            "snapshot" => new JsonObject { ["result"] = await SnapshotAsync(request, cancellationToken) },
             "request" => new JsonObject { ["result"] = await RequestAsync(request, cancellationToken) },
             _ => throw new NotSupportedException($"Unsupported debug method: {method}")
         };
     }
 
-    private async Task<string> SnapshotAsync(CancellationToken cancellationToken)
+    private async Task<JsonObject> SnapshotAsync(JsonObject request, CancellationToken cancellationToken)
     {
+        ulong detail = ulong.MaxValue;
+        if (request["detailObject"] is { } selected &&
+            !ulong.TryParse(selected.GetValue<string>(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out detail))
+        {
+            throw new ArgumentException("Invalid object identity.");
+        }
         string? snapshot = null;
-        await app.InvokeAsync(() => snapshot = app.GetDebugSnapshot(), cancellationToken);
+        await app.InvokeAsync(() => snapshot = app.GetDebugTree(detail), cancellationToken);
         var result = JsonNode.Parse(snapshot ?? throw new InvalidOperationException("Debug snapshot is unavailable."))!.AsObject();
         result["debugSession"] = session;
         result["processId"] = Environment.ProcessId;
@@ -123,7 +146,7 @@ internal sealed class DebugServer : IDisposable
             ["version"] = 1,
             ["methods"] = new JsonArray("snapshot", "pick", "cancelPick", "highlight")
         };
-        return result.ToJsonString();
+        return result;
     }
 
     private async Task<JsonObject> RequestAsync(JsonObject request, CancellationToken cancellationToken)

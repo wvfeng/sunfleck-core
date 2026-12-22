@@ -1034,6 +1034,7 @@ static const ui_element_property ui_TextBox_TextProperty = {"Text", "string", UI
 static const ui_element_property ui_TextBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TextBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TextBox_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_TextBox_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TextBox_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TextBox_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TextBox_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1836,6 +1837,7 @@ static const ui_element_property ui_PasswordBox_TextProperty = {"Text", "string"
 static const ui_element_property ui_PasswordBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
 static const ui_element_property ui_PasswordBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_PasswordBox_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_PasswordBox_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_PasswordBox_HeightProperty ui_VisualElement_HeightProperty
 #define ui_PasswordBox_WidthProperty ui_VisualElement_WidthProperty
 #define ui_PasswordBox_MaxWidthProperty ui_VisualElement_MaxWidthProperty

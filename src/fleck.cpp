@@ -1831,7 +1831,7 @@ private:
                                 if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
                             } else if (attr.name == "Width") {
                                 double width;
-                                if (!numeric_literal::real_literal(attr.value,width) || width<16 || width>visual_layout::maximum_extent) fail(UI_FLECK_VALUE,"Invalid column width");
+                                if (!numeric_literal::real_literal(attr.value,width) || (width!=0 && width<16) || width>visual_layout::maximum_extent) fail(UI_FLECK_VALUE,"Invalid column width");
                                 node.properties[".ColumnWidth"+suffix] = attr.value;
                             } else if (attr.name == "Header") node.properties[".ColumnHeader"+suffix] = attr.value;
                             else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Unknown DataGrid column attribute"};

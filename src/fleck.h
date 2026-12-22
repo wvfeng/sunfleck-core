@@ -58,7 +58,7 @@ inline bool range_template(ui_node_kind kind) {
 }
 inline bool supports_template(ui_node_kind kind) {
     return kind == UI_BUTTON || kind == UI_CONTENT_CONTROL || kind == UI_EXPANDER || kind == UI_ITEMS_CONTROL ||
-        kind == UI_HYPERLINK ||
+        kind == UI_HYPERLINK || kind == UI_TEXT_BOX || kind == UI_PASSWORD_BOX ||
         kind == UI_LIST_ITEM || range_template(kind) || devtools::boolean_target(kind);
 }
 inline bool native_template(const Element& node) {

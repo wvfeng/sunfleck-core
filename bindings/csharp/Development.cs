@@ -19,8 +19,8 @@ internal static unsafe partial class Native
     internal static extern Result FleckSchema(byte* text, ref nuint size);
     [DllImport(Library, EntryPoint = "ui_model_describe", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result DescribeModel(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, byte* text, ref nuint size);
-    [DllImport(Library, EntryPoint = "ui_app_get_debug_snapshot", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern Result DebugSnapshot(nint app, byte* text, ref nuint size);
+    [DllImport(Library, EntryPoint = "ui_app_get_debug_tree", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result DebugTree(nint app, ulong detail, byte* text, ref nuint size);
     [DllImport(Library, EntryPoint = "ui_app_set_debug_picking", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result SetDebugPicking(nint app, uint enabled);
     [DllImport(Library, EntryPoint = "ui_app_refresh_fleck", CallingConvention = CallingConvention.Cdecl)]
@@ -361,10 +361,41 @@ public sealed partial class App
             }
         }
     }
-    public unsafe string GetDebugSnapshot()
+    // Remember only a capacity hint. Each request captures current UI state.
+    private int snapshotCapacity = 65536;
+
+    public string GetDebugSnapshot() => GetDebugTree(ulong.MaxValue);
+
+    internal unsafe string GetDebugTree(ulong detail)
     {
         var app = Handle;
-        return Native.ReadJson((byte* text, ref nuint size) => Native.DebugSnapshot(app, text, ref size));
+        while (true)
+        {
+            var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(snapshotCapacity);
+            try
+            {
+                nuint size = (nuint)bytes.Length;
+                Result result;
+                fixed (byte* text = bytes)
+                {
+                    result = Native.DebugTree(app, detail, text, ref size);
+                }
+                // copy_json reports the required UTF-8 byte count including the terminator.
+                if (result == Result.InvalidArgument && size > (nuint)bytes.Length)
+                {
+                    snapshotCapacity = checked((int)size);
+                    continue;
+                }
+                SunfleckException.Check(result);
+                int length = checked((int)size);
+                snapshotCapacity = Math.Max(65536, length);
+                return Encoding.UTF8.GetString(bytes, 0, length - 1);
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+            }
+        }
     }
     public void SetFleckSourceUri(string uri) => SunfleckException.Check(Native.FleckSourceUri(Handle, Utf8(uri)));
     /// <summary>Temporarily highlights an object's visible bounds. Zero clears the overlay.</summary>

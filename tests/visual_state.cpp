@@ -237,6 +237,46 @@ int main() {
             app.poll(0);
             check(frame->opacity==0.8,"Clearing value restores Unchecked appearance");
         }
+        for (const std::string kind : { "TextBox", "PasswordBox" }) {
+            const bool password = kind == "PasswordBox";
+            const std::string editorFace = "<ControlTemplate xmlns='urn:sunfleck:v1' Class='Example.EditorFace' Namespace='urn:test' TargetType='" + kind + "'>"
+                "<Grid><Border Background='#EEF3FC'/><Border Id='focusRing' BorderBrush='#246ABA' BorderThickness='2' "
+                "Opacity='{TemplateBinding IsFocused}'/></Grid></ControlTemplate>";
+            entry = {"editor-face.fleck",editorFace.data(),editorFace.size()};
+            check(ui_app_register_fleck_resources(app.nativeHandle(),&entry,1,&diagnostic)==UI_OK,"Register native editor frame");
+            app.refreshFleck("<Window xmlns='urn:sunfleck:v1' xmlns:t='urn:test'><" + kind +
+                " Id='editor' Template='t:EditorFace' " + (password ? "" : "IsClearButtonEnabled='true' PlaceholderText='Type' ") + "/></Window>");
+            app.poll(0);
+            auto editor = app.findFleckNode("editor");
+            check(ui_node_get_component(editor.nativeHandle(),&owner)==UI_OK && ui_component_find_node(owner,"focusRing",&frame)==UI_OK,
+                  "Find editor decoration");
+            editor.focus();
+            app.poll(0);
+            check(frame->opacity==1 && frame->bounds.right>frame->bounds.left,"Native editor focus reaches visual frame");
+            ui_host_text_state state{sizeof(state),1};
+            check(ui_host_text_read(app.nativeHandle(), &state)==UI_OK && state.active && bool(state.password)==password,
+                  "Editor session preserves password flag");
+            ui_host_composition_range draft{sizeof(draft),1,3,3,0,0,3};
+            check(ui_host_text_preview(app.nativeHandle(),state.session,state.revision,"abc",3,&draft)==UI_OK &&
+                  editor.nativeHandle()->text.empty(),"Draft does not overwrite the committed text");
+            check(ui_host_text_update(app.nativeHandle(),state.session,state.revision,"abc",3,3,3,0)==UI_OK,"Commit editor input");
+            app.poll(0);
+            if (password) {
+                check(app.debugSnapshot().find("\"abc\"")==std::string::npos && frame->text.empty(),"Password stays masked");
+                const std::string unsafe = "<ControlTemplate xmlns='urn:sunfleck:v1' Class='Example.BadFrame' Namespace='urn:test' TargetType='PasswordBox'>"
+                    "<ContentPresenter/></ControlTemplate>";
+                entry = {"bad-face.fleck",unsafe.data(),unsafe.size()};
+                check(ui_app_register_fleck_resources(app.nativeHandle(),&entry,1,&diagnostic)!=UI_OK ||
+                      ui_component_apply_template(owner,"urn:test","BadFrame",&diagnostic)!=UI_OK,
+                      "Password frame must reject content projection");
+            } else {
+                const auto hit = editor.nativeHandle()->clear_button_hit;
+                const int x=(hit.left+hit.right)/2, y=(hit.top+hit.bottom)/2;
+                check(hit.right>hit.left && ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK &&
+                      ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK && editor.nativeHandle()->text.empty(),
+                      "Clear button still belongs to templated editor");
+            }
+        }
         for (const std::string kind : { "Slider", "SpinBox", "ProgressBar" }) {
             const bool slider = kind == "Slider";
             const std::string sliderFace = "<ControlTemplate xmlns='urn:sunfleck:v1' Class='Example.RangeFace' Namespace='urn:test' TargetType='" + kind + "'>"

@@ -47,6 +47,9 @@ struct DataGridColumn {
     double width = 120;
     bool editable = true;
     std::shared_ptr<const fleck::Element> edit_template;
+    ui_item_template_selector edit_selector = nullptr, selector = nullptr;
+    void* edit_context = nullptr;
+    void* selector_context = nullptr;
     std::string edit_selector_path;
     std::map<std::string, std::shared_ptr<const fleck::Element>> edit_templates;
     std::shared_ptr<const fleck::Element> cell_template;

@@ -28,6 +28,7 @@
 #include <mutex>
 #include <sstream>
 #include <set>
+#include <unordered_map>
 #include "dock_json.h"
 
 #ifdef _WIN32
@@ -608,7 +609,7 @@ struct ui_app : ui_window_context, ui_window_session {
                         const auto& column = table.columns[i];
                         const auto right = left + column.width * dpi / 96.0;
                         const bool hit = !pointer_column_x || (*pointer_column_x >= left && *pointer_column_x < right);
-                        if (hit && (column.edit_template || !column.edit_templates.empty())) {
+                        if (column.width > 0 && hit && (column.edit_template || !column.edit_templates.empty())) {
                             requested_edit_row = node.debug_id;
                             requested_edit_column = i;
                             break;
@@ -959,6 +960,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 auto& table=*node.table;
                 double right=table.left;
                 for (uint32_t i=table.first;i<table.first+table.visible;++i) {
+                    if (!table.columns[i].width) continue;
                     right+=table.columns[i].width*dpi/96.0;
                     if (std::abs(right-x)<=4*dpi/96.0) {
                         table.resizing_column=static_cast<int>(i);
@@ -6543,7 +6545,11 @@ void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count)
     for (uint32_t i=0;i<count;++i) {
         const auto& column = table.columns[first+i];
         fleck::Element cell;
-        if (column.cell_template) {
+        if (!column.width) {
+            // Preserve column indices without running hidden templates or bindings.
+            cell.kind = UI_TEXT_BLOCK;
+            cell.properties["Visibility"] = "Collapsed";
+        } else if (column.cell_template) {
             cell = *column.cell_template;
         } else if (column.path.empty()) {
             cell.kind = UI_TEXT_BLOCK;
@@ -6580,7 +6586,7 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
         }
         for (uint32_t i=0;i<count;++i) {
             const auto& col = columns[i];
-            if (!col.path || !binding_path(col.path) || !std::isfinite(col.width) || col.width<16 || col.width>visual_layout::maximum_extent || col.editable>1)
+            if (!col.path || !binding_path(col.path) || !std::isfinite(col.width) || (col.width!=0 && col.width<16) || col.width>visual_layout::maximum_extent || col.editable>1)
                 return UI_ERROR_INVALID_ARGUMENT;
             table->columns.push_back({col.path,utf8_text::decode(col.header ? col.header : col.path),col.width,col.editable!=0});
         }
@@ -6635,6 +6641,16 @@ ui_result ui_data_grid_is_selected(ui_node* grid, uint64_t identity, uint32_t* s
     return UI_OK;
 }
 
+static thread_local const ui_template_selector_context* current_selector = nullptr;
+
+const ui_template_selector_context* ui_current_template_selector_context(void)
+{
+    return current_selector;
+}
+
+static ui_result select_item_key(ui_node& host, ui_item_template_selector selector, void* context,
+                                 const CollectionItem& item, std::string& key, uint32_t column = UINT32_MAX);
+
 ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input)
 {
     if (!input) return UI_ERROR_INVALID_ARGUMENT;
@@ -6645,7 +6661,7 @@ ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input
     auto& table = *grid.table;
     auto* app = row->owner;
     if (auto status = check(app); status != UI_OK) return status;
-    if (column >= table.columns.size()) return UI_ERROR_INVALID_ARGUMENT;
+    if (column >= table.columns.size() || !table.columns[column].width) return UI_ERROR_INVALID_ARGUMENT;
     if (!row->local_data_context || !row->is_enabled() || !grid.items_source || grid.items_refresh_pending ||
         grid.realized_source_id != grid.items_source->debug_id || !row->is_visible() ||
         column < table.first || column-table.first >= table.visible || app->drawing || row->cell_edit)
@@ -6653,12 +6669,20 @@ ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input
     try {
         const auto& col = table.columns[column];
         auto visual = col.edit_template;
-        if (!col.edit_selector_path.empty()) {
-            BindingValue key;
-            if (auto result = binding_read_value(*row->local_data_context, col.edit_selector_path, key); result != UI_OK)
-                return result;
-            if (key.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
-            auto match = col.edit_templates.find(key.text);
+        if (col.edit_selector || !col.edit_selector_path.empty()) {
+            std::string selected;
+            if (col.edit_selector) {
+                CollectionItem item{row->collection_item_id, utf8_text::encode(row->text), row->local_data_context};
+                if (auto status = select_item_key(grid, col.edit_selector, col.edit_context, item, selected, column); status != UI_OK)
+                    return status;
+            } else {
+                BindingValue key;
+                if (auto result = binding_read_value(*row->local_data_context, col.edit_selector_path, key); result != UI_OK)
+                    return result;
+                if (key.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                selected = std::move(key.text);
+            }
+            auto match = col.edit_templates.find(selected);
             if (match != col.edit_templates.end()) visual = match->second;
         }
         if (!visual) return UI_ERROR_UNSUPPORTED;
@@ -6739,21 +6763,32 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
 
 ui_result ui_data_grid_set_column_width(ui_node* grid,uint32_t column,double width)
 {
-    if (!grid || grid->kind!=UI_DATA_GRID || !std::isfinite(width) || width<16 || width>visual_layout::maximum_extent) return UI_ERROR_INVALID_ARGUMENT;
+    if (!grid || grid->kind!=UI_DATA_GRID || !std::isfinite(width) || (width!=0 && width<16) || width>visual_layout::maximum_extent) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(grid->owner);status!=UI_OK) return status;
     if (!grid->table || column>=grid->table->columns.size()) return UI_ERROR_INVALID_ARGUMENT;
+    if (!width) {
+        for (const auto* row : grid->children)
+            if (row->cell_edit && row->cell_edit->column == column) return UI_ERROR_INVALID_STATE;
+    }
     grid->table->columns[column].width = width;
     grid->table->visible_cells.reset();
     queue_items_refresh(*grid);
     return UI_OK;
 }
 
-static ui_result select_item_key(ui_app* app, ui_item_template_selector selector, void* context,
-                                 const CollectionItem& item, std::string& key)
+static ui_result select_item_key(ui_node& host, ui_item_template_selector selector, void* context,
+                                 const CollectionItem& item, std::string& key, uint32_t column)
 {
     const char* selected = nullptr;
-    struct ReadScope { ui_app* app; ~ReadScope() { app->reading_cell = false; } } scope{app};
-    app->reading_cell = true;
+    const ui_template_selector_context info{&host, column};
+    struct ReadScope {
+        ui_app* app;
+        bool reading;
+        const ui_template_selector_context* previous;
+        ~ReadScope() { current_selector = previous; app->reading_cell = reading; }
+    } scope{host.owner, host.owner->reading_cell, current_selector};
+    current_selector = &info;
+    host.owner->reading_cell = true;
     try {
         const auto result = selector(context,item.identity,item.text.c_str(),item.model,&selected);
         if (result != UI_OK) return result;
@@ -6788,7 +6823,7 @@ static ui_result refresh_content(ui_node& host)
             if (host.item_selector) {
                 std::string selected;
                 CollectionItem content{identity,utf8_text::encode(text),model};
-                if (auto status=select_item_key(app,host.item_selector,host.item_selector_context,content,selected);status!=UI_OK)
+                if (auto status=select_item_key(host,host.item_selector,host.item_selector_context,content,selected);status!=UI_OK)
                     return status;
                 key=utf8_text::decode(selected);
             } else if (!host.item_selector_path.empty()) {
@@ -6981,7 +7016,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     auto chosen = styles.cases.find("");
                     if (styles.selector) {
                         std::string key;
-                        if (auto status=select_item_key(app,styles.selector,styles.context,item,key);status!=UI_OK)
+                        if (auto status=select_item_key(owner,styles.selector,styles.context,item,key);status!=UI_OK)
                             return status;
                         if (auto match=styles.cases.find(key);match!=styles.cases.end()) chosen=match;
                     } else if (styles.path.empty()) {
@@ -7028,7 +7063,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     std::wstring key;
                     if (owner.item_selector) {
                         std::string selected;
-                        if (auto status=select_item_key(app,owner.item_selector,owner.item_selector_context,item,selected);status!=UI_OK)
+                        if (auto status=select_item_key(owner,owner.item_selector,owner.item_selector_context,item,selected);status!=UI_OK)
                             return status;
                         key = utf8_text::decode(selected);
                     } else if (owner.item_selector_path.empty()) {
@@ -7062,7 +7097,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                         if (!slots->cases.empty()) {
                             std::string key;
                             if (slots->selector) {
-                                if (auto status=select_item_key(app,slots->selector,slots->context,item,key);status!=UI_OK)
+                                if (auto status=select_item_key(owner,slots->selector,slots->context,item,key);status!=UI_OK)
                                     return status;
                             } else if (slots->path.empty()) key = item.text;
                             else if (item.model) {
@@ -7087,18 +7122,27 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     const auto& table = *host.table;
                     for (size_t index = 0; index < visual->children.size(); ++index) {
                         const auto& column = table.columns[table.first+index];
+                        if (!column.width) continue;
                         if (found != existing.end() && found->second->cell_edit &&
                             found->second->cell_edit->column == table.first+index) {
                             if (!selected) selected = std::make_unique<ui_node::CellTemplates>(visual->children.size());
                             (*selected)[index] = found->second->cell_edit->visual;
                             continue;
                         }
-                        if (column.selector_path.empty()) continue;
-                        BindingValue field;
-                        if (auto result = binding_read_value(*item.model, column.selector_path, field); result != UI_OK)
-                            return result;
-                        if (field.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
-                        auto match = column.templates.find(field.text);
+                        if (!column.selector && column.selector_path.empty()) continue;
+                        std::string key;
+                        if (column.selector) {
+                            auto status = select_item_key(host, column.selector, column.selector_context, item, key,
+                                                          table.first + static_cast<uint32_t>(index));
+                            if (status != UI_OK) return status;
+                        } else {
+                            BindingValue field;
+                            if (auto result = binding_read_value(*item.model, column.selector_path, field); result != UI_OK)
+                                return result;
+                            if (field.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                            key = std::move(field.text);
+                        }
+                        auto match = column.templates.find(key);
                         Visual content = match != column.templates.end() ? match->second : nullptr;
                         if (!content && !column.cell_template && !item.model->data_type.empty()) {
                             for (auto* scope = &host; scope; scope = scope->parent) {
@@ -7157,7 +7201,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     app->reading_cell = true;
                     for (size_t j = 0; j < row->children.size(); ++j) {
                         auto& cell = row->children[j];
-                        if (table.columns[table.first + j].cell_template) continue;
+                        if (!table.columns[table.first + j].width || table.columns[table.first + j].cell_template) continue;
                         const auto* value = table.provider(table.provider_context, additions[i].identity,
                                                            additions[i].index, table.columns[table.first + j].path.c_str());
                         cell.bindings.clear();
@@ -7170,6 +7214,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     for (size_t index=0;index<editable->children.size();++index) {
                         auto& cell=editable->children[index];
                         const auto& col=host.table->columns[host.table->first+index];
+                        if (!col.width) continue;
                         if (additions[i].cells && (*additions[i].cells)[index]) {
                             cell = *(*additions[i].cells)[index];
                             cell.properties["Grid.Column"] = std::to_string(index);
@@ -7490,6 +7535,32 @@ static ui_result replace_item_selector(ui_node* node, ui_item_template_selector 
         }
     }
     return status;
+}
+
+static ui_result set_cell_selector(ui_node* grid, uint32_t index, ui_item_template_selector selector,
+                                   void* context, bool editing)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || (!selector && context)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    if (!grid->table || index >= grid->table->columns.size()) return UI_ERROR_INVALID_ARGUMENT;
+    auto& column = grid->table->columns[index];
+    if (editing) {
+        if (column.edit_templates.empty()) return UI_ERROR_INVALID_ARGUMENT;
+        // The active editor keeps its visual and pending value until the edit ends.
+        return replace_item_selector(grid,selector,context,column.edit_selector,column.edit_context,false);
+    }
+    if (column.templates.empty()) return UI_ERROR_INVALID_ARGUMENT;
+    return replace_item_selector(grid,selector,context,column.selector,column.selector_context,true);
+}
+
+ui_result ui_data_grid_set_cell_template_selector(ui_node* grid, uint32_t column, ui_item_template_selector selector, void* context)
+{
+    return set_cell_selector(grid,column,selector,context,false);
+}
+
+ui_result ui_data_grid_set_cell_editing_template_selector(ui_node* grid, uint32_t column, ui_item_template_selector selector, void* context)
+{
+    return set_cell_selector(grid,column,selector,context,true);
 }
 
 static ui_result set_selection_selector(ui_node* node, ui_item_template_selector selector, void* context)
@@ -9031,7 +9102,7 @@ ui_result ui_app_set_debug_picking(ui_app* app, uint32_t enabled)
     return UI_OK;
 }
 
-ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
+ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output, uint64_t detail)
 {
     try {
         using docking::json::quote;
@@ -9098,6 +9169,13 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
         });
         json << "],\"nodes\":[";
         bool comma = false;
+        // Build the indices once. Looking up every node in its parent's vector is quadratic on wide pages.
+        std::unordered_map<const ui_node*, size_t> sibling_indices;
+        sibling_indices.reserve(app->nodes.size());
+        for (const auto& parent : app->nodes) {
+            for (size_t i = 0; i < parent->children.size(); ++i)
+                sibling_indices.emplace(parent->children[i], i);
+        }
         std::set<const devtools::Source*> inactive_sources;
         for_each_session(*app, [&] {
             for (const auto& page : app->inactive_fleck_pages) { inactive_sources.insert(page.source.get()); }
@@ -9105,32 +9183,37 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
         for (const auto& node : app->nodes) {
             if (inactive_sources.contains(node->source.get())) { continue; }
             if (std::exchange(comma, true)) { json << ','; }
-            uint32_t length = 0;
-            if (ui_node_get_text(node.get(), nullptr, &length) != UI_OK) { return UI_ERROR_INVALID_STATE; }
-            std::string text(length, '\0');
-            if (ui_node_get_text(node.get(), text.data(), &length) != UI_OK) { return UI_ERROR_INVALID_STATE; }
-            text.resize(length - 1);
+            const bool expanded = detail == UINT64_MAX || detail == node->debug_id || app->nodes.size() <= 256;
+            std::string text;
+            if (node->kind != UI_PASSWORD_BOX) {
+                uint32_t length = 0;
+                if (ui_node_get_text(node.get(), nullptr, &length) != UI_OK) return UI_ERROR_INVALID_STATE;
+                text.resize(length);
+                if (ui_node_get_text(node.get(), text.data(), &length) != UI_OK) return UI_ERROR_INVALID_STATE;
+                text.resize(length - 1);
+            }
             unsigned window = node->window_owner ? node->window_owner->id : 0;
             for (auto* ancestor = node.get(); ancestor && !item_windows.empty(); ancestor = ancestor->parent) {
                 const auto item = item_windows.find(ancestor);
                 if (item != item_windows.end()) { window = item->second; break; }
             }
             ui_property_source context_source{};
-            (void)ui_node_get_data_context_source(node.get(), &context_source);
-            auto* data_context = binding_data_context(*node);
+            if (expanded) (void)ui_node_get_data_context_source(node.get(), &context_source);
+            auto* data_context = expanded ? binding_data_context(*node) : nullptr;
             json << "{\"id\":\"" << node->debug_id << "\",\"parent\":\"" << (node->parent ? node->parent->debug_id : 0)
                 << "\",\"page\":\"" << (node->source ? node->source->page_id : 0) << "\",\"fleckId\":" << quote(node->fleck_id)
-                << ",\"siblingIndex\":" << (node->parent ? std::distance(node->parent->children.begin(), std::find(node->parent->children.begin(), node->parent->children.end(), node.get())) : 0)
+                << ",\"siblingIndex\":" << sibling_indices[node.get()]
                 << ",\"kind\":" << node->kind << ",\"type\":" << quote(devtools::control_name(node->kind))
                 << ",\"text\":" << quote(node->kind == UI_PASSWORD_BOX ? "" : text) << ",\"value\":" << node->value
                 << ",\"enabled\":" << (node->is_enabled() ? "true" : "false") << ",\"focused\":" << (binding_node_focused(node.get()) ? "true" : "false")
                 << ",\"bounds\":" << rectangle(node->bounds) << ",\"clip\":" << rectangle(node->visible)
+                << ",\"scopePath\":" << quote(node->scope_path);
+            if (expanded) json
                 << ",\"layoutBounds\":" << rectangle(node->layout_cache.arranged)
                 << ",\"worldTransform\":[" << node->world_transform.m11 << ',' << node->world_transform.m12 << ','
                 << node->world_transform.m21 << ',' << node->world_transform.m22 << ',' << node->world_transform.offset_x
                 << ',' << node->world_transform.offset_y << ']'
                 << ",\"componentType\":" << quote(node->component ? node->component->type->key.first + ":" + node->component->type->key.second : "")
-                << ",\"scopePath\":" << quote(node->scope_path)
                 << ",\"dataContext\":{\"model\":\"" << (data_context ? data_context->debug_id : 0)
                 << "\",\"source\":" << quote(properties::source_name(context_source)) << "}"
                 << ",\"layoutWork\":{\"measure\":" << node->layout_cache.measures
@@ -9140,7 +9223,9 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output)
                 << ",\"invalidations\":" << node->layout_cache.invalidations << "}"
                 << (node->items_source ? ",\"items\":{\"count\":" + std::to_string(node->item_count()) +
                     ",\"firstRealized\":" + std::to_string(node->first_realized) + ",\"realized\":" + std::to_string(node->children.size()) + "}" : "")
-                << ",\"properties\":" << devtools::node_properties_json(*node)
+                << ",\"properties\":" << devtools::node_properties_json(*node);
+            else json << ",\"summary\":true";
+            json
                 << ",\"window\":" << window << ",\"source\":" << devtools::location_json(node->source.get(), node->location) << ",\"animations\":[";
             bool animation_comma = false;
             for (const auto& track : app->animations) {
@@ -9202,9 +9287,13 @@ ui_result ui_app_enable_debug_server(ui_app* app, const char* name)
 }
 ui_result ui_app_get_debug_snapshot(ui_app* app, char* output, size_t* size)
 {
+    return ui_app_get_debug_tree(app, UINT64_MAX, output, size);
+}
+ui_result ui_app_get_debug_tree(ui_app* app, uint64_t detail, char* output, size_t* size)
+{
     if (const auto status = check(app); status != UI_OK) { return status; }
     std::string json;
-    const auto status = devtools::debug_snapshot_json(app, json);
+    const auto status = devtools::debug_snapshot_json(app, json, detail);
     return status == UI_OK ? devtools::copy_json(json, output, size) : status;
 }
 std::vector<std::unique_ptr<ui_command>>& async_app_commands(ui_app* app) { return app->commands; }
