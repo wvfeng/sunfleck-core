@@ -20,7 +20,7 @@ int main(int argc,char** argv) {
         const ui_app_options options{sizeof(options),UI_API_VERSION,static_cast<uint32_t>(argc>1?(skia?UI_AUTO:UI_D3D11):UI_SOFTWARE),
             skia?UI_SHOW_RENDERER:0u};
         sunfleck::App app(options);
-        app.loadFleck("<Window xmlns='urn:sunfleck:v1' Title='Sunfleck M2 editing' Width='600' Height='440'><StackPanel><TextBox Id='single' FontFamily='Segoe UI' FontSize='24' Height='50' Text='abcdef'/><TextArea Id='multi' Width='180' Height='230' FontSize='24' Text='one two three four five six seven eight nine'/></StackPanel></Window>");
+        app.loadFleck("<Window xmlns='urn:sunfleck:v1' Title='Sunfleck M2 editing' Width='600' Height='440'><StackPanel><TextBox Id='single' FontFamily='Segoe UI' FontSize='24' Height='50' Text='abcdef'/><TextBox AcceptsReturn='true' Id='multi' Width='180' Height='230' FontSize='24' Text='one two three four five six seven eight nine'/></StackPanel></Window>");
         app.openWindow(); app.poll(0);
         HWND window=FindWindowW(L"SunfleckPreview",skia?L"Sunfleck M2 editing [GPU]":L"Sunfleck M2 editing"); check(window!=nullptr,"Native editor window");
         SetFocus(window); SendMessageW(window,WM_SETFOCUS,0,0);

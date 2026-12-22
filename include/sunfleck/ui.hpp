@@ -308,6 +308,9 @@ public:
     }
 
     void setValue(uint32_t value) const { detail::check(ui_node_set_value(node_, value)); }
+    void setPlaceholderText(const char* text) const { detail::check(ui_node_set_placeholder_text(node_, text)); }
+    void setIsClearButtonEnabled(bool enabled) const { detail::check(ui_node_set_is_clear_button_enabled(node_, enabled)); }
+    void setAcceptsReturn(bool enabled) const { detail::check(ui_node_set_accepts_return(node_, enabled)); }
     void setEnabled(bool enabled) const { detail::check(ui_node_set_enabled(node_, enabled)); }
     bool enabled() const { uint32_t value = 0; detail::check(ui_node_get_enabled(node_, &value)); return value != 0; }
     void clearBinding(ui_property property) const { detail::check(ui_node_clear_binding(node_, property)); }
@@ -316,10 +319,32 @@ public:
     void setGridColumns(const ui_data_grid_column* columns,uint32_t count) const { detail::check(ui_data_grid_set_columns(node_,columns,count)); }
     void setColumnWidth(uint32_t column,double width) const { detail::check(ui_data_grid_set_column_width(node_,column,width)); }
     void sortColumn(uint32_t column,bool descending=false) const { detail::check(ui_data_grid_sort_column(node_,column,descending)); }
+    bool isRowSelected(uint64_t identity) const {
+        uint32_t selected;
+        detail::check(ui_data_grid_is_selected(node_, identity, &selected));
+        return selected != 0;
+    }
+    Node beginCellEdit(uint32_t column) const {
+        ui_node* input = nullptr;
+        detail::check(ui_data_grid_begin_edit(node_, column, &input));
+        return Node(input);
+    }
     void finishCellEdit(bool commit) const { detail::check(ui_data_grid_finish_edit(node_,commit)); }
     void setItemsSource(ui_model* source) const { detail::check(ui_node_set_items_source(node_, source)); }
     void setItemTemplate(const char* label, std::string_view xml) const {
         detail::check(ui_node_set_item_template(node_, label, xml.data(), xml.size()));
+    }
+    void setSelectionBoxItemTemplateSelector(ui_item_template_selector selector, void* context = nullptr) const {
+        detail::check(ui_node_set_selection_box_item_template_selector(node_, selector, context));
+    }
+    void setContentTemplateSelector(ui_item_template_selector selector, void* context = nullptr) const {
+        detail::check(ui_node_set_content_template_selector(node_, selector, context));
+    }
+    void setItemContainerStyleSelector(ui_item_container_style_selector selector, void* context = nullptr) const {
+        detail::check(ui_node_set_item_container_style_selector(node_, selector, context));
+    }
+    void setItemTemplateSelector(ui_item_template_selector selector, void* context = nullptr) const {
+        detail::check(ui_node_set_item_template_selector(node_, selector, context));
     }
     void clearItemTemplate(const char* label = nullptr) const {
         detail::check(ui_node_set_item_template(node_, label, nullptr, 0));

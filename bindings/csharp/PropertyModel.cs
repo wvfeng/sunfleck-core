@@ -326,6 +326,7 @@ public sealed partial class PropertyModel : IDisposable
         {
             SunfleckException.Check(Native.DestroyModel(Handle));
         }
+        App.RemovePropertyModel(handle);
         handle = 0;
         DetachTextCollection();
         if (observable is not null)
@@ -339,6 +340,5 @@ public sealed partial class PropertyModel : IDisposable
         entries.Clear();
         foreach (var converter in converters) { converter.Output?.Dispose(); }
         converters.Clear();
-        App.RemovePropertyModel(this);
     }
 }

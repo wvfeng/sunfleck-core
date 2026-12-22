@@ -14,7 +14,7 @@ public sealed partial class App : IDisposable
     private GCHandle lifetime;
     private int callbackDepth;
     private ExceptionDispatchInfo? callbackError;
-    private readonly List<PropertyModel> propertyModels = [];
+    private readonly Dictionary<nint, PropertyModel> propertyModels = [];
     private readonly object postingLock = new();
     private readonly CancellationTokenSource shutdown = new();
     private bool disposing;
@@ -86,10 +86,10 @@ public sealed partial class App : IDisposable
         _ = Handle;
         propertyModels.EnsureCapacity(propertyModels.Count + 1);
         var adapter = new PropertyModel(this, model, modelType);
-        propertyModels.Add(adapter);
+        propertyModels.Add(adapter.Handle, adapter);
         return adapter;
     }
-    internal void RemovePropertyModel(PropertyModel model) => propertyModels.Remove(model);
+    internal void RemovePropertyModel(nint model) => propertyModels.Remove(model);
     internal void EnterBindingCallback() => ++callbackDepth;
     internal void ExitBindingCallback() => --callbackDepth;
     internal void CaptureBindingError(Exception error)
@@ -517,7 +517,7 @@ public sealed partial class App : IDisposable
         CancelShutdown();
         var cancelResult = Native.CancelCommands(handle);
         if (cancelResult != Result.Ok) { CaptureBindingError(new SunfleckException(cancelResult)); }
-        foreach (var model in propertyModels.ToArray())
+        foreach (var model in propertyModels.Values.ToArray())
         {
             model.Dispose();
         }
@@ -526,6 +526,7 @@ public sealed partial class App : IDisposable
         Native.Destroy(handle);
         lock (postingLock) { handle = 0; }
         actions.Clear();
+        itemSelectors.Clear();
         activationHandlers.Clear();
         dropHandlers.Clear();
         pointerHandlers.Clear();

@@ -1,3 +1,4 @@
+#include "multiline_editor.h"
 #include <sunfleck/dock.hpp>
 #include "../src/dock.h"
 #include "../src/ui_tree.h"
@@ -111,11 +112,11 @@ int main(int argc, char** argv)
         sunfleck::App app(renderer);
         app.setWindowOptions("Dock desktop test", 900, 640);
         auto host = app.createNode(UI_DOCK_HOST); app.setRoot(host); sunfleck::Dock dock(host);
-        auto content = app.createNode(UI_TEXT_AREA); auto source = app.createTextSource("Before");
+        auto content = make_multiline_editor(app); auto source = app.createTextSource("Before");
         sunfleck::detail::check(ui_node_bind_text(content.nativeHandle(), source.nativeHandle(), UI_BIND_TWO_WAY));
         auto editor = dock.add("editor", "Editor", content);
-        auto peer = dock.add("peer", "Peer", app.createNode(UI_TEXT_AREA));
-        auto tool = dock.add("tool", "Tool", app.createNode(UI_TEXT_AREA), UI_DOCK_TOOL_KIND);
+        auto peer = dock.add("peer", "Peer", make_multiline_editor(app));
+        auto tool = dock.add("tool", "Tool", make_multiline_editor(app), UI_DOCK_TOOL_KIND);
         app.openWindow();
         const auto pump = [&] { for (unsigned i = 0; i < 12; ++i) { (void)app.poll(5); } };
         pump(); const auto main = named("Dock desktop test"); CHECK(main);
@@ -449,7 +450,7 @@ int main(int argc, char** argv)
         close_window(main); CHECK(app.poll(0) == UI_EXITED); CHECK(!exists(main)); CHECK(!exists(final_float));
 #ifdef _WIN32
         sunfleck::App reload(renderer);
-        reload.loadFleck("<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockGroup><DockDocument Id='doc'><StackPanel><TextArea Id='editor' Text='Initial'/><TextBlock Id='label' Text='Before'/></StackPanel></DockDocument></DockGroup></DockHost></Window>");
+        reload.loadFleck("<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockGroup><DockDocument Id='doc'><StackPanel><TextBox AcceptsReturn='true' Id='editor' Text='Initial'/><TextBlock Id='label' Text='Before'/></StackPanel></DockDocument></DockGroup></DockHost></Window>");
         sunfleck::Dock reload_dock(reload.findFleckNode("dock"));
         reload.openWindow();
         reload_dock.find("doc").floatWindow({180, 160, 420, 320});
@@ -470,7 +471,7 @@ int main(int argc, char** argv)
         CHECK(binding_node_focused(live_editor.nativeHandle()));
         live_editor.setText("Draft");
         const auto layout_before = reload_dock.save();
-        reload.refreshFleck("<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockGroup><DockDocument Id='doc'><StackPanel><TextArea Id='editor' Text='Initial'/><TextBlock Id='label' Text='After'/></StackPanel></DockDocument></DockGroup></DockHost></Window>");
+        reload.refreshFleck("<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockGroup><DockDocument Id='doc'><StackPanel><TextBox AcceptsReturn='true' Id='editor' Text='Initial'/><TextBlock Id='label' Text='After'/></StackPanel></DockDocument></DockGroup></DockHost></Window>");
         reload_pump();
         CHECK(exists(live_window) && named("Sunfleck Dock") == live_window && reload_dock.save() == layout_before);
         CHECK(live_editor.text() == "Draft" && live_label.text() == "After");

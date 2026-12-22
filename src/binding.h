@@ -46,6 +46,7 @@ struct ui_model {
     std::unique_ptr<TextCollection> collection;
     std::vector<std::weak_ptr<ModelObserver>> observers;
     uint64_t debug_id = 0;
+    std::string data_type;
     struct Property {
         ui_value_kind kind; ui_property_get get; ui_property_set set; void* context;
         std::string source_uri;

@@ -1,0 +1,38 @@
+<Window xmlns="urn:sunfleck:v1">
+  <Window.Resources>
+    <DataTemplate DataType="Entry"><TextBlock Text="outer"/></DataTemplate>
+  </Window.Resources>
+  <StackPanel>
+  <ListView Id="files">
+    <ListView.Resources>
+      <DataTemplate DataType="Entry"><TextBlock Text="typed"/></DataTemplate>
+    </ListView.Resources>
+    <ListView.ItemTemplateSelector Path="Kind">
+      <DataTemplate Key="Folder">
+        <TextBlock Text="directory"/>
+      </DataTemplate>
+    </ListView.ItemTemplateSelector>
+    <ListView.ItemTemplate>
+      <DataTemplate><TextBlock Text="file"/></DataTemplate>
+    </ListView.ItemTemplate>
+  </ListView>
+  <DataGrid Id="table">
+    <DataGrid.RowTemplate>
+      <Grid><Border/><DataGridCellsPresenter/></Grid>
+    </DataGrid.RowTemplate>
+    <DataGrid.Columns>
+      <DataGridTemplateColumn Header="Kind">
+        <DataGridTemplateColumn.CellTemplateSelector Path="Kind">
+          <DataTemplate Key="Folder"><TextBlock Text="folder cell"/></DataTemplate>
+        </DataGridTemplateColumn.CellTemplateSelector>
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate><TextBlock Text="default cell"/></DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+        <DataGridTemplateColumn.CellEditingTemplateSelector Path="Kind">
+          <DataTemplate Key="Folder"><TextBox Text="{Binding Kind, Mode=TwoWay}"/></DataTemplate>
+        </DataGridTemplateColumn.CellEditingTemplateSelector>
+      </DataGridTemplateColumn>
+    </DataGrid.Columns>
+  </DataGrid>
+  </StackPanel>
+</Window>

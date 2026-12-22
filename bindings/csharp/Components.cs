@@ -219,7 +219,7 @@ public sealed partial class App
 {
     private readonly List<ComponentRegistration> componentRegistrations = [];
     internal readonly Dictionary<nint, Command> componentCommands = [];
-    internal PropertyModel ResolveComponentModel(nint pointer) => propertyModels.FirstOrDefault(model => model.Handle == pointer)
+    internal PropertyModel ResolveComponentModel(nint pointer) => propertyModels.GetValueOrDefault(pointer)
         ?? throw new InvalidOperationException("The model reference has no live managed adapter.");
     internal Command ResolveComponentCommand(nint pointer) => componentCommands.GetValueOrDefault(pointer)
         ?? throw new InvalidOperationException("The command reference has no live managed wrapper.");

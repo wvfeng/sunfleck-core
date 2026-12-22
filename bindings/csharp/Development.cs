@@ -346,6 +346,13 @@ public sealed partial class App
             if (Native.FindDebugNode(app,entry.Value.Id,out var current) != Result.Ok || current != entry.Key.Node)
                 { activationHandlers.Remove(entry.Key); }
         }
+        foreach (var entry in itemSelectors.ToArray())
+        {
+            if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key.Node)
+            {
+                itemSelectors.Remove(entry.Key);
+            }
+        }
         foreach (var entry in actions.ToArray())
         {
             if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key)

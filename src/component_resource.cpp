@@ -178,7 +178,7 @@ struct Reader {
         }
         fleck::Element n;
         auto kind = number();
-        if (kind > UI_EXPANDER) {
+        if (!ui_node_kind_is_declarable(kind)) {
             throw std::range_error("Unknown resource node kind");
         }
         n.kind = ui_node_kind(kind);
@@ -294,19 +294,24 @@ struct Reader {
                          double width; return !numeric_literal::real_literal(property.second,width) || width<0 || width>4096;
                      }
                  }
-                 if (property.first.starts_with(".DataPath.") || property.first.starts_with(".DataValue.")) {
-                     const bool path = property.first.starts_with(".DataPath.");
-                     auto index = std::string_view(property.first).substr(path ? 10 : 11);
-                     unsigned order = 0;
-                     auto result = std::from_chars(index.data(),index.data()+index.size(),order);
-                     return result.ec != std::errc{} || result.ptr != index.data()+index.size() || order >= resource_limits::expanded_items ||
-                            (path && !binding_path(property.second));
-                 }
-                 if (property.first.starts_with(".Trigger.")) {
-                     ui_node::TriggerSetter trigger{};
-                     return !fleck::trigger_setter(n.kind,std::string_view(property.first).substr(9),property.second,
-                         trigger.order,trigger.conditions,trigger.property,trigger.value);
-                 }
+                 const auto invalid_trigger = [&](ui_node_kind kind, std::string_view field) {
+                     if (field.starts_with(".DataPath.") || field.starts_with(".DataValue.")) {
+                         const bool path = field.starts_with(".DataPath.");
+                         auto index = field.substr(path ? 10 : 11);
+                         unsigned order = 0;
+                         auto result = std::from_chars(index.data(),index.data()+index.size(),order);
+                         return result.ec != std::errc{} || result.ptr != index.data()+index.size() || order >= resource_limits::expanded_items ||
+                                (path && !binding_path(property.second));
+                     }
+                     if (field.starts_with(".Trigger.")) {
+                         ui_node::TriggerSetter trigger{};
+                         return !fleck::trigger_setter(kind,field.substr(9),property.second,
+                             trigger.order,trigger.conditions,trigger.property,trigger.value);
+                     }
+                     return true;
+                 };
+                 if (property.first.starts_with(".DataPath.") || property.first.starts_with(".DataValue.") ||
+                     property.first.starts_with(".Trigger.")) return invalid_trigger(n.kind,property.first);
                  if (property.first.starts_with(".Resource.")) return !fleck::valid_binding_name(std::string_view(property.first).substr(10));
                  if (property.first.starts_with(".DynamicStyle.") || property.first.starts_with(".DynamicLocal.")) {
                      ui_property target;
@@ -330,6 +335,50 @@ struct Reader {
                          !fleck::valid_binding_name(key.substr(split+1)) ||
                          (!property.second.empty() && !fleck::read_storyboard(property.second,n.kind,tracks));
                  }
+                 if (property.first == ".ContainerPath")
+                     return !supports_container_style(n.kind) || (!property.second.empty() && !binding_path(property.second));
+                 if (property.first.starts_with(".Container/")) {
+                     const auto split = property.first.find('/',11);
+                     if (!supports_container_style(n.kind) || split==property.first.npos) return true;
+                     const auto field = std::string_view(property.first).substr(split+1);
+                     if (field=="Key") return !fleck::valid_binding_name(property.second);
+                     const auto kind = item_container_kind(n.kind);
+                     ui_property target;
+                     BindingValue parsed;
+                     if (field.starts_with(".DynamicStyle."))
+                         return !fleck::dynamic_style_target(kind,field.substr(14),property.second,target);
+                     if (field.starts_with(".")) return invalid_trigger(kind,field);
+                     return !fleck::dynamic_style_target(kind,field,"container",target) ||
+                            !fleck::style_value(kind,field,property.second,target,parsed);
+                 }
+                 if (property.first == ".ItemsPresenter")
+                     return n.kind != UI_ITEMS_CONTROL || property.second != "1" || !n.children.empty() || !n.bindings.empty();
+                 if (property.first == ".ItemsPanel") {
+                     const auto& mode = property.second;
+                     if (n.kind == UI_ITEMS_CONTROL)
+                         return mode!="StackVertical" && mode!="StackHorizontal" && mode!="WrapVertical" && mode!="WrapHorizontal";
+                     if (n.kind != UI_LIST_VIEW) return true;
+                     if (mode=="StackVertical") return false;
+                     uint32_t columns = 0;
+                     const auto end = mode.data()+mode.size();
+                     auto parsed = std::from_chars(mode.data(),end,columns);
+                     return parsed.ec!=std::errc{} || parsed.ptr!=end || !columns || columns>1024;
+                 }
+                 if (property.first == ".SelectionMode")
+                     return n.kind != UI_DATA_GRID || (property.second != "Single" && property.second != "Multiple");
+                 if (property.first == ".RowPresenter" || property.first.starts_with(".RowLayer.")) {
+                     const auto index = property.first == ".RowPresenter" ? std::string_view(property.second)
+                                                                          : std::string_view(property.first).substr(10);
+                     uint32_t value;
+                     auto parsed = std::from_chars(index.data(),index.data()+index.size(),value);
+                     return n.kind != UI_DATA_GRID || parsed.ec != std::errc{} || parsed.ptr != index.data()+index.size();
+                 }
+                 if (property.first.starts_with(".CellKey.") || property.first.starts_with(".EditKey.")) {
+                     const auto split = property.first.find('.',9);
+                     if (n.kind != UI_DATA_GRID || split == std::string::npos || split+1 == property.first.size()) return true;
+                     const auto prefix = property.first.starts_with(".EditKey.") ? ".ColumnEditSelector." : ".ColumnSelector.";
+                     return !n.properties.contains(prefix + property.first.substr(9,split-9));
+                 }
                  if (property.first.starts_with(".Column")) {
                      auto dot = property.first.rfind('.');
                      if (dot == 0 || n.kind!=UI_DATA_GRID) return true;
@@ -338,14 +387,16 @@ struct Reader {
                      auto parsed = std::from_chars(index.data(),index.data()+index.size(),column);
                      if (parsed.ec!=std::errc{} || parsed.ptr!=index.data()+index.size() || column==UINT32_MAX) return true;
                      auto name = property.first.substr(0,dot);
-                     if (name==".ColumnPath") return !binding_path(property.second);
+                     if (name==".ColumnPath" || name==".ColumnSelector" || name==".ColumnEditSelector") return !binding_path(property.second);
+                     if (name==".ColumnTemplate" || name==".ColumnEditTemplate") return property.second.empty();
                      if (name==".ColumnHeader") return false;
                      if (name==".ColumnReadOnly") return property.second!="true";
                      double width;
                      return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || width<16 || width>visual_layout::maximum_extent;
                  }
                  if (property.first==".ChildrenPath" || property.first==".TreeLabelPath") return n.kind!=UI_TREE_VIEW || !binding_path(property.second);
-                 if (property.first==".ItemTemplate") return !devtools::attribute_allowed(n.kind,"ItemsSource");
+                 if (property.first==".ContentPath") return !has_content(n.kind) || !binding_path(property.second);
+                 if (property.first==".ItemTemplate") return !has_content(n.kind) && (n.kind == UI_DATA_GRID || !devtools::attribute_allowed(n.kind,"ItemsSource"));
                  if (property.first.starts_with(".BindingSource.")) {
                      return !fleck::valid_binding_name(property.second) || std::none_of(n.bindings.begin(),n.bindings.end(),[&](const auto& b){
                          return b.source>=fleck::Binding::NamedElement && property.first==".BindingSource."+std::to_string(b.property);
@@ -355,7 +406,15 @@ struct Reader {
                      fleck::Conversion conversion;
                      return property.first.substr(12)!=fleck::conversion_path(property.second) || !fleck::parse_conversion(property.second,conversion);
                  }
-                 if (property.first.starts_with(".ItemTemplateKey.")) return property.first.size()==17 || (n.kind!=UI_LIST_VIEW && n.kind!=UI_ITEMS_CONTROL);
+                 if (property.first.starts_with(".ItemType.")) return !binding_path(property.first.substr(10));
+                 if (property.first==".SelectionTemplate" || property.first==".SelectionSelectorPath" ||
+                     property.first.starts_with(".SelectionTemplateKey.")) {
+                     if (n.kind != UI_COMBO_BOX && !tab_host(n.kind)) return true;
+                     if (property.first==".SelectionSelectorPath") return !binding_path(property.second);
+                     return property.first==".SelectionTemplateKey." || property.second.empty();
+                 }
+                 if (property.first==".ItemSelectorPath") return (!has_content(n.kind) && !supports_item_selector(n.kind)) || !binding_path(property.second);
+                 if (property.first.starts_with(".ItemTemplateKey.")) return property.first.size()==17 || (!has_content(n.kind) && !supports_item_selector(n.kind));
                  if (property.first==".Storyboard") {
                      std::vector<animation::Track> tracks;
                      return !fleck::read_storyboard(property.second,n.kind,tracks);
@@ -408,7 +467,7 @@ struct Reader {
                  if (property.first == "DataContext") return property.second != "null";
                  if (property.first == "Source") return n.kind != UI_IMAGE || property.second.size() > 1024;
                  ui_property expander;
-                 if (properties::find(property.first, expander) && properties::expander_property(expander)) {
+                 if (properties::find(property.first, expander) && (properties::text_box_property(expander) || properties::expander_property(expander))) {
                      BindingValue value;
                      return !fleck::style_value(n.kind, property.first, property.second, expander, value);
                  }

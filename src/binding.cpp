@@ -82,8 +82,11 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     switch (canonical(property)) {
     case UI_PROPERTY_TEXT: return type == UI_VALUE_COMMAND ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_SOURCE: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_EXPAND_DIRECTION: return type != UI_VALUE_ENUM ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
+    case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
     case UI_PROPERTY_IS_ENABLED: return type != UI_VALUE_BOOL ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_VALUE:
@@ -117,7 +120,10 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         if (auto status = binding_copy_value(converted, target, converted.kind); status != UI_OK) return status;
         break;
     }
+    case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER:
+    case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
+    case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
     case UI_PROPERTY_EXPAND_DIRECTION:
     case UI_PROPERTY_IS_ENABLED:
@@ -220,6 +226,30 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
             if (first == UI_OK && applied != UI_OK) first = applied;
         }
         for (auto& node : binding_app_nodes(model.owner)) {
+            if (node->content_template &&
+                ((node->content_template->path == path && binding_data_context(*node)==&model) ||
+                 (node->content_template->model_id==model.debug_id && (node->item_selector || node->item_selector_path==path))))
+                queue_items_refresh(*node);
+            if (node->parent && node->collection_item_id && node->local_data_context == &model &&
+                node->inheritance_parent()->items_source && node->parent->tree_header != node.get()) {
+                const auto& owner = *node->inheritance_parent()->template_owner();
+                const auto& styles = owner.container_styles;
+                const auto& selection = owner.selection_templates;
+                if (owner.item_selector || owner.item_selector_path == path ||
+                    (selection && node->is_selected_item() && (selection->selector || selection->path == path)) ||
+                    (styles && (styles->selector || styles->path == path))) {
+                    node->item_selector_dirty = true;
+                    queue_items_refresh(*node->inheritance_parent());
+                }
+            }
+            if (node->parent && node->parent->table && node->local_data_context == &model && node->collection_item_id) {
+                const auto& table = *node->parent->table;
+                const auto first = table.columns.begin() + std::min<size_t>(table.first,table.columns.size());
+                if (std::any_of(first,first + std::min<size_t>(table.visible, table.columns.end() - first),[&](const auto& col) { return col.selector_path == path; })) {
+                    node->item_selector_dirty = true;
+                    queue_items_refresh(*node->inheritance_parent());
+                }
+            }
             if (node->table && node->table->sort_path == path && node->table->sorted_models.contains(model.debug_id)) {
                 node->table->sorted_revision = -1;
                 queue_items_refresh(*node);
@@ -608,6 +638,27 @@ ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, ui
         return drain(*model);
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
+ui_result ui_model_set_data_type(ui_model* model, const char* type)
+{
+    if (!model || !type || !binding_path(type)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto result = binding_app_check(model->owner); result != UI_OK) return result;
+    if (model->callbacks || model->notifying || !model->data_type.empty()) return UI_ERROR_INVALID_STATE;
+    try {
+        model->data_type = type;
+        for (auto& node : binding_app_nodes(model->owner)) {
+            if (node->content_template && node->content_template->model_id==model->debug_id)
+                queue_items_refresh(*node);
+            if (node->local_data_context == model && node->collection_item_id && node->parent &&
+                node->inheritance_parent()->items_source && node->parent->tree_header != node.get() &&
+                (node->parent->table || supports_item_selector(node->inheritance_parent()->template_owner()->kind))) {
+                node->item_selector_dirty = true;
+                queue_items_refresh(*node->inheritance_parent());
+            }
+        }
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
 ui_result ui_model_add_property(ui_model* model, const ui_model_property* property)
 {
     if (!model || !property || property->struct_size != sizeof(*property) || property->version != 1 || !property->path ||
@@ -979,10 +1030,12 @@ struct ContextUpdate {
 struct ContextPlan {
     std::vector<DataMatch> data_matches;
     std::vector<ContextUpdate> nodes;
+    std::vector<ui_node*> content_hosts;
     std::vector<components::ContextBindingUpdate> components;
 };
 ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& updates)
 {
+    if (node.content_template) updates.content_hosts.push_back(&node);
     if (auto status = prepare_data_context(node,model,updates.data_matches); status != UI_OK) return status;
     auto layout = node.layout;
     for (const auto& declaration : node.declared_bindings) {
@@ -1106,6 +1159,7 @@ ui_result commit_context(ContextPlan& updates)
             node.bindings.push_back(std::move(update.binding));
         }
     }
+    for (auto* host : updates.content_hosts) queue_items_refresh(*host);
     return commit_data_matches(updates.data_matches);
 }
 ui_result refresh_context(ui_node& root, ui_model* proposed, bool local, bool reevaluate_root)
@@ -1309,7 +1363,7 @@ bool binding_allows_line_breaks(const ui_node& node)
     for (const auto& binding : node.bindings) {
         if (binding.property != UI_PROPERTY_TEXT) { continue; }
         for (const auto& other : binding_app_nodes(node.owner)) {
-            if (!is_editor(other->kind) || other->kind == UI_TEXT_AREA) { continue; }
+            if (!is_editor(other->kind) || other->accepts_return) { continue; }
             for (const auto& candidate : other->bindings) {
                 if (candidate.property == UI_PROPERTY_TEXT && candidate.model == binding.model && candidate.path == binding.path) { return false; }
             }
@@ -1331,6 +1385,18 @@ void binding_flush_focus(ui_app* app)
 {
     for (auto& node : binding_app_nodes(app)) {
         if (binding_node_focused(node.get())) { continue; }
+        if (node->grid_cell_editor) {
+            auto* row = node->parent;
+            while (row && !row->cell_edit) row = row->parent;
+            if (row && row->cell_edit->input == node.get()) {
+                const auto result = ui_data_grid_finish_edit(node.get(), 1);
+                if (result != UI_OK) {
+                    binding_app_error(app, result);
+                    (void)ui_node_focus(node.get());
+                }
+                continue;
+            }
+        }
         for (size_t i = 0; i < node->bindings.size(); ++i) {
             if (node->bindings[i].pending) { binding_app_error(app, ui_node_update_source(node.get(), node->bindings[i].property)); }
         }

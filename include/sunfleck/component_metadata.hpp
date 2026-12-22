@@ -35,18 +35,18 @@ inline void source(std::ostream &out, Source value) {
 }
 inline const char *nodeName(ui_node_kind kind) {
     static constexpr const char *names[] = {
-        "StackPanel", "Flex", "Grid", "ScrollView", "Panel", "Card",
+        "StackPanel", "Flex", "Grid", "ScrollView", "Panel", nullptr,
         "Button", "TextBlock", "Image", "CheckBox", "RadioButton",
         "Switch", "Slider", "Separator", "ProgressBar", "Popup", "ComboBox",
         "TextBox", "ItemsControl", "ListView", "ListItem", "TabView", "TabItem",
-        "Overlay", "WrapPanel", "DockPanel", "SplitView", "Label", "Icon", "Badge",
-        "IconButton", "ToggleButton", "Hyperlink", "SpinBox", "PasswordBox",
-        "TextArea", "SearchBox", "TreeView", "DataGrid", "MenuBar", "ToolBar",
+        nullptr, "WrapPanel", "DockPanel", "SplitView", "Label", "Icon", nullptr,
+        nullptr, "ToggleButton", "Hyperlink", "SpinBox", "PasswordBox",
+        nullptr, nullptr, "TreeView", "DataGrid", "MenuBar", "ToolBar",
         "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar",
         "TreeItem", "DockHost", "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander"
     };
     static_assert(sizeof(names) / sizeof(*names) == UI_EXPANDER + 1);
-    if (kind < UI_STACK_PANEL || kind > UI_EXPANDER) { throw std::invalid_argument("Unknown template part kind"); }
+    if (!ui_node_kind_is_declarable(kind)) { throw std::invalid_argument("Unknown template part kind"); }
     return names[kind];
 }
 // Serializes declarations only. Does not call lifecycle/change callbacks or create an App.

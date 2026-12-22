@@ -1,0 +1,8 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.QuietAction" TargetType="Button">
+  <Grid>
+    <Border Background="{DynamicResource SfTint}" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsMouseOver}"/>
+    <Border Background="#23000000" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsPressed}"/>
+    <Border BorderBrush="{DynamicResource SfAccent}" BorderThickness="2" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsFocused}"/>
+    <Border Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+  </Grid>
+</ControlTemplate>

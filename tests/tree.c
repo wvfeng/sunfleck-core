@@ -27,8 +27,16 @@ static int verify(ui_app* app)
     if (!panel) {
         return 1;
     }
-    ui_node* card = create(app, panel, UI_CARD);
-    if (!card) {
+    ui_theme initial;
+    ui_node* frame = create(app, panel, UI_BORDER);
+    if (!frame || ui_theme_init(&initial, 0, 0) != UI_OK ||
+        ui_node_set_layout(frame, -1, initial.gap) != UI_OK) {
+        return 1;
+    }
+    ui_brush_desc background = {UI_BRUSH_SOLID};
+    background.color.argb = 0xff000000u | initial.colors[UI_THEME_CARD];
+    ui_node* card = create(app, frame, UI_STACK_PANEL);
+    if (!card || ui_node_set_brush(frame, UI_BRUSH_BACKGROUND, &background) != UI_OK) {
         return 1;
     }
     ui_node* image = create(app, card, UI_IMAGE);

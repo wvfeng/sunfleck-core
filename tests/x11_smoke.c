@@ -243,7 +243,7 @@ static int verify_editor(ui_app* app, Display* display)
     const ui_grid_track columns[] = {{UI_GRID_PIXELS, 85}, {UI_GRID_STAR, 1}};
     if (ui_node_create(app, UI_DATA_GRID, &table) != UI_OK ||
         ui_node_create(app, UI_GRID, &row) != UI_OK ||
-        ui_node_create(app, UI_BADGE, &identifier) != UI_OK ||
+        ui_node_create(app, UI_TEXT_BLOCK, &identifier) != UI_OK ||
         ui_node_create(app, UI_TEXT_BOX, &editor) != UI_OK ||
         ui_grid_set_tracks(row, NULL, 0, columns, 2) != UI_OK ||
         set_fixed_width(identifier, 85) != UI_OK ||

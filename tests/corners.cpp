@@ -20,13 +20,20 @@ static void formula() {
 static void policies(bool binary) {
     const std::string xml = R"(<Window xmlns="urn:sunfleck:v1" CornerMode="Fixed">
       <StackPanel>
-        <Card Id="card" CornerRadius="16" Spacing="4" ChildCornerMode="Adaptive">
-          <TextBox Id="first"/>
-          <TextBox Id="middle" CornerRadius="0"/>
-          <TextBox Id="last" CornerMode="Fixed"/>
-        </Card>
+        <Border Id="card" CornerRadius="16" Padding="4">
+          <StackPanel Spacing="4" ChildCornerMode="Adaptive">
+            <TextBox Id="first"/>
+            <TextBox Id="middle" CornerRadius="0"/>
+            <TextBox Id="last" CornerMode="Fixed"/>
+          </StackPanel>
+        </Border>
         <Border CornerRadius="16" BorderThickness="1" Padding="3"><TextBox Id="child"/></Border>
-        <Card CornerRadius="16" Spacing="4" ChildCornerMode="Adaptive"><StackPanel><TextBox Id="deep"/></StackPanel></Card>
+        <Border CornerRadius="16" Padding="4">
+          <StackPanel ChildCornerMode="Adaptive" RenderTransform="1,0,0,1,6,0">
+            <TextBox Id="shifted"/>
+          </StackPanel>
+        </Border>
+        <Border CornerRadius="16" Padding="4" ChildCornerMode="Adaptive"><StackPanel><TextBox Id="deep"/></StackPanel></Border>
       </StackPanel>
     </Window>)";
     sunfleck::App app(UI_SOFTWARE,true);
@@ -45,6 +52,7 @@ static void policies(bool binary) {
         app.poll(0);
         check(radius("first")==corners::Radii{12,12,4,4},"First row corners");
         check(radius("middle")==corners::Radii{},"Explicit zero");
+        check(radius("shifted")==corners::Radii{4,4,4,4},"Transformed stack excludes border geometry");
         check(radius("last")==corners::Radii{4,4,4,4},"Fixed control");
         check(radius("child")[0]==4 && radius("deep")[0]==4,"Window overrides app, scope ends");
     }
@@ -68,16 +76,17 @@ static void policies(bool binary) {
 }
 static void theme() {
     sunfleck::App app(UI_SOFTWARE,true);
-    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1"><StackPanel><Card Spacing="4" CornerRadius="16">
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1"><StackPanel><Border Id="frame" Padding="4"><StackPanel Spacing="4">
       <Button Id="action" Content="Apply"/><TextBox Id="editor"/>
-    </Card></StackPanel></Window>)");
+    </StackPanel></Border></StackPanel></Window>)");
     app.openWindow(); app.poll(0);
     auto node = app.findFleckNode("editor").nativeHandle();
     check(node->painted_corners.radius[3]==4, "Legacy default");
-    const std::string xml=R"(<Theme Version="1" Base="Material3"><Resource Key="card.child_corner_mode" Value="Adaptive"/></Theme>)";
+    const std::string xml=R"(<Theme Version="1" Base="Material3"><Resource Key="card_radius" Value="16"/><Resource Key="card.child_corner_mode" Value="Adaptive"/></Theme>)";
     ui_fleck_diagnostic d{};
     check(ui_app_load_theme(app.nativeHandle(),xml.c_str(),xml.size(),&d)==UI_OK,d.message);
     app.poll(0);
+    check(app.findFleckNode("frame").nativeHandle()->painted_corners.radius[0]==16, "Theme frame radius");
     check(node->painted_corners.radius[3]==12, "Theme policy");
     auto button=app.findFleckNode("action").nativeHandle();
     check(button->painted_corners.radius[0]==(button->bounds.bottom-button->bounds.top)/2,"Preserve capsule");
@@ -85,6 +94,10 @@ static void theme() {
     check(node->painted_corners.radius[3]==8, "App overrides theme");
     app.setTheme(UI_BUILTIN_RADIX); app.poll(0);
     check(app.cornerMode()==UI_CORNER_FIXED && node->painted_corners.radius[3]==6, "Theme switch");
+    check(app.findFleckNode("frame").nativeHandle()->painted_corners.radius[0]==0, "Plain border after theme switch");
+    check(ui_app_load_theme(app.nativeHandle(),xml.c_str(),xml.size(),&d)==UI_OK,d.message);
+    app.poll(0);
+    check(node->painted_corners.radius[3]==8, "App policy retained on theme reload");
     app.setCornerMode(UI_CORNER_ADAPTIVE); app.poll(0);
     check(node->painted_corners.radius[3]==12, "App policy repaint");
     auto invalid=mode(UI_CORNER_FIXED); invalid.integer=4;

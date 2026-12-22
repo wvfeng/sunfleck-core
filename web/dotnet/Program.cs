@@ -67,7 +67,7 @@ public static partial class BrowserApp
                     <Button Text="Increment" Command="{Binding Increment}"/>
                     <Button Text="Increment after 500 ms" Command="{Binding Delayed}" CommandMode="Async"/>
                     <TextBox Id="editor" Text="{Binding Draft, Mode=TwoWay}"/>
-                    <TextArea Id="notes" Text="Multiline notes"/>
+                    <TextBox AcceptsReturn='true' Id="notes" Text="Multiline notes"/>
                     <PasswordBox Id="password"/>
                     <TextBlock Text="{Binding Draft}"/>
                     <Button Text="Reset text" Command="{Binding Reset}"/>
@@ -175,4 +175,4 @@ public static partial class BrowserApp
 internal partial class WebJson : JsonSerializerContext { }
 
 internal sealed record CompositionDraft(string Text, uint First, uint Last, bool Backward, uint CompositionFirst, uint CompositionLast);
-public sealed class SearchModel { public string Search { get; set; } = "Search here"; }
+public sealed class SearchModel { public string Search { get; set; } = string.Empty; }

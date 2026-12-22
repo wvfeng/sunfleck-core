@@ -52,8 +52,9 @@ struct Slot {
         return nullptr;
     }
 };
-inline constexpr unsigned count = UI_PROPERTY_EXPAND_DIRECTION + 1;
+inline constexpr unsigned count = UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED + 1;
 inline bool metric(ui_property property) { return property >= UI_PROPERTY_SPACING && property <= UI_PROPERTY_WEIGHT; }
+inline bool text_box_property(ui_property property) { return property >= UI_PROPERTY_ACCEPTS_RETURN && property <= UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED; }
 inline bool expander_property(ui_property property) { return property >= UI_PROPERTY_HEADER && property <= UI_PROPERTY_EXPAND_DIRECTION; }
 inline ui_property canonical(ui_property property) {
     return property == UI_PROPERTY_CONTENT ? UI_PROPERTY_TEXT : property;

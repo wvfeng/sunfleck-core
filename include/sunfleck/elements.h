@@ -392,63 +392,6 @@ static const ui_element_property ui_Panel_ChildCornerModeProperty = {"ChildCorne
 #define ui_Panel_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_Panel_CanvasTopProperty ui_VisualElement_CanvasTopProperty
 
-typedef struct ui_Card { ui_LayoutElement base; } ui_Card;
-static inline ui_node *ui_Card_node(const ui_Card *element) { return element ? element->base.base.node : NULL; }
-static inline ui_result ui_Card_create(ui_app *app, ui_Card *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.base.component = NULL; out->base.base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)5, &out->base.base.node);
-}
-#define ui_Card_IdProperty ui_VisualElement_IdProperty
-#define ui_Card_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-#define ui_Card_DataContextProperty ui_VisualElement_DataContextProperty
-#define ui_Card_SpacingProperty ui_LayoutElement_SpacingProperty
-#define ui_Card_PaddingProperty ui_LayoutElement_PaddingProperty
-#define ui_Card_StyleProperty ui_VisualElement_StyleProperty
-#define ui_Card_HeightProperty ui_VisualElement_HeightProperty
-#define ui_Card_WidthProperty ui_VisualElement_WidthProperty
-#define ui_Card_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_Card_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_Card_MarginProperty ui_VisualElement_MarginProperty
-#define ui_Card_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_Card_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_Card_WeightProperty ui_VisualElement_WeightProperty
-#define ui_Card_DockProperty ui_VisualElement_DockProperty
-#define ui_Card_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_Card_MinHeightProperty ui_VisualElement_MinHeightProperty
-static const ui_element_property ui_Card_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
-static const ui_element_property ui_Card_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
-static const ui_element_property ui_Card_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
-#define ui_Card_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_Card_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_Card_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_Card_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_Card_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_Card_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_Card_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_Card_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_Card_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_Card_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_Card_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_Card_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_Card_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_Card_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_Card_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_Card_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_Card_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_Card_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_Card_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_Card_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_Card_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_Card_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_Card_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_Card_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_Card_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_Card_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_Card_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_Card_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_Card_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
 typedef struct ui_Button { ui_LayoutElement base; } ui_Button;
 static inline ui_node *ui_Button_node(const ui_Button *element) { return element ? element->base.base.node : NULL; }
 static inline ui_result ui_Button_create(ui_app *app, ui_Button *out) {
@@ -1030,6 +973,7 @@ static const ui_element_property ui_ComboBox_ValueProperty = {"Value", "integer"
 #define ui_ComboBox_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ComboBox_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ComboBox_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ComboBox_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ComboBox_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_ComboBox_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ComboBox_WidthProperty ui_VisualElement_WidthProperty
@@ -1132,6 +1076,9 @@ static const ui_element_property ui_TextBox_CornerModeProperty = {"CornerMode", 
 #define ui_TextBox_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_TextBox_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_TextBox_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_TextBox_AcceptsReturnProperty = {"AcceptsReturn", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_ACCEPTS_RETURN, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_PlaceholderTextProperty = {"PlaceholderText", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_PLACEHOLDER_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_IsClearButtonEnabledProperty = {"IsClearButtonEnabled", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED, UI_BIND_ONE_WAY};
 
 typedef struct ui_ItemsControl { ui_LayoutElement base; } ui_ItemsControl;
 static inline ui_node *ui_ItemsControl_node(const ui_ItemsControl *element) { return element ? element->base.base.node : NULL; }
@@ -1146,6 +1093,8 @@ static inline ui_result ui_ItemsControl_create(ui_app *app, ui_ItemsControl *out
 #define ui_ItemsControl_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ItemsControl_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ItemsControl_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ItemsControl_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ItemsControl_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ItemsControl_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_ItemsControl_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ItemsControl_WidthProperty ui_VisualElement_WidthProperty
@@ -1203,6 +1152,7 @@ static const ui_element_property ui_ListView_ValueProperty = {"Value", "integer"
 #define ui_ListView_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ListView_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ListView_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ListView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ListView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_ListView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ListView_WidthProperty ui_VisualElement_WidthProperty
@@ -1318,6 +1268,8 @@ static const ui_element_property ui_TabView_ValueProperty = {"Value", "integer",
 #define ui_TabView_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_TabView_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_TabView_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_TabView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TabView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_TabView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TabView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TabView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1419,61 +1371,6 @@ static const ui_element_property ui_TabItem_ChildCornerModeProperty = {"ChildCor
 #define ui_TabItem_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_TabItem_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_TabItem_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
-typedef struct ui_Overlay { ui_LayoutElement base; } ui_Overlay;
-static inline ui_node *ui_Overlay_node(const ui_Overlay *element) { return element ? element->base.base.node : NULL; }
-static inline ui_result ui_Overlay_create(ui_app *app, ui_Overlay *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.base.component = NULL; out->base.base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)23, &out->base.base.node);
-}
-#define ui_Overlay_IdProperty ui_VisualElement_IdProperty
-#define ui_Overlay_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-#define ui_Overlay_DataContextProperty ui_VisualElement_DataContextProperty
-#define ui_Overlay_SpacingProperty ui_LayoutElement_SpacingProperty
-#define ui_Overlay_PaddingProperty ui_LayoutElement_PaddingProperty
-#define ui_Overlay_StyleProperty ui_VisualElement_StyleProperty
-#define ui_Overlay_HeightProperty ui_VisualElement_HeightProperty
-#define ui_Overlay_WidthProperty ui_VisualElement_WidthProperty
-#define ui_Overlay_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_Overlay_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_Overlay_MarginProperty ui_VisualElement_MarginProperty
-#define ui_Overlay_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_Overlay_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_Overlay_WeightProperty ui_VisualElement_WeightProperty
-#define ui_Overlay_DockProperty ui_VisualElement_DockProperty
-#define ui_Overlay_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_Overlay_MinHeightProperty ui_VisualElement_MinHeightProperty
-static const ui_element_property ui_Overlay_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
-#define ui_Overlay_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_Overlay_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_Overlay_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_Overlay_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_Overlay_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_Overlay_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_Overlay_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_Overlay_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_Overlay_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_Overlay_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_Overlay_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_Overlay_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_Overlay_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_Overlay_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_Overlay_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_Overlay_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_Overlay_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_Overlay_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_Overlay_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_Overlay_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_Overlay_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_Overlay_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_Overlay_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_Overlay_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_Overlay_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_Overlay_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_Overlay_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_Overlay_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_Overlay_CanvasTopProperty ui_VisualElement_CanvasTopProperty
 
 typedef struct ui_WrapPanel { ui_LayoutElement base; } ui_WrapPanel;
 static inline ui_node *ui_WrapPanel_node(const ui_WrapPanel *element) { return element ? element->base.base.node : NULL; }
@@ -1751,119 +1648,6 @@ static inline ui_result ui_Icon_create(ui_app *app, ui_Icon *out) {
 #define ui_Icon_CanvasTopProperty ui_VisualElement_CanvasTopProperty
 static const ui_element_property ui_Icon_StretchProperty = {"Stretch", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
-typedef struct ui_Badge { ui_VisualElement base; } ui_Badge;
-static inline ui_node *ui_Badge_node(const ui_Badge *element) { return element ? element->base.node : NULL; }
-static inline ui_result ui_Badge_create(ui_app *app, ui_Badge *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.component = NULL; out->base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)29, &out->base.node);
-}
-#define ui_Badge_IdProperty ui_VisualElement_IdProperty
-#define ui_Badge_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-#define ui_Badge_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Badge_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_Badge_StyleProperty ui_VisualElement_StyleProperty
-#define ui_Badge_HeightProperty ui_VisualElement_HeightProperty
-#define ui_Badge_WidthProperty ui_VisualElement_WidthProperty
-#define ui_Badge_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_Badge_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_Badge_MarginProperty ui_VisualElement_MarginProperty
-#define ui_Badge_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_Badge_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_Badge_WeightProperty ui_VisualElement_WeightProperty
-#define ui_Badge_DockProperty ui_VisualElement_DockProperty
-#define ui_Badge_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_Badge_MinHeightProperty ui_VisualElement_MinHeightProperty
-#define ui_Badge_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_Badge_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_Badge_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_Badge_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_Badge_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_Badge_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_Badge_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_Badge_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_Badge_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_Badge_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_Badge_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_Badge_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_Badge_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_Badge_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_Badge_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_Badge_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_Badge_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_Badge_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_Badge_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_Badge_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_Badge_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_Badge_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_Badge_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_Badge_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_Badge_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_Badge_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_Badge_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_Badge_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_Badge_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
-typedef struct ui_IconButton { ui_VisualElement base; } ui_IconButton;
-static inline ui_node *ui_IconButton_node(const ui_IconButton *element) { return element ? element->base.node : NULL; }
-static inline ui_result ui_IconButton_create(ui_app *app, ui_IconButton *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.component = NULL; out->base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)30, &out->base.node);
-}
-#define ui_IconButton_IdProperty ui_VisualElement_IdProperty
-#define ui_IconButton_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-static const ui_element_property ui_IconButton_DragTextProperty = {"DragText", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_IconButton_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_IconButton_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-static const ui_element_property ui_IconButton_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
-static const ui_element_property ui_IconButton_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-static const ui_element_property ui_IconButton_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_IconButton_StyleProperty ui_VisualElement_StyleProperty
-static const ui_element_property ui_IconButton_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_IconButton_HeightProperty ui_VisualElement_HeightProperty
-#define ui_IconButton_WidthProperty ui_VisualElement_WidthProperty
-#define ui_IconButton_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_IconButton_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_IconButton_MarginProperty ui_VisualElement_MarginProperty
-#define ui_IconButton_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_IconButton_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_IconButton_WeightProperty ui_VisualElement_WeightProperty
-#define ui_IconButton_DockProperty ui_VisualElement_DockProperty
-#define ui_IconButton_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_IconButton_MinHeightProperty ui_VisualElement_MinHeightProperty
-static const ui_element_property ui_IconButton_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
-static const ui_element_property ui_IconButton_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
-#define ui_IconButton_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_IconButton_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_IconButton_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_IconButton_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_IconButton_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_IconButton_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_IconButton_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_IconButton_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_IconButton_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_IconButton_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_IconButton_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_IconButton_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_IconButton_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_IconButton_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_IconButton_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_IconButton_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_IconButton_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_IconButton_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_IconButton_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_IconButton_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_IconButton_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_IconButton_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_IconButton_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_IconButton_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_IconButton_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_IconButton_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_IconButton_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_IconButton_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_IconButton_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
 typedef struct ui_ToggleButton { ui_VisualElement base; } ui_ToggleButton;
 static inline ui_node *ui_ToggleButton_node(const ui_ToggleButton *element) { return element ? element->base.node : NULL; }
 static inline ui_result ui_ToggleButton_create(ui_app *app, ui_ToggleButton *out) {
@@ -2095,122 +1879,6 @@ static const ui_element_property ui_PasswordBox_CornerModeProperty = {"CornerMod
 #define ui_PasswordBox_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_PasswordBox_CanvasTopProperty ui_VisualElement_CanvasTopProperty
 
-typedef struct ui_TextArea { ui_VisualElement base; } ui_TextArea;
-static inline ui_node *ui_TextArea_node(const ui_TextArea *element) { return element ? element->base.node : NULL; }
-static inline ui_result ui_TextArea_create(ui_app *app, ui_TextArea *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.component = NULL; out->base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)35, &out->base.node);
-}
-#define ui_TextArea_IdProperty ui_VisualElement_IdProperty
-#define ui_TextArea_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-static const ui_element_property ui_TextArea_AllowDropProperty = {"AllowDrop", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_TextArea_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_TextArea_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 1, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
-static const ui_element_property ui_TextArea_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
-static const ui_element_property ui_TextArea_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_TextArea_StyleProperty ui_VisualElement_StyleProperty
-#define ui_TextArea_HeightProperty ui_VisualElement_HeightProperty
-#define ui_TextArea_WidthProperty ui_VisualElement_WidthProperty
-#define ui_TextArea_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_TextArea_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_TextArea_MarginProperty ui_VisualElement_MarginProperty
-#define ui_TextArea_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_TextArea_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_TextArea_WeightProperty ui_VisualElement_WeightProperty
-#define ui_TextArea_DockProperty ui_VisualElement_DockProperty
-#define ui_TextArea_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_TextArea_MinHeightProperty ui_VisualElement_MinHeightProperty
-static const ui_element_property ui_TextArea_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
-static const ui_element_property ui_TextArea_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
-#define ui_TextArea_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_TextArea_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_TextArea_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_TextArea_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_TextArea_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_TextArea_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_TextArea_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_TextArea_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_TextArea_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_TextArea_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_TextArea_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_TextArea_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_TextArea_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_TextArea_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_TextArea_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_TextArea_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_TextArea_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_TextArea_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_TextArea_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_TextArea_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_TextArea_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_TextArea_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_TextArea_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_TextArea_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_TextArea_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_TextArea_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_TextArea_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_TextArea_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_TextArea_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
-typedef struct ui_SearchBox { ui_VisualElement base; } ui_SearchBox;
-static inline ui_node *ui_SearchBox_node(const ui_SearchBox *element) { return element ? element->base.node : NULL; }
-static inline ui_result ui_SearchBox_create(ui_app *app, ui_SearchBox *out) {
-    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
-    out->base.base.component = NULL; out->base.node = NULL;
-    return ui_node_create(app, (ui_node_kind)36, &out->base.node);
-}
-#define ui_SearchBox_IdProperty ui_VisualElement_IdProperty
-#define ui_SearchBox_IsEnabledProperty ui_VisualElement_IsEnabledProperty
-static const ui_element_property ui_SearchBox_AllowDropProperty = {"AllowDrop", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_SearchBox_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_SearchBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 1, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
-static const ui_element_property ui_SearchBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
-static const ui_element_property ui_SearchBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-#define ui_SearchBox_StyleProperty ui_VisualElement_StyleProperty
-#define ui_SearchBox_HeightProperty ui_VisualElement_HeightProperty
-#define ui_SearchBox_WidthProperty ui_VisualElement_WidthProperty
-#define ui_SearchBox_MaxWidthProperty ui_VisualElement_MaxWidthProperty
-#define ui_SearchBox_MaxHeightProperty ui_VisualElement_MaxHeightProperty
-#define ui_SearchBox_MarginProperty ui_VisualElement_MarginProperty
-#define ui_SearchBox_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
-#define ui_SearchBox_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
-#define ui_SearchBox_WeightProperty ui_VisualElement_WeightProperty
-#define ui_SearchBox_DockProperty ui_VisualElement_DockProperty
-#define ui_SearchBox_MinWidthProperty ui_VisualElement_MinWidthProperty
-#define ui_SearchBox_MinHeightProperty ui_VisualElement_MinHeightProperty
-static const ui_element_property ui_SearchBox_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
-static const ui_element_property ui_SearchBox_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
-#define ui_SearchBox_VisibilityProperty ui_VisualElement_VisibilityProperty
-#define ui_SearchBox_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
-#define ui_SearchBox_RenderTransformProperty ui_VisualElement_RenderTransformProperty
-#define ui_SearchBox_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
-#define ui_SearchBox_OpacityProperty ui_VisualElement_OpacityProperty
-#define ui_SearchBox_TabIndexProperty ui_VisualElement_TabIndexProperty
-#define ui_SearchBox_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
-#define ui_SearchBox_IsTabStopProperty ui_VisualElement_IsTabStopProperty
-#define ui_SearchBox_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
-#define ui_SearchBox_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
-#define ui_SearchBox_FontFamilyProperty ui_VisualElement_FontFamilyProperty
-#define ui_SearchBox_FontSizeProperty ui_VisualElement_FontSizeProperty
-#define ui_SearchBox_FontWeightProperty ui_VisualElement_FontWeightProperty
-#define ui_SearchBox_FontStyleProperty ui_VisualElement_FontStyleProperty
-#define ui_SearchBox_FontStretchProperty ui_VisualElement_FontStretchProperty
-#define ui_SearchBox_ForegroundProperty ui_VisualElement_ForegroundProperty
-#define ui_SearchBox_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
-#define ui_SearchBox_TextWrappingProperty ui_VisualElement_TextWrappingProperty
-#define ui_SearchBox_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
-#define ui_SearchBox_LineHeightProperty ui_VisualElement_LineHeightProperty
-#define ui_SearchBox_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
-#define ui_SearchBox_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
-#define ui_SearchBox_GridRowProperty ui_VisualElement_GridRowProperty
-#define ui_SearchBox_GridColumnProperty ui_VisualElement_GridColumnProperty
-#define ui_SearchBox_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
-#define ui_SearchBox_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
-#define ui_SearchBox_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
-#define ui_SearchBox_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
-#define ui_SearchBox_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-
 typedef struct ui_TreeView { ui_LayoutElement base; } ui_TreeView;
 static inline ui_node *ui_TreeView_node(const ui_TreeView *element) { return element ? element->base.base.node : NULL; }
 static inline ui_result ui_TreeView_create(ui_app *app, ui_TreeView *out) {
@@ -2224,6 +1892,7 @@ static inline ui_result ui_TreeView_create(ui_app *app, ui_TreeView *out) {
 #define ui_TreeView_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_TreeView_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_TreeView_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_TreeView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TreeView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_TreeView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TreeView_WidthProperty ui_VisualElement_WidthProperty
@@ -2280,7 +1949,9 @@ static inline ui_result ui_DataGrid_create(ui_app *app, ui_DataGrid *out) {
 #define ui_DataGrid_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_DataGrid_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_DataGrid_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_DataGrid_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DataGrid_SelectionModeProperty = {"SelectionMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DataGrid_HeightProperty ui_VisualElement_HeightProperty
 #define ui_DataGrid_WidthProperty ui_VisualElement_WidthProperty
 #define ui_DataGrid_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2336,6 +2007,8 @@ static inline ui_result ui_MenuBar_create(ui_app *app, ui_MenuBar *out) {
 #define ui_MenuBar_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_MenuBar_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_MenuBar_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_MenuBar_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_MenuBar_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_MenuBar_HeightProperty ui_VisualElement_HeightProperty
 #define ui_MenuBar_WidthProperty ui_VisualElement_WidthProperty
 #define ui_MenuBar_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2391,6 +2064,8 @@ static inline ui_result ui_ToolBar_create(ui_app *app, ui_ToolBar *out) {
 #define ui_ToolBar_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ToolBar_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ToolBar_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ToolBar_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToolBar_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_ToolBar_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ToolBar_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ToolBar_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2447,6 +2122,8 @@ static const ui_element_property ui_NavigationView_ValueProperty = {"Value", "in
 #define ui_NavigationView_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_NavigationView_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_NavigationView_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_NavigationView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_NavigationView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
 #define ui_NavigationView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_NavigationView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_NavigationView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -3417,6 +3094,7 @@ static const ui_element_property ui_ContentControl_ContentProperty = {"Content",
 #define ui_ContentControl_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ContentControl_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ContentControl_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ContentControl_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ContentControl_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ContentControl_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ContentControl_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -3814,6 +3492,7 @@ static const ui_element_property ui_Expander_CommandModeProperty = {"CommandMode
 #define ui_Expander_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_Expander_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_Expander_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_Expander_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Expander_HeightProperty ui_VisualElement_HeightProperty
 #define ui_Expander_WidthProperty ui_VisualElement_WidthProperty
 #define ui_Expander_MaxWidthProperty ui_VisualElement_MaxWidthProperty

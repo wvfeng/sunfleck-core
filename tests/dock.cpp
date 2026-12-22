@@ -1,3 +1,4 @@
+#include "multiline_editor.h"
 #include <sunfleck/dock.hpp>
 #include "../src/dock.h"
 #include "../src/fleck.h"
@@ -13,9 +14,9 @@ struct Fixture {
     sunfleck::App app{UI_SOFTWARE, true};
     sunfleck::Node host = app.createNode(UI_DOCK_HOST);
     sunfleck::Dock dock{host};
-    sunfleck::Node editor = app.createNode(UI_TEXT_AREA);
-    sunfleck::Node second = app.createNode(UI_TEXT_AREA);
-    sunfleck::Node tool = app.createNode(UI_TEXT_AREA);
+    sunfleck::Node editor = make_multiline_editor(app);
+    sunfleck::Node second = make_multiline_editor(app);
+    sunfleck::Node tool = make_multiline_editor(app);
     sunfleck::DockItem a = dock.add("a", "Editor A", editor);
     sunfleck::DockItem b = dock.add("b", "Editor B", second);
     sunfleck::DockItem t = dock.add("tool", "Explorer", tool, UI_DOCK_TOOL_KIND);
@@ -104,7 +105,7 @@ void persistence()
     }
     // Restoring into a different registration set skips removed IDs and retains new items.
     sunfleck::App other{UI_SOFTWARE, true}; auto host = other.createNode(UI_DOCK_HOST); sunfleck::Dock dock{host};
-    auto content = other.createNode(UI_TEXT_AREA); auto a = dock.add("a", "A", content);
+    auto content = make_multiline_editor(other); auto a = dock.add("a", "A", content);
     auto fresh = dock.add("fresh", "New document", other.createNode(UI_PANEL));
     dock.restore(saved); REQUIRE(a.state() == UI_DOCK_FLOATING); REQUIRE(fresh.state() == UI_DOCK_DOCKED);
 }
@@ -328,7 +329,7 @@ void tab_close_buttons()
     veto = false; click(); REQUIRE(f.b.state() == UI_DOCK_CLOSED);
     REQUIRE(f.dock.nativeHandle()->layout.regions.at(docking::group_of(f.dock.nativeHandle()->layout, "a")).active == "a");
     REQUIRE(f.second.text().empty());
-    auto locked = f.dock.add("locked", "Cannot close", f.app.createNode(UI_TEXT_AREA), UI_DOCK_DOCUMENT_KIND, UI_DOCK_CAN_FLOAT);
+    auto locked = f.dock.add("locked", "Cannot close", make_multiline_editor(f.app), UI_DOCK_DOCUMENT_KIND, UI_DOCK_CAN_FLOAT);
     REQUIRE(f.app.poll(0) == UI_OK);
     for (const auto& h : f.dock.nativeHandle()->views.at(0).hits) { REQUIRE(h.item != "locked" || h.part != UI_DOCK_PART_CLOSE); }
 }
@@ -521,14 +522,14 @@ void fleck_mixed_refresh()
 {
     sunfleck::App app{UI_SOFTWARE, true};
     const std::string xml = "<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockGroup>"
-        "<DockDocument Id='a' Title='A'><TextArea Id='editor'/></DockDocument>"
-        "<DockDocument Id='b' Title='B'><TextArea/></DockDocument>"
+        "<DockDocument Id='a' Title='A'><TextBox AcceptsReturn='true' Id='editor'/></DockDocument>"
+        "<DockDocument Id='b' Title='B'><TextBox AcceptsReturn='true'/></DockDocument>"
         "</DockGroup></DockHost></Window>";
     app.loadFleck(xml);
     sunfleck::Dock dock{app.findFleckNode("dock")};
-    auto document = app.createNode(UI_TEXT_AREA);
+    auto document = make_multiline_editor(app);
     document.setText("Programmatic document draft");
-    auto tool = app.createNode(UI_TEXT_AREA);
+    auto tool = make_multiline_editor(app);
     tool.setText("Programmatic tool state");
     auto extra = dock.add("extra", "Extra", document);
     auto output = dock.add("output", "Output", tool, UI_DOCK_TOOL_KIND);
@@ -584,8 +585,8 @@ void fleck_item_type_refresh()
                 const std::string kind = tool ? "DockTool" : "DockDocument";
                 const std::string peer = was_tool ? "DockTool" : "DockDocument";
                 return "<Window xmlns='urn:sunfleck:v1'><DockHost Id='dock'><DockSplit><DockGroup><" + kind +
-                    " Id='changed' CanFloat='" + (can_float ? "true" : "false") + "'><TextArea Id='editor'/></" + kind +
-                    "></DockGroup><DockGroup><" + peer + " Id='peer'><TextArea Id='peerEditor'/></" + peer +
+                    " Id='changed' CanFloat='" + (can_float ? "true" : "false") + "'><TextBox AcceptsReturn='true' Id='editor'/></" + kind +
+                    "></DockGroup><DockGroup><" + peer + " Id='peer'><TextBox AcceptsReturn='true' Id='peerEditor'/></" + peer +
                     "></DockGroup></DockSplit></DockHost></Window>";
             };
             sunfleck::App app{UI_SOFTWARE, true};
@@ -641,7 +642,7 @@ void fleck_item_type_refresh()
 
 void fleck_parity()
 {
-    const std::string xml = R"(<Window xmlns="urn:sunfleck:v1" Width="900" Height="640"><DockHost Id="dock"><DockSplit Orientation="Horizontal" Ratio="30"><DockGroup><DockTool Id="tool" Title="Explorer" MinWidth="80"><TextArea Text="Tool state"/></DockTool></DockGroup><DockGroup><DockDocument Id="a" Title="Editor A" Icon="D"><TextArea Text="Keep this content"/></DockDocument><DockDocument Id="b" Title="Editor B" CanFloat="false"><TextArea/></DockDocument></DockGroup></DockSplit></DockHost></Window>)";
+    const std::string xml = R"(<Window xmlns="urn:sunfleck:v1" Width="900" Height="640"><DockHost Id="dock"><DockSplit Orientation="Horizontal" Ratio="30"><DockGroup><DockTool Id="tool" Title="Explorer" MinWidth="80"><TextBox AcceptsReturn='true' Text="Tool state"/></DockTool></DockGroup><DockGroup><DockDocument Id="a" Title="Editor A" Icon="D"><TextBox AcceptsReturn='true' Text="Keep this content"/></DockDocument><DockDocument Id="b" Title="Editor B" CanFloat="false"><TextBox AcceptsReturn='true'/></DockDocument></DockGroup></DockSplit></DockHost></Window>)";
     fleck::Page page; ui_fleck_diagnostic diagnostic{}; REQUIRE(fleck::parse(xml, page, diagnostic));
     const auto resource = fleck::compile_resource(page); REQUIRE(resource.substr(0, 6) == std::string("FLECK")+char(UI_FLECK_RESOURCE_VERSION)); // Common MinWidth is retained in the tree resource.
     sunfleck::App a{UI_SOFTWARE, true}, b{UI_SOFTWARE, true};
@@ -702,7 +703,7 @@ void fleck_parity()
     const auto old_window = dock.windows().front();
     const auto removed = updated.find("<DockDocument Id=\"b\"");
     const auto end = updated.find("</DockDocument>", removed) + std::string_view("</DockDocument>").size();
-    updated.replace(removed, end - removed, "<DockDocument Id=\"c\" Title=\"New\"><TextArea/></DockDocument>");
+    updated.replace(removed, end - removed, "<DockDocument Id=\"c\" Title=\"New\"><TextBox AcceptsReturn='true'/></DockDocument>");
     a.refreshFleck(updated);
     REQUIRE(a.poll(0) == UI_OK && dock.windows().front() == old_window);
     REQUIRE(dock.find("a").nativeHandle() == item.nativeHandle() && dock.find("c").id() == "c");
@@ -713,14 +714,14 @@ void fleck_parity()
     const auto retired_host = a.findFleckNode("renamedDock").debugId();
     dock.find("a").floatWindow(bounds);
     REQUIRE(a.poll(0) == UI_OK && dock.windows().size() == 1);
-    constexpr auto plain = "<Window xmlns='urn:sunfleck:v1'><Panel><TextArea Id='retained' Text='Draft'/></Panel></Window>";
+    constexpr auto plain = "<Window xmlns='urn:sunfleck:v1'><Panel><TextBox AcceptsReturn='true' Id='retained' Text='Draft'/></Panel></Window>";
     a.refreshFleck(plain);
     REQUIRE(a.poll(0) == UI_OK);
     REQUIRE(ui_app_find_debug_node(a.nativeHandle(), retired_host, &retired) == UI_ERROR_INVALID_ARGUMENT);
     REQUIRE(a.debugSnapshot().find("\"dockItems\":[]") != std::string::npos);
     auto with_retained = xml;
-    with_retained.replace(with_retained.find("<TextArea Text=\"Tool state\"/>"),
-        std::string_view("<TextArea Text=\"Tool state\"/>").size(), "<TextArea Id=\"retained\"/>");
+    with_retained.replace(with_retained.find("<TextBox AcceptsReturn='true' Text=\"Tool state\"/>"),
+        std::string_view("<TextBox AcceptsReturn='true' Text=\"Tool state\"/>").size(), "<TextBox AcceptsReturn='true' Id=\"retained\"/>");
     const auto retained_id = a.findFleckNode("retained").debugId();
     a.refreshFleck(with_retained);
     REQUIRE(a.poll(0) == UI_OK);

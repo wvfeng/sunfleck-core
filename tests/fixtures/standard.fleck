@@ -1,0 +1,22 @@
+<Window xmlns="urn:sunfleck:v1" Title="Standard" Width="460" Height="456">
+  <Window.Resources>
+    <ResourceDictionary Source="sunfleck:Standard"/>
+  </Window.Resources>
+  <Border Id="card" Style="{StaticResource SfCard}">
+    <StackPanel Spacing="10">
+      <TextBlock Style="{StaticResource SfHeading}" Text="Project settings"/>
+      <TextBlock Style="{StaticResource SfCaption}" Text="NOTIFICATIONS"/>
+      <ToggleButton Id="toggle" Style="{StaticResource SfSwitch}" Text="Notify me about changes" Value="1"/>
+      <Border Style="{StaticResource SfSeparator}"/>
+      <ContentControl Id="notice" Style="{StaticResource SfNotice}" Content="Your changes are ready."/>
+      <ItemsControl Id="items" Style="{StaticResource SfItemsFrame}">
+        <TextBlock Text="Workspace preferences"/>
+      </ItemsControl>
+      <ContentControl Style="{StaticResource SfBadge}" Content="Ready" HorizontalAlignment="Left"/>
+      <Grid ColumnDefinitions="*,*" Height="38">
+        <Button Id="cancel" Style="{StaticResource SfQuietAction}" Content="Cancel"/>
+        <Button Id="save" Grid.Column="1" Style="{StaticResource SfAction}" Content="Save"/>
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

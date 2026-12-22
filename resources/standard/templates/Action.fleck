@@ -1,0 +1,9 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.Action" TargetType="Button">
+  <Grid>
+    <Border Background="{DynamicResource SfAccent}" CornerRadius="{TemplateBinding CornerRadius}"/>
+    <Border Background="#22FFFFFF" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsMouseOver}"/>
+    <Border Background="#33000000" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsPressed}"/>
+    <Border BorderBrush="{DynamicResource SfInk}" BorderThickness="2" CornerRadius="{TemplateBinding CornerRadius}" Opacity="{TemplateBinding IsFocused}"/>
+    <Border Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+  </Grid>
+</ControlTemplate>

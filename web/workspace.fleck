@@ -12,7 +12,7 @@
         <DockGroup>
           <DockTool Id="controls" Title="Controls">
             <ScrollView><StackPanel Spacing="12" Padding="8">
-              <SearchBox Id="search" Text="Search here"/>
+              <TextBox Id="search" PlaceholderText="Search here" IsClearButtonEnabled="true"/>
               <CheckBox Text="Enable option"/>
               <Switch Text="Dark option"/>
               <Slider Value="35"/>
@@ -27,8 +27,8 @@
           </DockTool>
         </DockGroup>
         <DockGroup>
-          <DockDocument Id="document" Title="Document"><TextArea Id="documentText" Text="中文文档 — float this panel and continue editing."/></DockDocument>
-          <DockDocument Id="second" Title="Second document"><TextArea Id="secondText" Text="Second document"/></DockDocument>
+          <DockDocument Id="document" Title="Document"><TextBox AcceptsReturn="true" Id="documentText" Text="中文文档 — float this panel and continue editing."/></DockDocument>
+          <DockDocument Id="second" Title="Second document"><TextBox AcceptsReturn="true" Id="secondText" Text="Second document"/></DockDocument>
         </DockGroup>
       </DockSplit>
     </DockHost>

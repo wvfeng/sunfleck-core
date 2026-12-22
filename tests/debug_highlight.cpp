@@ -10,7 +10,7 @@ int main()
 {
     try {
         sunfleck::App app(UI_SOFTWARE, true);
-        app.loadFleck("<Window xmlns='urn:sunfleck:v1' Width='320' Height='240'><StackPanel Id='outer' Padding='20'><Card Id='card' Padding='12'><TextBlock Id='leaf' Text='Hover'/></Card><TextBlock Text='Outside'/></StackPanel></Window>");
+        app.loadFleck("<Window xmlns='urn:sunfleck:v1' Width='320' Height='240'><StackPanel Id='outer' Padding='20'><Border Id='card' Padding='12'><TextBlock Id='leaf' Text='Hover'/></Border><TextBlock Text='Outside'/></StackPanel></Window>");
         app.openWindow();
         const auto pixels = [&] {
             app.poll(0);

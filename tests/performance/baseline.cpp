@@ -1,5 +1,7 @@
 #include <sunfleck/property_model.hpp>
+#include <algorithm>
 #include <chrono>
+#include <vector>
 #include <iostream>
 #include <stdexcept>
 #ifdef _WIN32
@@ -22,9 +24,71 @@ static size_t privateBytes()
 #endif
     return 0;
 }
+// Deliberately share a model to isolate collection and realized-visual costs.
+static void measureTemplates(unsigned rows, bool grid)
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::PropertyModel item(app), source(app);
+    unsigned reads = 0;
+    item.property("Kind", [&] { ++reads; return std::string("Entry"); });
+    item.property("Caption", [] { return std::string("Template row"); });
+    source.enableTextCollection();
+    std::vector<const char*> labels(rows, "row");
+    std::vector<ui_model*> contexts(rows, item.nativeHandle());
+    const auto populate = timed([&] { source.spliceModels(0,0,labels,contexts); });
+    const auto xml = grid ? R"xml(<Window xmlns="urn:sunfleck:v1" Width="800" Height="600">
+        <DataGrid Id="host"><DataGrid.Columns>
+          <DataGridTemplateColumn Header="Name" Width="240">
+            <DataGridTemplateColumn.CellTemplateSelector Path="Kind">
+              <DataTemplate Key="Entry"><Border><TextBlock Text="{Binding Caption}"/></Border></DataTemplate>
+            </DataGridTemplateColumn.CellTemplateSelector>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Binding="{Binding Caption}" Width="120"/>
+        </DataGrid.Columns></DataGrid></Window>)xml" :
+        R"xml(<Window xmlns="urn:sunfleck:v1" Width="800" Height="600">
+        <ListView Id="host"><ListView.ItemTemplateSelector Path="Kind">
+          <DataTemplate Key="Entry"><Border><TextBlock Text="{Binding Caption}"/></Border></DataTemplate>
+        </ListView.ItemTemplateSelector></ListView></Window>)xml";
+    const auto first = timed([&] {
+        app.loadFleck(xml);
+        app.findFleckNode("host").setItemsSource(source.nativeHandle());
+        app.openWindow();
+        sunfleck::detail::check(ui_host_resize(app.nativeHandle(),800,600,96));
+        app.poll(0);
+    });
+    auto host = app.findFleckNode("host");
+    auto peak = host.childCount(UI_VISUAL_TREE);
+    const auto initial = host.child(UI_VISUAL_TREE,0).itemIdentity();
+    auto memory = privateBytes();
+    std::vector<double> frames;
+    for (int i = 0; i < 55; ++i) {
+        const auto frame = timed([&] {
+            sunfleck::detail::check(ui_host_scroll(app.nativeHandle(),100,80,120));
+            app.poll(0);
+        });
+        if (i >= 5) frames.push_back(frame);
+        peak = (std::max)(peak,host.childCount(UI_VISUAL_TREE));
+        memory = (std::max)(memory,privateBytes());
+    }
+    if (host.child(UI_VISUAL_TREE,0).itemIdentity() == initial || peak >= 64 || !reads)
+        throw std::runtime_error("Expected virtualized template rows and active scrolling");
+    std::sort(frames.begin(), frames.end());
+    std::cout << "{\"control\":\"" << (grid ? "DataGrid" : "ListView") << "\",\"rows\":" << rows
+              << ",\"populateMs\":" << populate << ",\"firstFrameMs\":" << first
+              << ",\"scrollP95Ms\":" << frames[47] << ",\"peakRows\":" << peak
+              << ",\"fieldReads\":" << reads << ",\"sampledPrivateBytes\":" << memory << "}\n";
+}
+
 int main(int argc, char** argv)
 {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--templates") {
+            for (auto count : {1000u,10000u,100000u}) {
+                measureTemplates(count,false);
+                measureTemplates(count,true);
+            }
+            return 0;
+        }
         const int nodes = argc > 1 ? std::stoi(argv[1]) : 100;
         if (nodes < 1 || nodes > 10000) return 1;
         const auto memoryBefore = privateBytes();

@@ -40,12 +40,28 @@ struct ui_command {
 };
 
 namespace fleck { struct Element; }
-struct DataGridColumn { std::string path; std::wstring header; double width = 120; bool editable = true; };
+struct DataGridColumn {
+    std::string path;
+    std::wstring header;
+    double width = 120;
+    bool editable = true;
+    std::shared_ptr<const fleck::Element> edit_template;
+    std::string edit_selector_path;
+    std::map<std::string, std::shared_ptr<const fleck::Element>> edit_templates;
+    std::shared_ptr<const fleck::Element> cell_template;
+    std::string selector_path;
+    std::map<std::string, std::shared_ptr<const fleck::Element>> templates;
+};
 struct DataGridState {
     std::vector<DataGridColumn> columns;
+    std::shared_ptr<const fleck::Element> visible_cells;
     ui_data_grid_cell_provider provider = nullptr;
     void* provider_context = nullptr;
     bool automatic = true;
+    bool multiple = false;
+    std::set<uint64_t> selected_rows;
+    uint64_t selection_source = 0;
+    int64_t selection_revision = -1;
     uint32_t first = 0, visible = 0;
     layout::Rect header{};
     double left = 0;
@@ -74,8 +90,10 @@ struct ui_node {
     std::string_view common_input_state, check_state, focus_state, selection_state, validation_state;
     uint32_t first_realized = 0, realized_limit = 12;
     uint64_t selected_identity = 0, realized_source_id = 0;
-    size_t item_count() const { return items_source ? items_source->collection->items.size() : children.size(); }
+    size_t item_count() const { return items_source ? items_source->collection->items.size() : item_panel().children.size() - (tree_header ? 1 : 0); }
     bool is_selected_item() const {
+        if (collection_item_id && parent && parent->table && parent->table->multiple)
+            return parent->table->selected_rows.contains(collection_item_id);
         if (collection_item_id && parent) return parent->selected_identity == collection_item_id;
         return parent && parent->value < parent->children.size() && parent->children[parent->value] == this;
     }
@@ -100,6 +118,10 @@ struct ui_node {
     mutable ui_size panel_desired{};
     mutable std::vector<ui_layout_rect> panel_slots;
     ui_node* presented_button = nullptr;
+    ui_node* items_presenter = nullptr;
+    bool is_items_presenter = false;
+    ui_node& item_panel() { return items_presenter ? *items_presenter : *this; }
+    const ui_node& item_panel() const { return items_presenter ? *items_presenter : *this; }
     ui_node* content_owner = nullptr;
     ui_node* inheritance_parent() const { return content_owner ? content_owner : parent; }
     ui_node* anchor = nullptr;
@@ -107,20 +129,7 @@ struct ui_node {
     ui_model* items_source = nullptr;
     std::shared_ptr<const fleck::Element> item_template;
     std::map<std::wstring,std::shared_ptr<const fleck::Element>> item_templates_by_label;
-    std::map<std::string,std::vector<std::string>> binding_conversions;
-    std::shared_ptr<ElementPropertySource> element_property_source;
-    std::string tree_children_path, tree_label_path;
-    std::unique_ptr<DataGridState> table;
-    bool items_refresh_pending = false;
-    uint64_t collection_item_id = 0;
-    bool grid_cell_editor = false;
-    std::wstring text;
-    std::string fleck_id, style_key;
-    struct Resources {
-        std::map<std::string,std::string> declarations;
-        std::map<std::string,BindingValue> overrides;
-    };
-    std::unique_ptr<Resources> resources;
+    std::map<std::string,std::shared_ptr<const fleck::Element>> implicit_templates;
     struct ResourceReference {
         ui_property property;
         ui_value_precedence layer;
@@ -137,6 +146,81 @@ struct ui_node {
         BindingValue value;
     };
     std::vector<TriggerSetter> triggers;
+    struct ContainerStyles {
+        struct Style {
+            std::string key;
+            std::map<ui_property,BindingValue> setters;
+            std::vector<ResourceReference> references;
+            std::vector<TriggerSetter> triggers;
+        };
+        std::string path;
+        std::map<std::string,Style> cases;
+        ui_item_container_style_selector selector = nullptr;
+        void* context = nullptr;
+    };
+    std::unique_ptr<ContainerStyles> container_styles;
+    struct ContentTemplateState {
+        std::string path;
+        uint64_t model_id = 0;
+        std::shared_ptr<const fleck::Element> visual;
+    };
+    std::unique_ptr<ContentTemplateState> content_template;
+    std::string item_selector_path;
+    ui_item_template_selector item_selector = nullptr;
+    void* item_selector_context = nullptr;
+    bool item_selector_dirty = false;
+    struct SelectionTemplates {
+        std::shared_ptr<const fleck::Element> fallback;
+        std::map<std::wstring,std::shared_ptr<const fleck::Element>> cases;
+        std::string path;
+        ui_item_template_selector selector = nullptr;
+        void* context = nullptr;
+    };
+    std::unique_ptr<SelectionTemplates> selection_templates;
+    std::shared_ptr<const fleck::Element> realized_template, realized_selection;
+    ui_node* selection_visual() const {
+        return realized_selection && !children.empty() ? children.back() : nullptr;
+    }
+    using CellTemplates = std::vector<std::shared_ptr<const fleck::Element>>;
+    std::unique_ptr<CellTemplates> realized_cells;
+    std::map<std::string,std::vector<std::string>> binding_conversions;
+    std::shared_ptr<ElementPropertySource> element_property_source;
+    std::string tree_children_path, tree_label_path;
+    ui_node* tree_header = nullptr;
+    ui_node* template_owner() {
+        auto* node = this;
+        while (node->kind == UI_TREE_ITEM && node->parent) node = node->parent;
+        return node;
+    }
+    std::unique_ptr<DataGridState> table;
+    bool items_refresh_pending = false;
+    bool accepts_return = false;
+    std::wstring placeholder_text;
+    bool is_clear_button_enabled = false;
+    layout::Rect clear_button_hit{};
+    bool clearing_text = false;
+    uint64_t collection_item_id = 0;
+    struct CellEdit {
+        uint32_t column;
+        std::shared_ptr<const fleck::Element> visual;
+        ui_node* input = nullptr;
+    };
+    std::unique_ptr<CellEdit> cell_edit;
+    enum class ItemState { Selected, MouseOver, Editing, Pressed, Expanded, Enabled, Focused, Checked, FocusWithin, HostProperty };
+    struct ItemStateBinding {
+        ui_property target;
+        ItemState state;
+        std::optional<bool> current;
+    };
+    std::unique_ptr<std::vector<ItemStateBinding>> item_states;
+    bool grid_cell_editor = false;
+    std::wstring text;
+    std::string fleck_id, style_key;
+    struct Resources {
+        std::map<std::string,std::string> declarations;
+        std::map<std::string,BindingValue> overrides;
+    };
+    std::unique_ptr<Resources> resources;
     ui_text_source* text_source = nullptr;
     std::map<std::string,ui_command*,std::less<>> command_bindings;
     std::map<std::string,std::string,std::less<>> command_paths;
@@ -169,6 +253,13 @@ struct ui_node {
     unsigned fleck_value = 0;
     double height = -1; // Logical pixels; -1 retains automatic measurement.
     std::optional<ui_orientation> orientation;
+    bool wrap_items = false;
+    uint32_t items_columns = 1;
+    bool wraps() const { return kind == UI_WRAP_PANEL || (wrap_items && !items_presenter); }
+    bool horizontal_stack() const {
+        return (kind == UI_STACK_PANEL && !vertical()) ||
+               (kind == UI_ITEMS_CONTROL && !items_presenter && !wrap_items && orientation == UI_HORIZONTAL);
+    }
     bool vertical() const { return orientation.value_or(kind==UI_STACK_PANEL ? UI_VERTICAL : UI_HORIZONTAL)==UI_VERTICAL; }
     double canvas_left = 0, canvas_top = 0;
     int32_t z_index = 0;
@@ -307,6 +398,29 @@ bool panel_drawing(ui_app* app, bool active);
 bool is_container(ui_node_kind kind);
 inline constexpr std::string_view expand_directions[] = {"Down", "Up", "Left", "Right"};
 inline bool content_host(ui_node_kind kind) { return kind == UI_CONTENT_CONTROL || kind == UI_CONTENT_PRESENTER; }
+inline bool tab_host(ui_node_kind kind) {
+    return kind == UI_TAB_VIEW || kind == UI_NAVIGATION_VIEW;
+}
+inline bool bar_host(ui_node_kind kind) {
+    return kind == UI_MENU_BAR || kind == UI_TOOL_BAR;
+}
+inline bool supports_item_selector(ui_node_kind kind)
+{
+    return kind == UI_LIST_VIEW || kind == UI_ITEMS_CONTROL || kind == UI_COMBO_BOX || kind == UI_TREE_VIEW ||
+        tab_host(kind) || bar_host(kind);
+}
+inline bool supports_container_style(ui_node_kind kind) {
+    return supports_item_selector(kind) || kind == UI_DATA_GRID;
+}
+inline bool is_list_item_or_row(ui_node_kind kind) {
+    return kind == UI_LIST_ITEM || kind == UI_DATA_GRID_ROW;
+}
+inline ui_node_kind item_container_kind(ui_node_kind host) {
+    if (host == UI_DATA_GRID) return UI_DATA_GRID_ROW;
+    if (tab_host(host)) return UI_TAB_ITEM;
+    if (bar_host(host)) return UI_CONTENT_PRESENTER;
+    return host == UI_ITEMS_CONTROL ? UI_TEXT_BLOCK : host == UI_TREE_VIEW ? UI_TREE_ITEM : UI_LIST_ITEM;
+}
 inline bool has_content(ui_node_kind kind) { return kind == UI_BUTTON || kind == UI_EXPANDER || content_host(kind); }
 bool is_interactive(ui_node_kind kind);
 bool is_editor(ui_node_kind kind);

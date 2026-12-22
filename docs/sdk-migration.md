@@ -1,11 +1,11 @@
 # SDK 迁移
 
-当前契约为 **SDK 1.0.0 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+当前契约为 **SDK 1.1.0 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
 
 ## 重建顺序
 
 1. 使用同一源码候选重建并安装原生库、头文件、C# 程序集、fleckc、组件生成器和开发工具。
-2. 原生消费者使用 `find_package(Sunfleck 1.0.0 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
+2. 原生消费者使用 `find_package(Sunfleck 1.1.0 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
 3. 重新导出组件元数据并编译页面，更新 `.flkb`、生成 C/C++ 页面和内嵌组件资源。只重新链接旧生成页面不够。
 4. 重新编译应用并成套部署托管与原生产物。独立 Demos 的私有 SDK 和开发工具也需更新。
 5. 从安装后的 SDK 验证三语言消费，记录实际源码、库和资源身份；不要沿用旧候选的通过结论。

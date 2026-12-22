@@ -1,3 +1,4 @@
+#include "multiline_editor.h"
 #include <sunfleck/dock.hpp>
 #include "dock_theme_generated.hpp"
 #include <fstream>
@@ -15,7 +16,7 @@ int main(int argc, char** argv)
         if (xml.empty() || !binary.starts_with(std::string("FLKTH\x01", 6))) { return 2; }
         sunfleck::App app{UI_SOFTWARE, true}; app.setWindowOptions("Theme compilation", 500, 320);
         auto host = app.createNode(UI_DOCK_HOST); app.setRoot(host); sunfleck::Dock dock(host);
-        dock.add("document", "Theme document", app.createNode(UI_TEXT_AREA)); app.openWindow();
+        dock.add("document", "Theme document", make_multiline_editor(app)); app.openWindow();
         sunfleck::loadTheme(app, xml); sunfleck::detail::check(app.poll(0));
         uint32_t width = 0, height = 0; const auto* pixels = ui_app_pixels(app.nativeHandle(), &width, &height);
         const std::vector<uint8_t> expected(pixels, pixels + static_cast<size_t>(width) * height * 4);

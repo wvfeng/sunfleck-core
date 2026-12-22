@@ -154,14 +154,15 @@ static bool verify_contrast(const BuiltinTheme& theme, unsigned dark)
 
 static bool tree_images(ui_app* app, const char* output_prefix)
 {
-    ui_node *root = nullptr, *card = nullptr, *title = nullptr, *tree = nullptr, *branch = nullptr;
+    ui_node *root = nullptr, *frame = nullptr, *card = nullptr, *title = nullptr, *tree = nullptr, *branch = nullptr;
     ui_node *leaf = nullptr, *collapsed = nullptr, *hidden = nullptr, *sibling = nullptr;
     const auto add = [&](ui_node*& node, ui_node* parent, ui_node_kind kind, const char* text) {
         return ui_node_create(app, kind, &node) == UI_OK &&
             (!parent || ui_node_append(parent, node) == UI_OK) &&
             (!text || ui_node_set_text(node, text) == UI_OK);
     };
-    if (!add(root, nullptr, UI_STACK_PANEL, nullptr) || !add(card, root, UI_CARD, nullptr) ||
+    if (!add(root, nullptr, UI_STACK_PANEL, nullptr) || !add(frame, root, UI_BORDER, nullptr) ||
+        ui_node_set_layout(frame, -1, 8) != UI_OK || !add(card, frame, UI_STACK_PANEL, nullptr) ||
         !add(title, card, UI_LABEL, "TreeView / TreeItem - Fluent 2 reference structure") ||
         !add(tree, card, UI_TREE_VIEW, nullptr) ||
         !add(branch, tree, UI_TREE_ITEM, "level 1, item 1") ||
@@ -320,6 +321,33 @@ int main(int argc, char** argv)
 {
     const ui_app_options options{sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
     ui_app* app = nullptr;
+    if (argc==4 && std::string_view(argv[1])=="--standard") {
+        std::ifstream file(argv[2],std::ios::binary);
+        std::string page((std::istreambuf_iterator<char>(file)),{});
+        for (const bool dark : {false,true}) {
+            constexpr std::string_view source = "sunfleck:Standard";
+            if (page.find(source)==std::string::npos) return 1;
+            if (dark) page.replace(page.find(source),source.size(),"sunfleck:Standard.Dark");
+            if (ui_app_create(&options,&app)!=UI_OK) return 1;
+            ui_fleck_diagnostic diagnostic{};
+            const auto output=std::string(argv[3])+(dark ? "-dark.png" : "-light.png");
+            uint32_t width=0,height=0;
+            const bool rendered=ui_app_set_builtin_theme(app,UI_BUILTIN_RADIX,dark,0)==UI_OK &&
+                ui_app_load_fleck(app,page.data(),page.size(),&diagnostic)==UI_OK &&
+                ui_app_open_window(app)==UI_OK && ui_app_poll(app,0)==UI_OK;
+            const auto* pixels=rendered ? ui_app_pixels(app,&width,&height) : nullptr;
+            ui_node* save=nullptr;
+            const bool ok=pixels && ui_app_find_fleck_node(app,"save",&save)==UI_OK &&
+                save->visible.bottom>save->visible.top && save->bounds.bottom<=height &&
+                save_png(output.c_str(),pixels,width,height);
+            ui_app_destroy(app);
+            if (!ok) {
+                std::fprintf(stderr,"Standard resource rendering failed %s\n",diagnostic.message);
+                return 1;
+            }
+        }
+        return 0;
+    }
     if ((argc != 2 && argc != 3) || ui_app_create(&options, &app) != UI_OK) {
         return 1;
     }

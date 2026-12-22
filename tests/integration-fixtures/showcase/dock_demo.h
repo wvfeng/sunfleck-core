@@ -68,7 +68,8 @@ static inline ui_result sunfleck_dock_demo_build(ui_app* app, ui_node* pages, ui
     ui_dock_item* items[4] = {NULL, NULL, NULL, NULL};
     for (unsigned i = 0; i < 4; ++i) {
         ui_node* content = NULL;
-        status = ui_node_create(app, UI_TEXT_AREA, &content); if (status != UI_OK) { return status; }
+        status = ui_node_create(app, UI_TEXT_BOX, &content); if (status != UI_OK) { return status; }
+        status = ui_node_set_accepts_return(content, 1); if (status != UI_OK) { return status; }
         status = ui_node_set_text(content, texts[i]); if (status != UI_OK) { return status; }
         const ui_dock_item_options options = {sizeof(options), 1, ids[i], titles[i], content,
             i < 2 ? UI_DOCK_DOCUMENT_KIND : UI_DOCK_TOOL_KIND, UI_DOCK_DEFAULT_CAPABILITIES, 96, 64};

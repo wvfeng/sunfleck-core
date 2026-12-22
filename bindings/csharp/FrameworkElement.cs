@@ -48,6 +48,7 @@ public abstract partial class FrameworkElement
             PropertyTarget.ItemsSource => Node.GetProperty(PropertyTarget.ItemsSource),
             PropertyTarget.Source => Node.GetProperty(PropertyTarget.Source),
             PropertyTarget.Header => Node.GetProperty(PropertyTarget.Header),
+            PropertyTarget.AcceptsReturn or PropertyTarget.PlaceholderText or PropertyTarget.IsClearButtonEnabled => Node.GetProperty(property.Target.Value),
             PropertyTarget.IsExpanded => Node.GetProperty(PropertyTarget.IsExpanded),
             PropertyTarget.DataContext => Node.DataContext,
             PropertyTarget.Text or PropertyTarget.Content => Node.Text,
@@ -69,6 +70,9 @@ public abstract partial class FrameworkElement
             case PropertyTarget.ItemsSource:
             case PropertyTarget.Source:
             case PropertyTarget.Header:
+            case PropertyTarget.AcceptsReturn:
+            case PropertyTarget.PlaceholderText:
+            case PropertyTarget.IsClearButtonEnabled:
             case PropertyTarget.IsExpanded:
             case PropertyTarget.ExpandDirection:
                 Node.SetProperty(property.Target.Value, value);

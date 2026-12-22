@@ -145,6 +145,14 @@ export function attachTextInput(canvas, runtime, onError) {
     }), { ...options, passive: false });
     editor.addEventListener('keydown', guarded(event => {
       if (event.isComposing || composing || event.keyCode === 229) return;
+      if (event.key === 'Enter' && state && !state.multiline && !state.password) {
+        event.preventDefault();
+        commit();
+        const result = runtime.key(1, 0);
+        if (result !== 0) throw new Error(`Text submission failed: ${result}`);
+        sync(true);
+        return;
+      }
       if (event.key === 'Tab') {
         event.preventDefault(); commit();
         const result = runtime.key(0, Number(event.shiftKey));

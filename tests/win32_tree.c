@@ -362,9 +362,12 @@ static int verify_extensions(ui_app* app)
     ui_node* split = make(app, root, UI_SPLIT_VIEW);
     ui_node* spin = make(app, root, UI_SPIN_BOX);
     ui_node* password = make(app, root, UI_PASSWORD_BOX);
-    ui_node* area = make(app, root, UI_TEXT_AREA);
-    ui_node* search = make(app, root, UI_SEARCH_BOX);
+    ui_node* area = make(app, root, UI_TEXT_BOX);
+    ui_node* search = make(app, root, UI_TEXT_BOX);
     if (!split || !spin || !password || !area || !search ||
+        ui_node_set_accepts_return(area, 1) != UI_OK ||
+        ui_node_set_placeholder_text(search, "Search") != UI_OK ||
+        ui_node_set_is_clear_button_enabled(search, 1) != UI_OK ||
         !make(app, split, UI_BUTTON) || !make(app, split, UI_BUTTON) ||
         ui_app_set_root(app, root) != UI_OK || ui_app_open_window(app) != UI_OK ||
         ui_app_poll(app, 0) != UI_OK) {
@@ -450,7 +453,7 @@ static int verify_extensions(ui_app* app)
     }
     ui_node* table = make(app, NULL, UI_DATA_GRID);
     ui_node* row = table ? make(app, table, UI_GRID) : NULL;
-    ui_node* identifier = row ? make(app, row, UI_BADGE) : NULL;
+    ui_node* identifier = row ? make(app, row, UI_TEXT_BLOCK) : NULL;
     ui_node* cell = row ? make(app, row, UI_TEXT_BOX) : NULL;
     const ui_grid_track columns[] = {{UI_GRID_PIXELS,85},{UI_GRID_STAR,1}};
     if (!identifier || !cell || ui_grid_set_tracks(row,NULL,0,columns,2) != UI_OK ||

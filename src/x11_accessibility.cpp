@@ -64,9 +64,10 @@ AtkRole role(ui_node_kind kind)
     case UI_SLIDER: return ATK_ROLE_SLIDER;
     case UI_PROGRESS_BAR: return ATK_ROLE_PROGRESS_BAR;
     case UI_COMBO_BOX: return ATK_ROLE_COMBO_BOX;
-    case UI_TEXT_BOX: case UI_TEXT_AREA: case UI_SEARCH_BOX: return ATK_ROLE_ENTRY;
+    case UI_TEXT_BOX: return ATK_ROLE_ENTRY;
     case UI_PASSWORD_BOX: return ATK_ROLE_PASSWORD_TEXT;
     case UI_LIST_VIEW: return ATK_ROLE_LIST;
+    case UI_DATA_GRID_ROW: return ATK_ROLE_TABLE_ROW;
     case UI_LIST_ITEM: return ATK_ROLE_LIST_ITEM;
     case UI_TREE_VIEW: return ATK_ROLE_TREE;
     case UI_TREE_ITEM: return ATK_ROLE_TREE_ITEM;
@@ -142,7 +143,7 @@ bool activatable(ui_node_kind kind)
 {
     switch (kind) {
     case UI_BUTTON: case UI_EXPANDER: case UI_CHECK_BOX: case UI_SWITCH: case UI_RADIO_BUTTON:
-    case UI_TOGGLE_BUTTON: case UI_TREE_ITEM: case UI_LIST_ITEM: case UI_TAB_ITEM:
+    case UI_TOGGLE_BUTTON: case UI_TREE_ITEM: case UI_DATA_GRID_ROW: case UI_LIST_ITEM: case UI_TAB_ITEM:
         return true;
     default:
         return false;
@@ -287,8 +288,8 @@ void update(Window* window, std::vector<Element> elements)
         if (previous != window->nodes.end()) {
             node = previous->second;
         } else {
-            const bool editor = value.kind == UI_TEXT_BOX || value.kind == UI_TEXT_AREA ||
-                value.kind == UI_SEARCH_BOX || value.kind == UI_PASSWORD_BOX;
+            const bool editor = value.kind == UI_TEXT_BOX ||
+                value.kind == UI_PASSWORD_BOX;
             node = value.id ? make_node(editor) : node_cast(g_object_new(sunfleck_accessible_frame_get_type(), nullptr));
             node->data->window = window;
             if (value.id) {

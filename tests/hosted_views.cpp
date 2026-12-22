@@ -9,7 +9,7 @@ int main()
     ui_app* app = nullptr;
     const ui_app_options options{sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
     REQUIRE(ui_app_create(&options, &app) == UI_OK);
-    const char page[] = R"(<Window xmlns="urn:sunfleck:v1"><DockHost Id="dock"><DockGroup><DockDocument Id="doc" Title="Document"><TextArea Id="editor" Text="Original"/></DockDocument><DockDocument Id="other" Title="Other"><TextBlock Text="Other"/></DockDocument></DockGroup></DockHost></Window>)";
+    const char page[] = R"(<Window xmlns="urn:sunfleck:v1"><DockHost Id="dock"><DockGroup><DockDocument Id="doc" Title="Document"><TextBox AcceptsReturn='true' Id="editor" Text="Original"/></DockDocument><DockDocument Id="other" Title="Other"><TextBlock Text="Other"/></DockDocument></DockGroup></DockHost></Window>)";
     ui_fleck_diagnostic diagnostic{};
     REQUIRE(ui_app_load_fleck(app, page, sizeof(page)-1, &diagnostic) == UI_OK);
     ui_node *host = nullptr, *editor = nullptr;

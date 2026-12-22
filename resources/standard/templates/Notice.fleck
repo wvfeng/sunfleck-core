@@ -1,0 +1,7 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.Notice" TargetType="ContentControl">
+  <Grid>
+    <Border Background="{DynamicResource SfTint}" CornerRadius="6"/>
+    <Border Width="4" HorizontalAlignment="Left" Background="{DynamicResource SfAccent}" CornerRadius="2"/>
+    <Border Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+  </Grid>
+</ControlTemplate>

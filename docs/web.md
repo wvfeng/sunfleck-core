@@ -59,7 +59,7 @@ Emscripten 项目通过 `find_package(Sunfleck CONFIG REQUIRED)` 加载 SDK 后�
 
 ## DOM 编辑会话
 
-`web/text-input.js` 在获得焦点的 TextBox/SearchBox/TextArea/PasswordBox 上保留 `opacity: 0` 的 DOM input/textarea。它仍参与布局并能获得焦点，负责浏览器输入服务；不使用 `display:none`、`visibility:hidden` 或屏幕外定位。文字、选区、光标和组合输入下划线统一由 Web 的 FreeType/Canvas 路径绘制，因此焦点切换不再切换文字光栅化引擎。
+`web/text-input.js` 在获得焦点的 TextBox（含 AcceptsReturn 多行模式）/PasswordBox 上保留 `opacity: 0` 的 DOM input/textarea。它仍参与布局并能获得焦点，负责浏览器输入服务；不使用 `display:none`、`visibility:hidden` 或屏幕外定位。文字、选区、光标和组合输入下划线统一由 Web 的 FreeType/Canvas 路径绘制，因此焦点切换不再切换文字光栅化引擎。
 
 宿主通过 `FontFace` 加载核心使用的打包字体，为透明编辑器提供接近核心的输入法定位与浏览器编辑度量；编辑器的文本区域、行高及滚动位置跟随核心。C++ 从预加载虚拟 FS 读取字体字节，通过 Blob 交给 FontFace，已取消独立字体文件及第二次下载；.NET 从 `./font.ttf` 读取同一份字体字节并交给两个渲染路径。
 
@@ -172,7 +172,7 @@ $env:SUNFLECK_BROWSER_TEST_MODULES = "$PWD/out/web-test" # 已安装测试依赖
 
 发布目录为 `web/dotnet/bin/Release/net10.0/publish/wwwroot`。`tools/web/serve.py` 提供显式 Wasm MIME、gzip 和 `no-cache` 重验证，供本地部署验证使用，不是生产服务器。生产部署应原子替换同一版本的整套文件；目前共享 JS/字体没有内容哈希文件名，不应配置永久缓存。`asset-manifest.json` 可核对资源字节，字体仍须由项目方提供有分发许可的文件。独立 C++ 的 DOM FontFace 直接复用预加载字体字节，已取消第二次字体下载。
 
-访问 `?scenario=workspace` 可运行共享工作区示例，包含 SearchBox、列表、树、滚动容器、Dock 浮动、真实 HTTP 请求及取消。浮动视图可以拖动标题、从右下角调整尺寸、关闭，并在重新停靠后保留文字。主视图不再绘制无法控制浏览器窗口的原生标题按钮。
+访问 `?scenario=workspace` 可运行共享工作区示例，包含带占位提示和清除按钮的 TextBox、列表、树、滚动容器、Dock 浮动、真实 HTTP 请求及取消。浮动视图可以拖动标题、从右下角调整尺寸、关闭，并在重新停靠后保留文字。主视图不再绘制无法控制浏览器窗口的原生标题按钮。
 
 浮窗的最小化/最大化恢复尺寸与拖动起点分别保存，随 DPI 变化换算；最大化视图随主视图尺寸变化。Escape、失焦或 DPI 变化取消正在进行的移动/缩放，恢复手势开始前的位置和尺寸。DPI 变化时先取消手势并同步 DOM 几何，再计算新像素尺寸，避免把取消前的尺寸写回核心。最大化期间不移动或缩放浮窗，最小化期间不进行边角缩放。
 

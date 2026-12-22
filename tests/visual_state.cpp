@@ -7,8 +7,35 @@
 static void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 static ui_binding_value state(int n) { ui_binding_value v{}; v.kind = UI_VALUE_ENUM; v.integer = n; return v; }
 static ui_binding_value boolean(bool b) { ui_binding_value v{}; v.kind = UI_VALUE_BOOL; v.integer = b; return v; }
+static void grid_layer_input() {
+    int lower = 0, upper = 0;
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><Grid>"
+                  "<Button Id='lower' Content='Lower'/><Button Id='upper' Content='Upper'/>"
+                  "</Grid></Window>");
+    app.openWindow();
+    app.poll(0);
+    auto front = app.findFleckNode("upper"), back = app.findFleckNode("lower");
+    const auto count = +[](ui_node*,void* context) { ++*static_cast<int*>(context); };
+    check(ui_node_set_action(front.nativeHandle(),count,&upper)==UI_OK &&
+          ui_node_set_action(back.nativeHandle(),count,&lower)==UI_OK,"Grid button actions");
+    const auto b = front.nativeHandle()->bounds;
+    const int x = (b.left+b.right)/2, y = (b.top+b.bottom)/2;
+    const auto click = [&] {
+        check(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK &&
+              ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK,"Grid click");
+    };
+    click();
+    check(upper==1 && lower==0,"Later Grid child receives the click");
+    front.setPropertyValue(UI_PROPERTY_IS_HIT_TEST_VISIBLE,boolean(false));
+    app.poll(0);
+    click();
+    check(upper==1 && lower==1,"Grid click passes through excluded layer");
+}
+
 int main() {
     try {
+        grid_layer_input();
         sunfleck::App app(UI_SOFTWARE,true);
         app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Id='root' Spacing='10'><TextBox Id='first' Height='30'/><Button Id='second' Height='30' Content='Second'/></StackPanel></Window>");
         app.openWindow(); app.poll(0);
@@ -58,7 +85,7 @@ int main() {
         compiled.openWindow(); compiled.poll(0);
         auto shown=compiled.findFleckNode("shown");
         check(shown.nativeHandle()->bounds.right-shown.nativeHandle()->bounds.left > 200 && !shown.nativeHandle()->accepts_input(),"Collapsed Grid track removed; hit-test state survives resource");
-        for (const char* panel : {"StackPanel","Grid","Flex","WrapPanel","DockPanel","SplitView","Overlay","ScrollView"}) {
+        for (const char* panel : {"StackPanel","Grid","Flex","WrapPanel","DockPanel","SplitView","ScrollView"}) {
             app.refreshFleck(std::string("<Window xmlns='urn:sunfleck:v1'><")+panel+" Id='panel' Spacing='10'><TextBlock Id='gone' Visibility='Collapsed' Width='80' Height='40'/><TextBlock Id='kept' Width='60' Height='30'/></"+panel+"></Window>");
             for (unsigned dpi : {96u,144u,192u}) {
                 check(ui_host_resize(app.nativeHandle(),600,400,dpi)==UI_OK,"Visibility DPI resize"); app.poll(0);

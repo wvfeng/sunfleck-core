@@ -84,6 +84,7 @@ public:
     PropertyModel(const PropertyModel&) = delete;
     PropertyModel& operator=(const PropertyModel&) = delete;
     ui_model* nativeHandle() const noexcept { return model_; }
+    void setDataType(const char* type) { detail::check(ui_model_set_data_type(model_,type)); }
     void enableTextCollection() { detail::check(ui_model_enable_text_collection(model_)); }
     void addConverter(const char* name,ui_value_kind output,ui_binding_convert convert,void* context=nullptr) {
         detail::check(ui_model_add_converter(model_,name,output,convert,context));

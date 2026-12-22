@@ -9,6 +9,49 @@
 #include <limits>
 
 static void require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+static void retired_node_kinds() {
+    static_assert(UI_BUTTON == 6 && UI_WRAP_PANEL == 24 && UI_TOGGLE_BUTTON == 31);
+    sunfleck::App app(UI_SOFTWARE,true);
+
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    require(fleck::parse("<Window xmlns='urn:sunfleck:v1'><ToggleButton Id='toggle'/></Window>",page,diagnostic),
+            diagnostic.message);
+    const auto valid = fleck::compile_resource(page);
+    for (int slot : {5,23,29,30}) {
+        const auto retired = static_cast<ui_node_kind>(slot);
+        ui_node* node = nullptr;
+        require(ui_node_create(app.nativeHandle(),retired,&node)==UI_ERROR_INVALID_ARGUMENT && !node,
+                "Retired control cannot be created");
+        page.root.kind = retired;
+        const auto obsolete = fleck::compile_resource(page);
+        require(ui_app_load_fleck_resource(app.nativeHandle(),obsolete.data(),obsolete.size(),&diagnostic)!=UI_OK,
+                "Retired binary kind must not alias another control");
+    }
+    require(ui_app_load_fleck_resource(app.nativeHandle(),valid.data(),valid.size(),&diagnostic)==UI_OK,
+            diagnostic.message);
+    require(app.findFleckNode("toggle").nativeHandle()->kind==UI_TOGGLE_BUTTON,"ToggleButton keeps its kind");
+}
+
+static void grid_layers() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><Grid Id='layers' Padding='0'>"
+                  "<ProgressBar Id='progress' Value='65'/><TextBlock Id='caption' Text='65%'/>"
+                  "</Grid></Window>");
+    app.openWindow();
+    for (unsigned dpi : {96u,144u,192u}) {
+        require(ui_host_resize(app.nativeHandle(),600,300,dpi)==UI_OK,"Layered Grid resize");
+        app.poll(0);
+        const auto grid = app.findFleckNode("layers").nativeHandle()->bounds;
+        require(grid.right>grid.left && grid.bottom>grid.top,"Grid has visible bounds");
+        for (const char* id : {"progress","caption"}) {
+            const auto child = app.findFleckNode(id).nativeHandle()->bounds;
+            require(child.left==grid.left && child.top==grid.top &&
+                    child.right==grid.right && child.bottom==grid.bottom,"Default Grid layers share one cell");
+        }
+    }
+}
+
 static void grid_tracks() {
     const std::string xml = "<Window xmlns='urn:sunfleck:v1'><Grid Id='grid' RowDefinitions='20,*' ColumnDefinitions='Auto,2*,*' Padding='0' Spacing='2'><Border Id='auto' Width='30' Height='20'/><Border Id='span' Grid.Row='1' Grid.Column='1' Grid.ColumnSpan='2'/></Grid></Window>";
     fleck::Page page; ui_fleck_diagnostic diagnostic{};
@@ -547,7 +590,7 @@ static void unbounded_measurement() {
     auto style=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
     auto shape=builtin_themes[0].shape;
     sunfleck::App app(UI_SOFTWARE,true);
-    for (const char* container:{"StackPanel","Flex","Grid","WrapPanel","DockPanel","Border","Overlay","SplitView"}) {
+    for (const char* container:{"StackPanel","Flex","Grid","WrapPanel","DockPanel","Border","SplitView"}) {
         app.loadFleck("<Window xmlns='urn:sunfleck:v1'><"+std::string(container)+" Id='root' Padding='1.25' Spacing='0.5'><TextBlock Id='text' FontSize='24' Text='Long content needs a genuine unbounded constraint rather than an allocated star track.'/></"+container+"></Window>");
         auto* root=app.findFleckNode("root").nativeHandle();
         const auto measure=[&](double width,unsigned dpi=96) { return measure_tree_height(*root,width,style,shape,dpi); };
@@ -782,6 +825,8 @@ static void expander_layout_and_input() {
 
 int main() {
     try {
+        retired_node_kinds();
+        grid_layers();
         grid_tracks();
         shared_grid_sizes();
         sibling_z_order();
@@ -811,7 +856,7 @@ int main() {
         incremental_layout();
         sunfleck::App app(UI_SOFTWARE, true);
         auto xml = [](std::string content) { return "<Window xmlns='urn:sunfleck:v1' Width='400' Height='300'>" + content + "</Window>"; };
-        app.loadFleck(xml("<Overlay Id='root' Height='200'><TextBlock Id='text' Width='100' Height='20' Margin='10,20,30,40' HorizontalAlignment='Center' VerticalAlignment='Bottom'/></Overlay>"));
+        app.loadFleck(xml("<Grid Id='root' Height='200'><TextBlock Id='text' Width='100' Height='20' Margin='10,20,30,40' HorizontalAlignment='Center' VerticalAlignment='Bottom'/></Grid>"));
         app.openWindow(); app.poll(0);
         auto bounds = [&](const char* id) { return app.findFleckNode(id).nativeHandle()->bounds; };
         auto root = bounds("root"), text = bounds("text");

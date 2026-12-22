@@ -1,0 +1,5 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.ItemsFrame" TargetType="ItemsControl">
+  <Border Background="{DynamicResource SfSurface}" BorderBrush="{DynamicResource SfLine}" BorderThickness="1" CornerRadius="8" Padding="10">
+    <ItemsPresenter/>
+  </Border>
+</ControlTemplate>

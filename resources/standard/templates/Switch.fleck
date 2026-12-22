@@ -1,0 +1,15 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.Switch" TargetType="ToggleButton">
+  <Grid ColumnDefinitions="46,*">
+    <Grid Width="40" Height="22" VerticalAlignment="Center">
+      <Border CornerRadius="11" Background="{DynamicResource SfMuted}"/>
+      <Border Width="16" Height="16" Margin="3" HorizontalAlignment="Left" Background="#FFFFFF" CornerRadius="8"/>
+      <Grid Opacity="{TemplateBinding IsChecked}">
+        <Border CornerRadius="11" Background="{DynamicResource SfAccent}"/>
+        <Border Width="16" Height="16" Margin="3" HorizontalAlignment="Right" Background="{DynamicResource SfOnAccent}" CornerRadius="8"/>
+      </Grid>
+      <Border CornerRadius="11" Background="#33000000" Opacity="{TemplateBinding IsPressed}"/>
+      <Border CornerRadius="11" BorderBrush="{DynamicResource SfInk}" BorderThickness="1" Opacity="{TemplateBinding IsFocused}"/>
+    </Grid>
+    <ContentPresenter Grid.Column="1"/>
+  </Grid>
+</ControlTemplate>

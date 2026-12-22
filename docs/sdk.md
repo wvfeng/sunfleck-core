@@ -4,7 +4,7 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。同一版本同时发布 VS Code 和 Visual Studio 扩展。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.0.0 使用 API v5 和 Fleck 资源 v16。升级时需一起重建应用、语言绑定和页面。旧资源和旧生成页面会被明确拒绝。具体步骤见 [SDK 迁移](sdk-migration.md)。
+SDK 1.1.0 使用 API v5 和 Fleck 资源 v16。升级时需一起重建应用、语言绑定和页面。旧资源和旧生成页面会被明确拒绝。具体步骤见 [SDK 迁移](sdk-migration.md)。
 
 Windows x64 可在 MSVC 开发者终端中构建包含四种链接组合的 SDK。
 
@@ -91,7 +91,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.0.0 CONFIG REQUIRED)
+find_package(Sunfleck 1.1.0 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)

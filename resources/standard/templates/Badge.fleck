@@ -1,0 +1,5 @@
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:sunfleck:standard" Class="Standard.Badge" TargetType="ContentControl">
+  <Border Background="{DynamicResource SfTint}" Padding="{TemplateBinding Padding}" CornerRadius="10">
+    <ContentPresenter/>
+  </Border>
+</ControlTemplate>

@@ -1,5 +1,6 @@
 #include <sunfleck/fleck_page.hpp>
 #include "../src/ui_tree.h"
+#include "../src/fleck.h"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -223,7 +224,8 @@ void shared_editors()
 {
     sunfleck::App app(UI_SOFTWARE, true);
     sunfleck::PropertyModel model(app);
-    auto area = app.createNode(UI_TEXT_AREA), line = app.createNode(UI_TEXT_BOX);
+    auto area = app.createNode(UI_TEXT_BOX), line = app.createNode(UI_TEXT_BOX);
+    area.setAcceptsReturn(true);
     std::string value = "Initial";
     int writes = 0;
     model.property("Text", [&] { return value; }, [&](std::string next) { ++writes; value = std::move(next); });
@@ -549,10 +551,1127 @@ static void collection_bindings() {
     REQUIRE(view.groupCount()==0 && view.item(2)==rows.item(2));
 }
 
+static void native_template_properties()
+{
+    const std::string face=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.Frame" Namespace="urn:face" TargetType="Button">
+      <Border CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+              ClipToBounds="{TemplateBinding ClipToBounds}" IsHitTestVisible="{TemplateBinding IsHitTestVisible}"
+              Visibility="{TemplateBinding Visibility}" Opacity="{TemplateBinding Opacity}">
+        <TextBlock FontSize="{TemplateBinding FontSize}" Foreground="{TemplateBinding Foreground}" Text="OK"/>
+      </Border>
+    </ControlTemplate>)xml";
+    for (bool binary : {false,true}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        ui_fleck_diagnostic diagnostic{};
+        ui_fleck_resource_entry entry{"frame.fleck",face.data(),face.size()};
+        REQUIRE(ui_app_register_fleck_resources(app.nativeHandle(),&entry,1,&diagnostic)==UI_OK);
+        const std::string markup=R"xml(<Window xmlns="urn:sunfleck:v1" xmlns:f="urn:face">
+          <Button Id="host" Template="f:Frame" Padding="6" CornerRadius="9" ClipToBounds="true"
+                  IsHitTestVisible="false" FontSize="17" Foreground="#185792" Opacity="0.75"/>
+        </Window>)xml";
+        if (binary) {
+            fleck::Page page;
+            REQUIRE(fleck::parse(markup,page,diagnostic));
+            const auto resource=fleck::compile_resource(page);
+            REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),resource.data(),resource.size(),&diagnostic)==UI_OK);
+        } else app.loadFleck(markup);
+        app.openWindow();
+        app.poll(0);
+        auto host=app.findFleckNode("host"), frame=host.child(UI_VISUAL_TREE,0);
+        REQUIRE(frame.nativeHandle()->opacity==0.75 && frame.nativeHandle()->padding==6);
+        REQUIRE(frame.nativeHandle()->border.radius[0]==9 && !frame.nativeHandle()->hit_test_visible);
+        auto text=frame.child(UI_VISUAL_TREE,0);
+        for (auto target : {UI_PROPERTY_FONT_SIZE,UI_PROPERTY_FOREGROUND,UI_PROPERTY_CLIP_TO_BOUNDS,UI_PROPERTY_VISIBILITY}) {
+            auto child=(target==UI_PROPERTY_FONT_SIZE || target==UI_PROPERTY_FOREGROUND) ? text : frame;
+            REQUIRE(property_values::equal(child.propertyValue(target),host.propertyValue(target)));
+        }
+        ui_binding_value value{};
+        value.kind=UI_VALUE_DOUBLE;
+        value.number=0.25;
+        frame.setPropertyValue(UI_PROPERTY_OPACITY,value);
+        value.number=0.5;
+        host.setPropertyValue(UI_PROPERTY_OPACITY,value);
+        app.poll(0);
+        REQUIRE(frame.nativeHandle()->opacity==0.25);
+        frame.clearProperty(UI_PROPERTY_OPACITY);
+        app.poll(0);
+        REQUIRE(frame.nativeHandle()->opacity==0.5);
+    }
+}
+
+static void native_state_templates()
+{
+    for (const std::string kind : {"CheckBox","RadioButton","ToggleButton","Switch"}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        const std::string face = "<ControlTemplate xmlns='urn:sunfleck:v1' Class='Test.Face' Namespace='urn:face' TargetType='" + kind +
+            "'><Grid><Border Opacity='{TemplateBinding IsChecked}'/><ContentPresenter/></Grid></ControlTemplate>";
+        ui_fleck_resource_entry entry{"checked.fleck",face.data(),face.size()};
+        ui_fleck_diagnostic diagnostic{};
+        REQUIRE(ui_app_register_fleck_resources(app.nativeHandle(),&entry,1,&diagnostic)==UI_OK);
+        const std::string page = "<Window xmlns='urn:sunfleck:v1' xmlns:f='urn:face'><StackPanel><" + kind +
+            " Id='a' Template='f:Face'/><" + kind + " Id='b' Template='f:Face'/></StackPanel></Window>";
+        app.loadFleck(page);
+        app.openWindow();
+        app.poll(0);
+        auto a = app.findFleckNode("a"), b = app.findFleckNode("b");
+        auto mark = [](sunfleck::Node host) { return host.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0); };
+        auto first = mark(a), second = mark(b);
+        REQUIRE(first.nativeHandle()->opacity==0 && second.nativeHandle()->opacity==0);
+        REQUIRE(ui_node_set_value(a.nativeHandle(),1)==UI_OK);
+        app.poll(0);
+        REQUIRE(first.nativeHandle()->opacity==1 && second.nativeHandle()->opacity==0);
+        ui_binding_value local{};
+        local.kind=UI_VALUE_DOUBLE;
+        local.number=0.4;
+        first.setPropertyValue(UI_PROPERTY_OPACITY,local);
+        REQUIRE(ui_node_set_value(a.nativeHandle(),0)==UI_OK);
+        app.poll(0);
+        REQUIRE(first.nativeHandle()->opacity==0.4);
+        first.clearProperty(UI_PROPERTY_OPACITY);
+        app.poll(0);
+        REQUIRE(first.nativeHandle()->opacity==0 && mark(a).nativeHandle()==first.nativeHandle());
+    }
+}
+
+static void native_content_templates()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    const std::string buttonFace=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.ActionFace" Namespace="urn:face" TargetType="Button">
+      <Grid>
+        <Border Id="hover" Opacity="{TemplateBinding IsMouseOver}" IsHitTestVisible="false"/>
+        <Border Id="press" Opacity="{TemplateBinding IsPressed}" IsHitTestVisible="false"/>
+        <ContentPresenter/>
+      </Grid>
+    </ControlTemplate>)xml";
+    const std::string panelFace=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.PanelFace" Namespace="urn:face" TargetType="Expander">
+      <Border Opacity="{TemplateBinding IsExpanded}"><ContentPresenter/></Border>
+    </ControlTemplate>)xml";
+    const std::string contentFace=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.ContentFace" Namespace="urn:face" TargetType="ContentControl">
+      <Border Opacity="{TemplateBinding IsEnabled}"><ContentPresenter/></Border>
+    </ControlTemplate>)xml";
+    ui_fleck_resource_entry entries[]={{"action.fleck",buttonFace.data(),buttonFace.size()},
+        {"panel.fleck",panelFace.data(),panelFace.size()},{"content.fleck",contentFace.data(),contentFace.size()}};
+    ui_fleck_diagnostic diagnostic{};
+    for (const auto* face : {&buttonFace,&panelFace,&contentFace})
+        REQUIRE(ui_app_validate_fleck(app.nativeHandle(),face->data(),face->size(),&diagnostic)==UI_OK);
+    auto invalid=buttonFace;
+    invalid.replace(invalid.find("IsPressed"),9,"IsExpanded");
+    REQUIRE(ui_app_validate_fleck(app.nativeHandle(),invalid.data(),invalid.size(),&diagnostic)!=UI_OK);
+    invalid=buttonFace;
+    invalid.replace(invalid.find("IsPressed"),9,"IsChecked");
+    REQUIRE(ui_app_validate_fleck(app.nativeHandle(),invalid.data(),invalid.size(),&diagnostic)!=UI_OK);
+    REQUIRE(ui_app_register_fleck_resources(app.nativeHandle(),entries,3,&diagnostic)==UI_OK);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1" xmlns:f="urn:face"><StackPanel>
+      <Button Id="action" Template="f:ActionFace" Height="55" Content="Open">
+        <Button.ContentTemplateSelector><DataTemplate Key="Open"><TextBlock Text="Open item"/></DataTemplate></Button.ContentTemplateSelector>
+      </Button>
+      <Expander Id="panel" Template="f:PanelFace" Header="Details" IsExpanded="true">
+        <Expander.ContentTemplate><DataTemplate><TextBlock Text="Details body"/></DataTemplate></Expander.ContentTemplate>
+      </Expander>
+      <ContentControl Id="content" Template="f:ContentFace" Content="Sample"/>
+    </StackPanel></Window>)xml");
+    auto action=app.findFleckNode("action"),panel=app.findFleckNode("panel"),content=app.findFleckNode("content");
+    app.openWindow();
+    REQUIRE(ui_host_resize(app.nativeHandle(),800,600,96)==UI_OK);
+    app.poll(0);
+    auto child=[](sunfleck::Node node,unsigned i=0){return node.child(UI_VISUAL_TREE,i);};
+    auto frame=child(action), slot=child(frame,2), body=child(child(panel));
+    REQUIRE(child(slot).text()=="Open item" && child(body).text()=="Details body");
+    REQUIRE(child(panel).nativeHandle()->opacity==1 && child(content).nativeHandle()->opacity==1);
+    auto bounds=action.nativeHandle()->visible;
+    int x=(bounds.left+bounds.right)/2, y=(bounds.top+bounds.bottom)/2;
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_MOVE,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(child(frame).nativeHandle()->opacity==1 && child(frame,1).nativeHandle()->opacity==0);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(child(frame,1).nativeHandle()->opacity==1);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK);
+    action.setText("Other");
+    content.setEnabled(false);
+    ui_binding_value expanded{};
+    expanded.kind=UI_VALUE_BOOL;
+    REQUIRE(ui_node_set_property(panel.nativeHandle(),UI_PROPERTY_IS_EXPANDED,&expanded)==UI_OK);
+    app.poll(0);
+    REQUIRE(child(action).nativeHandle()==frame.nativeHandle() && child(frame,1).nativeHandle()->opacity==0);
+    REQUIRE(slot.childCount(UI_VISUAL_TREE)==0 && slot.text()=="Other");
+    REQUIRE(child(content).nativeHandle()->opacity==0 && child(panel).nativeHandle()->opacity==0);
+    expanded.integer=1;
+    REQUIRE(ui_node_set_property(panel.nativeHandle(),UI_PROPERTY_IS_EXPANDED,&expanded)==UI_OK);
+    app.poll(0);
+    REQUIRE(child(panel).nativeHandle()->opacity==1 && child(body).text()=="Details body");
+}
+
+static void content_templates()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel page(app), first(app), second(app);
+    std::string name="first", kind="Folder";
+    first.setDataType("Entry");
+    first.property("Name",[&]{return name;});
+    first.property("Kind",[&]{return kind;});
+    second.property("Name",[]{return std::string("second");});
+    second.property("Kind",[]{return std::string("File");});
+    ui_model* selected=first.nativeHandle();
+    page.property("Selected",[&]{return selected;});
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><StackPanel Id="root">
+      <StackPanel.Resources>
+        <DataTemplate DataType="Entry"><TextBlock Text="implicit"/></DataTemplate>
+      </StackPanel.Resources>
+      <ContentControl Id="details" Content="{Binding Selected}">
+        <ContentControl.ContentTemplateSelector Path="Kind">
+          <DataTemplate Key="Folder"><TextBlock Text="folder"/></DataTemplate>
+        </ContentControl.ContentTemplateSelector>
+        <ContentControl.ContentTemplate>
+          <DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+      <ContentPresenter Id="preview" Content="{Binding Selected}">
+        <ContentPresenter.ContentTemplateSelector Path="Kind">
+          <DataTemplate Key="Other"><TextBlock Text="other"/></DataTemplate>
+        </ContentPresenter.ContentTemplateSelector>
+      </ContentPresenter>
+      <ContentControl Id="label" Content="Open">
+        <ContentControl.ContentTemplateSelector>
+          <DataTemplate Key="Open"><TextBlock Text="open template"/></DataTemplate>
+        </ContentControl.ContentTemplateSelector>
+      </ContentControl>
+      <ContentControl Id="plain" Content="unchanged"/>
+    </StackPanel></Window>)xml");
+    auto details=app.findFleckNode("details"), preview=app.findFleckNode("preview"), label=app.findFleckNode("label");
+    app.findFleckNode("root").setDataContext(page.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto child=[](sunfleck::Node host){return host.child(UI_VISUAL_TREE,0);};
+    REQUIRE(child(details).text()=="folder" && child(preview).text()=="implicit");
+    REQUIRE(child(label).text()=="open template" && app.findFleckNode("plain").text()=="unchanged");
+    label.setText("Closed");
+    kind="File";
+    first.notify("Kind");
+    app.poll(0);
+    REQUIRE(label.childCount(UI_VISUAL_TREE)==0 && label.text()=="Closed");
+    REQUIRE(child(details).text()=="first");
+    details.setContentTemplateSelector([](void* context,uint64_t id,const char*,const ui_model* model,const char** key){
+        if (!id || context!=model) return UI_ERROR_INVALID_ARGUMENT;
+        *key="Folder";
+        return UI_OK;
+    },first.nativeHandle());
+    REQUIRE(child(details).text()=="folder");
+    details.setContentTemplateSelector(nullptr);
+    REQUIRE(child(details).text()=="first");
+    const auto id=child(details).nativeHandle()->debug_id;
+    name="updated";
+    first.notify("Name");
+    first.notify("Kind");
+    app.poll(0);
+    REQUIRE(child(details).text()=="updated" && child(details).nativeHandle()->debug_id==id);
+    selected=second.nativeHandle();
+    page.notify("Selected");
+    app.poll(0);
+    REQUIRE(child(details).text()=="second" && preview.childCount(UI_VISUAL_TREE)==0);
+    selected=nullptr;
+    page.notify("Selected");
+    app.poll(0);
+    REQUIRE(details.childCount(UI_VISUAL_TREE)==0);
+}
+
+static void container_style_triggers()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel model(app),rows(app);
+    bool busy=true;
+    std::string kind="File";
+    model.property("Busy",[&]{return busy;});
+    model.property("Kind",[&]{return kind;});
+    rows.enableTextCollection();
+    const char* labels[]={"row"};
+    ui_model* models[]={model.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    const auto xml=R"xml(<Window xmlns="urn:sunfleck:v1"><ListView Id="list" Height="120" ItemContainerStyle="Normal">
+      <ListView.Resources>
+        <Resource Key="Fade" Value="0.5"/>
+        <Style Key="Normal" TargetType="ListItem"><Setter Property="Opacity" Value="0.875"/></Style>
+        <Style Key="Active" TargetType="ListItem">
+          <Setter Property="Opacity" Value="{DynamicResource Fade}"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding Busy}" Value="true"><Setter Property="Opacity" Value="0.25"/></DataTrigger>
+            <Trigger Property="IsEnabled" Value="false"><Setter Property="Opacity" Value="0.125"/></Trigger>
+            <MultiTrigger>
+              <MultiTrigger.Conditions>
+                <Condition Property="IsEnabled" Value="false"/>
+                <Condition Property="IsHitTestVisible" Value="false"/>
+              </MultiTrigger.Conditions>
+              <Setter Property="Opacity" Value="0.0625"/>
+            </MultiTrigger>
+          </Style.Triggers>
+        </Style>
+      </ListView.Resources>
+      <ListView.ItemContainerStyleSelector Path="Kind">
+        <StyleCase Value="File" Style="Active"/>
+      </ListView.ItemContainerStyleSelector>
+    </ListView></Window>)xml";
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    REQUIRE(fleck::parse(xml,page,diagnostic));
+    const auto bytes=fleck::compile_resource(page);
+    REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),bytes.data(),bytes.size(),&diagnostic)==UI_OK);
+    auto list=app.findFleckNode("list");
+    list.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto row=list.child(UI_VISUAL_TREE,0);
+    REQUIRE(row.nativeHandle()->opacity==0.25);
+    list.setEnabled(false);
+    REQUIRE(row.nativeHandle()->opacity==0.125);
+    ui_binding_value hit{};
+    hit.kind=UI_VALUE_BOOL;
+    REQUIRE(ui_node_set_property(row.nativeHandle(),UI_PROPERTY_IS_HIT_TEST_VISIBLE,&hit)==UI_OK);
+    REQUIRE(row.nativeHandle()->opacity==0.0625);
+    REQUIRE(ui_node_clear_property(row.nativeHandle(),UI_PROPERTY_IS_HIT_TEST_VISIBLE)==UI_OK);
+    REQUIRE(row.nativeHandle()->opacity==0.125);
+    list.setEnabled(true);
+    REQUIRE(row.nativeHandle()->opacity==0.25);
+    busy=false;
+    model.notify("Busy");
+    REQUIRE(row.nativeHandle()->opacity==0.5);
+    ui_binding_value fade{};
+    fade.kind=UI_VALUE_DOUBLE;
+    fade.number=0.625;
+    list.setResource("Fade",fade);
+    REQUIRE(row.nativeHandle()->opacity==0.625);
+    fade.number=2;
+    REQUIRE(ui_node_set_resource(list.nativeHandle(),"Fade",&fade)==UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(row.nativeHandle()->opacity==0.625);
+    busy=true;
+    model.notify("Busy");
+    REQUIRE(row.nativeHandle()->opacity==0.25);
+    kind="Folder";
+    model.notify("Kind");
+    app.poll(0);
+    REQUIRE(row.nativeHandle()==list.child(UI_VISUAL_TREE,0).nativeHandle());
+    REQUIRE(row.nativeHandle()->opacity==0.875 && row.nativeHandle()->triggers.empty());
+    fade.number=0.75;
+    list.setResource("Fade",fade);
+    REQUIRE(row.nativeHandle()->opacity==0.875 && row.nativeHandle()->resource_references.empty());
+    kind="File";
+    model.notify("Kind");
+    app.poll(0);
+    REQUIRE(row.nativeHandle()->opacity==0.25);
+    busy=false;
+    model.notify("Busy");
+    REQUIRE(row.nativeHandle()->opacity==0.75);
+    std::vector<const char*> others(200,"other");
+    rows.spliceItems(1,0,others);
+    app.poll(0);
+    list.nativeHandle()->offset=list.nativeHandle()->scroll_limit;
+    binding_app_dirty(app.nativeHandle());
+    app.poll(0);
+    REQUIRE(list.nativeHandle()->first_realized>0);
+    for (auto* visible : list.nativeHandle()->children)
+        REQUIRE(visible->opacity==0.875 && visible->resource_references.empty() && visible->triggers.empty());
+    list.nativeHandle()->offset=0;
+    binding_app_dirty(app.nativeHandle());
+    app.poll(0);
+    REQUIRE(list.child(UI_VISUAL_TREE,0).nativeHandle()->opacity==0.75);
+}
+
+static void container_styles()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel model(app), rows(app);
+    std::string kind="File";
+    model.property("Kind",[&]{return kind;});
+    rows.enableTextCollection();
+    const char* labels[]={"one","two"};
+    ui_model* contexts[]={model.nativeHandle(),nullptr};
+    rows.spliceModels(0,0,labels,contexts);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+      <StackPanel.Resources>
+        <Style Key="Normal" TargetType="ListItem"><Setter Property="Opacity" Value="0.5"/></Style>
+        <Style Key="FileRow" TargetType="ListItem" BasedOn="{StaticResource Normal}">
+          <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Key="Title" TargetType="TextBlock"><Setter Property="Opacity" Value="0.25"/></Style>
+      </StackPanel.Resources>
+      <ListView Id="list" Height="100" ItemContainerStyle="{StaticResource Normal}">
+        <ListView.ItemContainerStyleSelector Path="Kind">
+          <StyleCase Value="File" Style="{StaticResource FileRow}"/>
+        </ListView.ItemContainerStyleSelector>
+      </ListView>
+      <ItemsControl Id="items">
+        <ItemsControl.ItemContainerStyleSelector Path="Kind">
+          <StyleCase Value="File" Style="Title"/>
+        </ItemsControl.ItemContainerStyleSelector>
+      </ItemsControl>
+    </StackPanel></Window>)xml");
+    auto list=app.findFleckNode("list"),items=app.findFleckNode("items");
+    list.setItemsSource(rows.nativeHandle());
+    items.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto* row=list.child(UI_VISUAL_TREE,0).nativeHandle();
+    auto* title=items.child(UI_VISUAL_TREE,0).nativeHandle();
+    REQUIRE(row->opacity==0.75 && title->opacity==0.25);
+    REQUIRE(list.child(UI_VISUAL_TREE,1).nativeHandle()->opacity==0.5);
+    ui_binding_value local{};
+    local.kind=UI_VALUE_DOUBLE;
+    local.number=0.125;
+    REQUIRE(ui_node_set_property(row,UI_PROPERTY_OPACITY,&local)==UI_OK);
+    kind="Folder";
+    model.notify("Kind");
+    app.poll(0);
+    REQUIRE(row==list.child(UI_VISUAL_TREE,0).nativeHandle() && row->opacity==0.125);
+    REQUIRE(title==items.child(UI_VISUAL_TREE,0).nativeHandle() && title->opacity==1);
+    REQUIRE(ui_node_clear_property(row,UI_PROPERTY_OPACITY)==UI_OK && row->opacity==0.5);
+    kind="File";
+    model.notify("Kind");
+    app.poll(0);
+    REQUIRE(row->opacity==0.75 && title->opacity==0.25);
+    auto choose = [](void* context,uint64_t identity,const char* label,const ui_model* data,const char** key) -> ui_result {
+        if (!identity || !label || !context) return UI_ERROR_INVALID_STATE;
+        *key = data ? nullptr : static_cast<const char*>(context);
+        return UI_OK;
+    };
+    char file[]="File";
+    list.setItemContainerStyleSelector(choose,file);
+    REQUIRE(row->opacity==0.5 && list.child(UI_VISUAL_TREE,1).nativeHandle()->opacity==0.75);
+    REQUIRE(ui_node_set_item_container_style_selector(list.nativeHandle(),choose,nullptr)==UI_ERROR_INVALID_STATE);
+    model.notify("Kind");
+    app.poll(0);
+    REQUIRE(row->opacity==0.5);
+    list.setItemContainerStyleSelector(nullptr);
+    REQUIRE(row->opacity==0.75 && list.child(UI_VISUAL_TREE,1).nativeHandle()->opacity==0.5);
+    items.setItemsSource(nullptr);
+    std::vector<const char*> more(200,"other");
+    rows.spliceItems(2,0,more);
+    app.poll(0);
+    list.nativeHandle()->offset=list.nativeHandle()->scroll_limit;
+    binding_app_dirty(app.nativeHandle());
+    app.poll(0);
+    REQUIRE(list.nativeHandle()->first_realized>0);
+    for (auto* current : list.nativeHandle()->children) REQUIRE(current->opacity==0.5);
+    list.nativeHandle()->offset=0;
+    binding_app_dirty(app.nativeHandle());
+    app.poll(0);
+    REQUIRE(list.child(UI_VISUAL_TREE,0).nativeHandle()->opacity==0.75);
+}
+
+static void multiline_text_box()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    ui_node* retired=nullptr;
+    REQUIRE(!ui_node_kind_is_valid(35) && !ui_node_kind_is_valid(36) && UI_TREE_VIEW==37);
+    REQUIRE(ui_node_create(app.nativeHandle(),static_cast<ui_node_kind>(35),&retired)==UI_ERROR_INVALID_ARGUMENT);
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    for (const std::string element : {"<TextArea/>","<SearchBox/>","<TextBox IsClearButtonEnabled='bad'/>","<PasswordBox PlaceholderText='no'/>",
+                                       "<PasswordBox AcceptsReturn='true'/>","<TextBox AcceptsReturn='bad'/>"}) {
+        REQUIRE(!fleck::parse("<Window xmlns='urn:sunfleck:v1'>"+element+"</Window>",page,diagnostic));
+    }
+    const std::string xml=R"xml(<Window xmlns="urn:sunfleck:v1">
+      <Window.Resources><Style Key="Notes" TargetType="TextBox">
+        <Setter Property="AcceptsReturn" Value="true"/>
+        <Setter Property="PlaceholderText" Value="Write notes"/>
+        <Setter Property="IsClearButtonEnabled" Value="true"/>
+      </Style></Window.Resources>
+      <StackPanel>
+        <TextBox Id="literal" Text="A&#10;B" AcceptsReturn="true"/>
+        <TextBox Id="styled" Text="A&#10;B" Style="Notes"/>
+        <TextBox Id="line" Style="Notes" AcceptsReturn="false" PlaceholderText="Find" IsClearButtonEnabled="true"/>
+      </StackPanel>
+    </Window>)xml";
+    REQUIRE(fleck::parse(xml,page,diagnostic));
+    const auto binary=fleck::compile_resource(page);
+    REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),binary.data(),binary.size(),&diagnostic)==UI_OK);
+    for (const char* id : {"literal","styled"}) {
+        auto editor=app.findFleckNode(id);
+        REQUIRE(editor.text()=="A\nB" && editor.propertyValue(UI_PROPERTY_ACCEPTS_RETURN).integer==1);
+        REQUIRE(ui_node_set_accepts_return(editor.nativeHandle(),0)==UI_ERROR_INVALID_ARGUMENT);
+        REQUIRE(editor.text()=="A\nB" && editor.propertyValue(UI_PROPERTY_ACCEPTS_RETURN).integer==1);
+    }
+    auto styled=app.findFleckNode("styled");
+    REQUIRE(std::string(styled.propertyValue(UI_PROPERTY_PLACEHOLDER_TEXT).string)=="Write notes");
+    REQUIRE(styled.propertyValue(UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED).integer);
+    auto line=app.findFleckNode("line");
+    REQUIRE(!line.propertyValue(UI_PROPERTY_ACCEPTS_RETURN).integer);
+    REQUIRE(line.propertyValue(UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED).integer);
+    REQUIRE(std::string(line.propertyValue(UI_PROPERTY_PLACEHOLDER_TEXT).string)=="Find" && line.text().empty());
+    line.setPlaceholderText("Search");
+    line.setIsClearButtonEnabled(false);
+    REQUIRE(std::string(line.propertyValue(UI_PROPERTY_PLACEHOLDER_TEXT).string)=="Search");
+    REQUIRE(!line.propertyValue(UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED).integer);
+    REQUIRE(ui_node_set_text(line.nativeHandle(),"A\nB")==UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(ui_node_set_accepts_return(line.nativeHandle(),2)==UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(ui_node_set_accepts_return(app.createNode(UI_PASSWORD_BOX).nativeHandle(),1)==UI_ERROR_INVALID_ARGUMENT);
+
+    auto single=xml;
+    single.replace(single.find("Text=\"A&#10;B\" AcceptsReturn=\"true\""),std::string("Text=\"A&#10;B\" AcceptsReturn=\"true\"").size(),"AcceptsReturn=\"false\"");
+    REQUIRE(ui_app_refresh_fleck(app.nativeHandle(),single.data(),single.size(),nullptr,&diagnostic)==UI_ERROR_INVALID_STATE);
+    REQUIRE(app.findFleckNode("literal").text()=="A\nB");
+
+    sunfleck::App data_app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel model(data_app);
+    model.property("Multi",[]{ return true; });
+    model.property("Hint",[]{ return std::string("Search files"); });
+    model.property("Draft",[]{ return std::string("A\nB"); });
+    const std::string bound=R"xml(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+      <TextBox Id="draft" PlaceholderText="{Binding Hint}" IsClearButtonEnabled="{Binding Multi}" Text="{Binding Draft, Mode=OneWay}" AcceptsReturn="{Binding Multi}"/>
+      <TextBox Id="fixed" Text="A&#10;B" AcceptsReturn="{Binding Multi}"/>
+    </StackPanel></Window>)xml";
+    REQUIRE(ui_app_load_fleck_with_model(data_app.nativeHandle(),bound.data(),bound.size(),model.nativeHandle(),nullptr,&diagnostic)==UI_OK);
+    REQUIRE(data_app.findFleckNode("draft").text()=="A\nB");
+    REQUIRE(std::string(data_app.findFleckNode("draft").propertyValue(UI_PROPERTY_PLACEHOLDER_TEXT).string)=="Search files");
+    REQUIRE(data_app.findFleckNode("draft").propertyValue(UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED).integer);
+    REQUIRE(data_app.findFleckNode("fixed").text()=="A\nB");
+}
+
+static void standard_resources()
+{
+    for (bool binary : {false,true}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        const std::string source=binary ? "sunfleck:Standard.Dark" : "sunfleck:Standard";
+        const auto xml=R"xml(<Window xmlns="urn:sunfleck:v1" xmlns:s="urn:sunfleck:standard" Height="520">
+          <Window.Resources><ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+              <ResourceDictionary Source=")xml"+source+R"xml("/>
+            </ResourceDictionary.MergedDictionaries>
+            <Resource Key="SfAccent" Value="#8A2044"/>
+            <Style Key="Large" TargetType="Button" BasedOn="{StaticResource SfAction}">
+              <Setter Property="Height" Value="48"/>
+            </Style>
+          </ResourceDictionary></Window.Resources>
+          <Border Id="card" Style="SfCard">
+            <StackPanel>
+              <Button Id="button" Style="Large" Content="Save" Padding="12"/>
+              <Button Id="quiet" Style="Large" Template="s:QuietAction" Content="Cancel"/>
+              <ToggleButton Id="toggle" Style="SfSwitch" Text="Enable workspace updates"/>
+              <ContentControl Style="SfNotice"><TextBlock Id="message" Text="Message"/></ContentControl>
+              <ItemsControl Id="items" Style="SfItemsFrame"><TextBlock Text="First"/></ItemsControl>
+              <ListView Id="list" ItemContainerStyle="SfListRow"/>
+            </StackPanel>
+          </Border>
+        </Window>)xml";
+        if (binary) {
+            fleck::Page page;
+            ui_fleck_diagnostic diagnostic{};
+            REQUIRE(fleck::parse(xml,page,diagnostic));
+            const auto bytes=fleck::compile_resource(page);
+            REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),bytes.data(),bytes.size(),&diagnostic)==UI_OK);
+        } else app.loadFleck(xml);
+        sunfleck::PropertyModel rows(app);
+        rows.enableTextCollection();
+        const char* names[]={"first"};
+        rows.spliceItems(0,0,names);
+        auto list=app.findFleckNode("list");
+        list.setItemsSource(rows.nativeHandle());
+        app.openWindow();
+        app.poll(0);
+        REQUIRE(list.child(UI_VISUAL_TREE,0).nativeHandle()->style_key=="SfListRow");
+        auto card=app.findFleckNode("card");
+        REQUIRE(card.nativeHandle()->border.background==(binary ? 0xff202934u : 0xffffffffu));
+        auto button=app.findFleckNode("button");
+        auto face=button.child(UI_VISUAL_TREE,0);
+        REQUIRE(button.nativeHandle()->height==48 && face.child(UI_VISUAL_TREE,4).nativeHandle()->padding==12);
+        REQUIRE(face.child(UI_VISUAL_TREE,0).nativeHandle()->border.background==0xff8a2044u);
+        REQUIRE(app.findFleckNode("quiet").child(UI_VISUAL_TREE,0).childCount(UI_VISUAL_TREE)==4);
+        button.setEnabled(false);
+        REQUIRE(button.nativeHandle()->opacity==0.5);
+        button.setEnabled(true);
+        REQUIRE(button.nativeHandle()->opacity==1);
+        auto items=app.findFleckNode("items");
+        REQUIRE(items.childCount(UI_LOGICAL_TREE)==1 && items.child(UI_LOGICAL_TREE,0).text()=="First");
+        REQUIRE(app.findFleckNode("message").text()=="Message");
+        auto toggle=app.findFleckNode("toggle");
+        auto track=toggle.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0);
+        REQUIRE(track.child(UI_VISUAL_TREE,2).nativeHandle()->opacity==0);
+        REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+        auto bounds=toggle.nativeHandle()->visible;
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,bounds.left+8,bounds.top+8)==UI_OK);
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,bounds.left+8,bounds.top+8)==UI_OK);
+        app.poll(0);
+        REQUIRE(toggle.value()==1 && track.child(UI_VISUAL_TREE,2).nativeHandle()->opacity==1);
+    }
+    for (const std::string body : {
+        "<Setter Property='Template' Value='s:Action'/><Setter Property='Template' Value='s:QuietAction'/>",
+        "<Trigger Property='IsEnabled' Value='false'><Setter Property='Template' Value='s:Action'/></Trigger>",
+        "<Setter Property='Template' Value='other:Action'/>"}) {
+        const auto xml="<Window xmlns='urn:sunfleck:v1' xmlns:s='urn:sunfleck:standard'><Window.Resources>"
+            "<Style TargetType='Button'>"+body+"</Style></Window.Resources><Button/></Window>";
+        fleck::Page page;
+        ui_fleck_diagnostic diagnostic{};
+        REQUIRE(!fleck::parse(xml,page,diagnostic));
+    }
+}
+
+static void navigation_templates()
+{
+    for (const std::string name : {"ComboBox","TabView","NavigationView","MenuBar","ToolBar"}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        unsigned clicks=0;
+        ui_command* raw=nullptr;
+        REQUIRE(ui_command_create(app.nativeHandle(),[](ui_node*,void* p){ ++*static_cast<unsigned*>(p); },&clicks,&raw)==UI_OK);
+        std::unique_ptr<ui_command,decltype(&ui_command_destroy)> command(raw,ui_command_destroy);
+        sunfleck::PropertyModel rows(app), first(app), second(app);
+        first.command("Execute",raw);
+        second.command("Execute",raw);
+        std::string kind="special";
+        first.property("Kind",[&]{return kind;});
+        second.property("Kind",[]{return std::string("plain");});
+        rows.enableTextCollection();
+        const char* labels[]={"A","B"};
+        ui_model* contexts[]={first.nativeHandle(),second.nativeHandle()};
+        rows.spliceModels(0,0,labels,contexts);
+        const bool bar = name=="ToolBar" || name=="MenuBar";
+        const bool combo = name=="ComboBox";
+        const std::string slot = name+(combo ? ".SelectionBoxItemTemplate" : ".ContentTemplate");
+        const auto item=name+".ItemTemplate";
+        std::string xml="<Window xmlns='urn:sunfleck:v1'><StackPanel><"+name+" Id='nav'><"+item+"><DataTemplate>";
+        xml+=bar ? "<Button Text='{Binding Kind}' Command='{Binding Execute}'/>" : "<TextBlock Text='{Binding Kind}'/>";
+        xml+="</DataTemplate></"+item+">";
+        if (!bar) {
+            xml+="<"+slot+"><DataTemplate><TextBlock Text='default'/></DataTemplate></"+slot+">"
+                 "<"+slot+"Selector Path='Kind'><DataTemplate Key='special'>"
+                 "<TextBlock Text='selected' Opacity='{TemplateBinding IsSelected}'/></DataTemplate></"+slot+"Selector>";
+        }
+        xml+="</"+name+"></StackPanel></Window>";
+        fleck::Page page;
+        ui_fleck_diagnostic diagnostic{};
+        REQUIRE(fleck::parse(xml,page,diagnostic));
+        const auto bytes=fleck::compile_resource(page);
+        REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),bytes.data(),bytes.size(),&diagnostic)==UI_OK);
+        auto nav=app.findFleckNode("nav");
+        nav.setItemsSource(rows.nativeHandle());
+        app.openWindow();
+        app.poll(0);
+        REQUIRE(nav.childCount(UI_VISUAL_TREE)==2);
+        auto a=nav.child(UI_VISUAL_TREE,0), b=nav.child(UI_VISUAL_TREE,1);
+        REQUIRE(a.child(UI_VISUAL_TREE,0).text()=="special");
+        REQUIRE(b.child(UI_VISUAL_TREE,0).text()=="plain");
+        if (bar) {
+            REQUIRE(a.nativeHandle()->kind==UI_CONTENT_PRESENTER);
+            auto button=a.child(UI_VISUAL_TREE,0);
+            REQUIRE(button.nativeHandle()->kind==UI_BUTTON);
+            const auto bounds=button.nativeHandle()->visible;
+            REQUIRE(bounds.right>bounds.left && bounds.bottom>bounds.top);
+            REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+            REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,bounds.left+4,bounds.top+4)==UI_OK);
+            REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,bounds.left+4,bounds.top+4)==UI_OK);
+            app.poll(0);
+            REQUIRE(clicks==1);
+            kind="updated";
+            first.notify("Kind");
+            app.poll(0);
+            REQUIRE(button.text()=="updated");
+            nav.setItemsSource(nullptr);
+            app.poll(0);
+            REQUIRE(nav.childCount(UI_LOGICAL_TREE)==0);
+            continue;
+        }
+        REQUIRE(a.nativeHandle()->kind==(combo ? UI_LIST_ITEM : UI_TAB_ITEM));
+        REQUIRE(a.childCount(UI_VISUAL_TREE)==2 && b.childCount(UI_VISUAL_TREE)==1);
+        auto header=a.child(UI_VISUAL_TREE,0);
+        auto selected=a.child(UI_VISUAL_TREE,1);
+        REQUIRE(selected.text()=="selected" && selected.nativeHandle()->opacity==1);
+        REQUIRE(selected.nativeHandle()->visible.right>selected.nativeHandle()->visible.left);
+        kind="plain";
+        first.notify("Kind");
+        app.poll(0);
+        REQUIRE(a.child(UI_VISUAL_TREE,1).text()=="default");
+        auto choose=[](void*,uint64_t,const char*,const ui_model*,const char** key)->ui_result {
+            *key="special";
+            return UI_OK;
+        };
+        if (combo) nav.setSelectionBoxItemTemplateSelector(choose);
+        else nav.setContentTemplateSelector(choose);
+        app.poll(0);
+        REQUIRE(a.child(UI_VISUAL_TREE,1).text()=="selected");
+        auto fail=[](void*,uint64_t,const char*,const ui_model*,const char**)->ui_result { return UI_ERROR_INVALID_STATE; };
+        auto set_selector=combo ? ui_node_set_selection_box_item_template_selector : ui_node_set_content_template_selector;
+        REQUIRE(set_selector(nav.nativeHandle(),fail,nullptr)==UI_ERROR_INVALID_STATE);
+        REQUIRE(a.child(UI_VISUAL_TREE,1).text()=="selected");
+        REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+        auto click=[&](ui_node* node){
+            const auto rect=node->visible;
+            REQUIRE(rect.right>rect.left && rect.bottom>rect.top);
+            REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,rect.left+4,rect.top+4)==UI_OK);
+            REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,rect.left+4,rect.top+4)==UI_OK);
+            app.poll(0);
+        };
+        if (combo) {
+            click(nav.nativeHandle());
+            REQUIRE(nav.nativeHandle()->expanded);
+            const auto preview=a.child(UI_VISUAL_TREE,1).nativeHandle()->visible;
+            REQUIRE(preview.bottom>preview.top && a.child(UI_VISUAL_TREE,0).nativeHandle()->visible.top>=preview.bottom);
+        }
+        click(b.nativeHandle());
+        REQUIRE(nav.nativeHandle()->value==1 && !nav.nativeHandle()->expanded);
+        REQUIRE(a.childCount(UI_VISUAL_TREE)==1 && b.childCount(UI_VISUAL_TREE)==2);
+        REQUIRE(b.child(UI_VISUAL_TREE,1).text()=="selected");
+        REQUIRE(a.child(UI_VISUAL_TREE,0).nativeHandle()==header.nativeHandle() && header.text()=="plain");
+        if (combo) nav.setSelectionBoxItemTemplateSelector(nullptr);
+        else nav.setContentTemplateSelector(nullptr);
+        REQUIRE(b.child(UI_VISUAL_TREE,1).text()=="default");
+        nav.setValue(0);
+        app.poll(0);
+        REQUIRE(a.childCount(UI_VISUAL_TREE)==2 && b.childCount(UI_VISUAL_TREE)==1);
+        rows.spliceItems(0,1,{});
+        app.poll(0);
+        REQUIRE(nav.childCount(UI_VISUAL_TREE)==1 && nav.child(UI_VISUAL_TREE,0).nativeHandle()==b.nativeHandle());
+        REQUIRE(b.childCount(UI_VISUAL_TREE)==2);
+    }
+}
+
+static void items_presenter()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel rows(app);
+    rows.enableTextCollection();
+    const char* labels[]={"one","two"};
+    rows.spliceItems(0,0,labels);
+    const std::string framed=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.Framed" Namespace="urn:view" TargetType="ItemsControl">
+      <Border Padding="4"><StackPanel><TextBlock Text="header"/><ItemsPresenter/></StackPanel></Border>
+    </ControlTemplate>)xml";
+    const std::string plain=R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.Plain" Namespace="urn:view" TargetType="ItemsControl">
+      <ItemsPresenter/>
+    </ControlTemplate>)xml";
+    ui_fleck_diagnostic diagnostic{};
+    for (const char* replacement : {"<Grid/>","<Grid><ItemsPresenter/><ItemsPresenter/></Grid>","<ItemsPresenter><Button/></ItemsPresenter>"}) {
+        auto invalid=plain;
+        invalid.replace(invalid.find("<ItemsPresenter/>"),17,replacement);
+        REQUIRE(ui_app_validate_fleck(app.nativeHandle(),invalid.data(),invalid.size(),&diagnostic)!=UI_OK);
+    }
+    ui_fleck_resource_entry entries[]={{"framed.fleck",framed.data(),framed.size()},{"plain.fleck",plain.data(),plain.size()}};
+    REQUIRE(ui_app_register_fleck_resources(app.nativeHandle(),entries,2,&diagnostic)==UI_OK);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1" xmlns:v="urn:view"><StackPanel>
+      <ItemsControl Id="items" Template="v:Framed" Spacing="5">
+        <ItemsControl.ItemsPanel><StackPanel Orientation="Horizontal"/></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate><DataTemplate><Border Width="35" Height="22"/></DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ItemsControl Id="fixed" Template="v:Plain"><TextBlock Text="first"/><TextBlock Text="second"/></ItemsControl>
+    </StackPanel></Window>)xml");
+    auto host=app.findFleckNode("items"), fixed=app.findFleckNode("fixed");
+    host.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    REQUIRE(fixed.childCount(UI_LOGICAL_TREE)==2 && fixed.child(UI_LOGICAL_TREE,1).text()=="second");
+    REQUIRE(ui_node_set_items_source(fixed.nativeHandle(),rows.nativeHandle())==UI_ERROR_INVALID_STATE);
+    auto fixedFirst=fixed.child(UI_LOGICAL_TREE,0);
+    auto extra=app.createNode(UI_TEXT_BLOCK);
+    REQUIRE(ui_node_append(fixed.nativeHandle(),extra.nativeHandle())==UI_OK);
+    ui_component* fixedOwner=nullptr;
+    REQUIRE(ui_node_get_component(fixed.nativeHandle(),&fixedOwner)==UI_OK);
+    for (auto frame : {"Framed","Plain"}) {
+        REQUIRE(ui_component_apply_template(fixedOwner,"urn:view",frame,&diagnostic)==UI_OK);
+        app.poll(0);
+        REQUIRE(fixed.childCount(UI_LOGICAL_TREE)==3);
+        REQUIRE(fixed.child(UI_LOGICAL_TREE,0).nativeHandle()==fixedFirst.nativeHandle());
+        REQUIRE(fixed.child(UI_LOGICAL_TREE,2).nativeHandle()==extra.nativeHandle());
+        REQUIRE(fixed.child(UI_LOGICAL_TREE,1).text()=="second");
+    }
+    REQUIRE(host.childCount(UI_LOGICAL_TREE)==2 && host.childCount(UI_VISUAL_TREE)==1);
+    auto first=host.child(UI_LOGICAL_TREE,0), second=host.child(UI_LOGICAL_TREE,1);
+    auto panel=host.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,1);
+    REQUIRE(panel.childCount(UI_VISUAL_TREE)==2 && panel.childCount(UI_LOGICAL_TREE)==0);
+    REQUIRE(panel.child(UI_VISUAL_TREE,0).nativeHandle()==first.nativeHandle());
+    REQUIRE(first.nativeHandle()->bounds.top==second.nativeHandle()->bounds.top);
+    REQUIRE(second.nativeHandle()->bounds.left-first.nativeHandle()->bounds.right==5);
+    ui_component* owner=nullptr;
+    REQUIRE(ui_node_get_component(host.nativeHandle(),&owner)==UI_OK);
+    REQUIRE(ui_component_apply_template(owner,"urn:view","Plain",&diagnostic)==UI_OK);
+    app.poll(0);
+    REQUIRE(host.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0).nativeHandle()==first.nativeHandle());
+    REQUIRE(ui_component_apply_template(owner,"urn:view","Missing",&diagnostic)!=UI_OK);
+    rows.spliceItems(0,1,{});
+    app.poll(0);
+    REQUIRE(host.childCount(UI_LOGICAL_TREE)==1 && host.child(UI_LOGICAL_TREE,0).nativeHandle()==second.nativeHandle());
+    host.setItemsSource(nullptr);
+    app.poll(0);
+    REQUIRE(host.childCount(UI_LOGICAL_TREE)==0 && host.childCount(UI_VISUAL_TREE)==1);
+    REQUIRE(ui_node_set_items(host.nativeHandle(),labels,2)==UI_OK);
+    REQUIRE(host.child(UI_LOGICAL_TREE,1).text()=="two");
+    auto manual=app.createNode(UI_TEXT_BLOCK);
+    REQUIRE(ui_node_append(host.nativeHandle(),manual.nativeHandle())==UI_OK);
+    REQUIRE(host.childCount(UI_LOGICAL_TREE)==3);
+    ui_node* parent=nullptr;
+    REQUIRE(ui_node_get_parent(manual.nativeHandle(),UI_LOGICAL_TREE,&parent)==UI_OK && parent==host.nativeHandle());
+    REQUIRE(ui_node_get_parent(manual.nativeHandle(),UI_VISUAL_TREE,&parent)==UI_OK &&
+            parent==host.child(UI_VISUAL_TREE,0).nativeHandle());
+}
+
+static void compiled_items_presenter()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel rows(app), item(app);
+    std::string kind="File";
+    item.property("Kind",[&]{return kind;});
+    rows.enableTextCollection();
+    const char* labels[]={"same"};
+    ui_model* models[]={item.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    fleck::Page page,face;
+    ui_fleck_diagnostic d{};
+    REQUIRE(fleck::parse(R"xml(<ControlTemplate xmlns="urn:sunfleck:v1" Class="Test.Face" Namespace="urn:items" TargetType="ItemsControl">
+      <Border><ItemsPresenter/></Border>
+    </ControlTemplate>)xml",face,d));
+    REQUIRE(fleck::parse(R"xml(<Window xmlns="urn:sunfleck:v1" xmlns:v="urn:items">
+      <ItemsControl Id="items" Template="v:Face">
+        <ItemsControl.ItemTemplateSelector Path="Kind">
+          <DataTemplate Key="File"><TextBlock Text="file"/></DataTemplate>
+          <DataTemplate Key="Folder"><TextBlock Text="folder"/></DataTemplate>
+        </ItemsControl.ItemTemplateSelector>
+      </ItemsControl>
+    </Window>)xml",page,d));
+    page.resources.push_back(std::move(face));
+    const auto bytes=fleck::compile_resource(page);
+    REQUIRE(ui_app_load_fleck_resource(app.nativeHandle(),bytes.data(),bytes.size(),&d)==UI_OK);
+    auto host=app.findFleckNode("items");
+    host.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto container=host.child(UI_LOGICAL_TREE,0);
+    REQUIRE(container.child(UI_VISUAL_TREE,0).text()=="file");
+    kind="Folder";
+    item.notify("Kind");
+    app.poll(0);
+    REQUIRE(host.child(UI_LOGICAL_TREE,0).nativeHandle()==container.nativeHandle());
+    REQUIRE(container.child(UI_VISUAL_TREE,0).text()=="folder");
+}
+
+static void item_panel_layout()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel rows(app), labels(app);
+    rows.enableTextCollection();
+    labels.enableTextCollection();
+    std::vector<const char*> many(100000,"row");
+    rows.spliceItems(0,0,many);
+    const char* names[]={"one","two","three"};
+    labels.spliceItems(0,0,names);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+      <ListView Id="staticList" Height="50">
+        <ListView.ItemsPanel><UniformGrid Columns="2"/></ListView.ItemsPanel>
+        <ListItem Text="first"/><ListItem Text="second"/>
+      </ListView>
+      <ItemsControl Id="stack" Height="50" Spacing="5">
+        <ItemsControl.ItemsPanel><StackPanel Orientation="Horizontal"/></ItemsControl.ItemsPanel>
+      </ItemsControl>
+      <ItemsControl Id="wrap" Width="115" Height="100" Spacing="4">
+        <ItemsControl.ItemsPanel><WrapPanel/></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate><DataTemplate><Border Width="48" Height="22"/></DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <ListView Id="list" Height="160" Spacing="4">
+        <ListView.ItemsPanel><UniformGrid Columns="3"/></ListView.ItemsPanel>
+      </ListView>
+    </StackPanel></Window>)xml");
+    auto stack=app.findFleckNode("stack"), wrap=app.findFleckNode("wrap"), list=app.findFleckNode("list");
+    stack.setItemsSource(labels.nativeHandle());
+    wrap.setItemsSource(labels.nativeHandle());
+    list.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    REQUIRE(ui_host_resize(app.nativeHandle(),800,600,96)==UI_OK);
+    app.poll(0);
+    auto box=[](sunfleck::Node host, unsigned index){return host.child(UI_VISUAL_TREE,index).nativeHandle()->visible;};
+    auto fixed=app.findFleckNode("staticList");
+    REQUIRE(box(fixed,1).left>box(fixed,0).left && box(fixed,1).top==box(fixed,0).top);
+    REQUIRE(box(stack,1).left>box(stack,0).left && box(stack,1).top==box(stack,0).top);
+    REQUIRE(box(wrap,1).left>box(wrap,0).left && box(wrap,2).top>box(wrap,0).top);
+    REQUIRE(box(list,2).left>box(list,1).left && box(list,2).top==box(list,0).top);
+    REQUIRE(box(list,3).top>box(list,0).top && box(list,3).left==box(list,0).left);
+    list.setValue(99999);
+    list.nativeHandle()->offset=list.nativeHandle()->scroll_limit;
+    binding_app_dirty(app.nativeHandle());
+    app.poll(0);
+    const auto count=list.childCount(UI_VISUAL_TREE);
+    REQUIRE(count>0 && count<64 && list.nativeHandle()->first_realized%3==0);
+    auto last=list.child(UI_VISUAL_TREE,count-1);
+    REQUIRE(last.itemIdentity()==rows.item(99999).first && last.nativeHandle()->is_selected_item());
+    REQUIRE(box(list,count-1).left==box(list,count-4).left);
+}
+
+static void multiple_grid_selection()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel first(app),second(app),rows(app),replacement(app);
+    first.property("Name",[]{return std::string("A");});
+    second.property("Name",[]{return std::string("B");});
+    rows.enableTextCollection();
+    replacement.enableTextCollection();
+    const char* labels[] = {"A","B"};
+    ui_model* models[] = {first.nativeHandle(),second.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    replacement.spliceModels(0,0,labels,models);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><DataGrid Id="grid" SelectionMode="Multiple">
+      <DataGrid.RowTemplate><Grid>
+        <Border Width="3" Visibility="{TemplateBinding IsSelected}" IsHitTestVisible="false"/>
+        <DataGridCellsPresenter/>
+      </Grid></DataGrid.RowTemplate>
+      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding Name}"/></DataGrid.Columns>
+    </DataGrid></Window>)xml");
+    auto grid = app.findFleckNode("grid");
+    grid.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    auto row = [&](unsigned i){return grid.child(UI_VISUAL_TREE,i);};
+    auto stripe = [&](unsigned i){
+        return row(i).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0).nativeHandle()->visibility==UI_VISIBLE;
+    };
+    auto click = [&](unsigned i){
+        const auto rect = row(i).nativeHandle()->visible;
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,rect.left+8,rect.top+8)==UI_OK);
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,rect.left+8,rect.top+8)==UI_OK);
+        app.poll(0);
+    };
+    const auto a=row(0).itemIdentity(), b=row(1).itemIdentity();
+    REQUIRE(!stripe(0) && !stripe(1));
+    click(0);
+    click(1);
+    REQUIRE(stripe(0) && stripe(1) && grid.isRowSelected(a) && grid.isRowSelected(b));
+    click(0);
+    grid.sortColumn(0,true);
+    app.poll(0);
+    REQUIRE(row(0).itemIdentity()==b && stripe(0) && !stripe(1));
+    REQUIRE(ui_collection_splice(rows.nativeHandle(),1,1,nullptr,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(!grid.isRowSelected(b) && !stripe(0));
+    click(0);
+    REQUIRE(grid.isRowSelected(a));
+    grid.setItemsSource(replacement.nativeHandle());
+    app.poll(0);
+    REQUIRE(!grid.isRowSelected(a) && !stripe(0));
+}
+
+static void row_template_states()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel first(app),second(app),rows(app);
+    std::string a="A", b="B";
+    first.property("Name",[&]{return a;},[&](std::string value){a=value;});
+    second.property("Name",[&]{return b;},[&](std::string value){b=value;});
+    rows.enableTextCollection();
+    const char* labels[] = {"A","B"};
+    ui_model* models[] = {first.nativeHandle(),second.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    ui_node* standalone=nullptr;
+    REQUIRE(ui_node_create(app.nativeHandle(),UI_DATA_GRID_ROW,&standalone)==UI_ERROR_INVALID_ARGUMENT);
+    ui_fleck_diagnostic diagnostic{};
+    const std::string invalid=R"xml(<Window xmlns="urn:sunfleck:v1"><DataGridRow/></Window>)xml";
+    REQUIRE(ui_app_validate_fleck(app.nativeHandle(),invalid.data(),invalid.size(),&diagnostic)!=UI_OK);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+      <StackPanel.Resources>
+        <Style Key="GridRow" TargetType="DataGridRow"><Setter Property="Opacity" Value="0.875"/></Style>
+      </StackPanel.Resources>
+      <DataGrid Id="grid" ItemContainerStyle="{StaticResource GridRow}">
+      <DataGrid.RowTemplate><Grid>
+        <Border Width="3" Background="#1682A7" Visibility="{TemplateBinding IsSelected}"/>
+        <Border Opacity="{TemplateBinding IsMouseOver}"/>
+        <Border Visibility="{TemplateBinding IsEditing}"/>
+        <Border Opacity="{TemplateBinding IsKeyboardFocusWithin}" IsHitTestVisible="false"/>
+        <Border Opacity="{TemplateBinding IsEnabled}" IsHitTestVisible="false"/>
+        <DataGridCellsPresenter/>
+      </Grid></DataGrid.RowTemplate>
+      <DataGrid.Columns><DataGridTemplateColumn Header="Name" Binding="{Binding Name}">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+        <DataGridTemplateColumn.CellEditingTemplate>
+          <DataTemplate><TextBox Text="{Binding Name, Mode=TwoWay}"/></DataTemplate>
+        </DataGridTemplateColumn.CellEditingTemplate>
+      </DataGridTemplateColumn></DataGrid.Columns>
+    </DataGrid></StackPanel></Window>)xml");
+    auto grid = app.findFleckNode("grid");
+    grid.setItemsSource(rows.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    REQUIRE(grid.child(UI_VISUAL_TREE,0).nativeHandle()->kind==UI_DATA_GRID_ROW);
+    REQUIRE(grid.child(UI_VISUAL_TREE,0).nativeHandle()->opacity==0.875);
+    auto part = [&](unsigned index,unsigned layer) {
+        return grid.child(UI_VISUAL_TREE,index).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,layer).nativeHandle();
+    };
+    REQUIRE(part(0,0)->visibility==UI_VISIBLE && part(1,0)->visibility==UI_HIDDEN);
+    REQUIRE(part(1,1)->opacity==0 && part(1,2)->visibility==UI_HIDDEN);
+    auto row = grid.child(UI_VISUAL_TREE,1);
+    const auto bounds = row.nativeHandle()->visible;
+    const int x=bounds.left+8, y=bounds.top+8;
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_MOVE,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(part(1,1)->opacity==1 && part(0,1)->opacity==0);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(part(1,0)->visibility==UI_VISIBLE && part(0,0)->visibility==UI_HIDDEN);
+    REQUIRE(part(1,2)->visibility==UI_VISIBLE);
+    REQUIRE(part(1,3)->opacity==1 && part(0,3)->opacity==0);
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_ESCAPE,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(part(1,2)->visibility==UI_HIDDEN);
+    grid.sortColumn(0,true);
+    app.poll(0);
+    REQUIRE(grid.child(UI_VISUAL_TREE,0).itemIdentity()==row.itemIdentity());
+    REQUIRE(part(0,4)->opacity==1);
+    grid.setEnabled(false);
+    app.poll(0);
+    REQUIRE(part(0,4)->opacity==0 && part(1,4)->opacity==0);
+    REQUIRE(part(0,0)->visibility==UI_VISIBLE && part(1,0)->visibility==UI_HIDDEN);
+}
+
+static void template_value_editing()
+{
+    for (const std::string control : {"CheckBox","ToggleButton","SpinBox","Slider"}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        sunfleck::PropertyModel item(app), items(app);
+        const bool boolean = control=="CheckBox" || control=="ToggleButton";
+        bool flag=false;
+        int number=0;
+        if (boolean) {
+            item.property("Field",[&]{return flag;},[&](bool value){flag=value;});
+        } else {
+            item.property("Field",[&]{return number;},[&](int value){number=value;});
+        }
+        items.enableTextCollection();
+        const char* labels[]={"row"};
+        ui_model* models[]={item.nativeHandle()};
+        items.spliceModels(0,0,labels,models);
+        const std::string xml=R"xml(<Window xmlns="urn:sunfleck:v1"><DataGrid Id="grid">
+          <DataGrid.Columns><DataGridTemplateColumn Header="Field" Binding="{Binding Field}">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate><TextBlock Text="{Binding Field}"/></DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+            <DataGridTemplateColumn.CellEditingTemplate>
+              <DataTemplate><Border><)xml"+control+R"xml( Value="{Binding Field, Mode=TwoWay}"/></Border></DataTemplate>
+            </DataGridTemplateColumn.CellEditingTemplate>
+          </DataGridTemplateColumn></DataGrid.Columns>
+        </DataGrid></Window>)xml";
+        app.loadFleck(xml);
+        auto grid=app.findFleckNode("grid");
+        grid.setItemsSource(items.nativeHandle());
+        app.openWindow();
+        app.poll(0);
+        REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+        auto row=grid.child(UI_VISUAL_TREE,0);
+        const int step=control=="Slider" ? 5 : 1;
+        for (auto action : {UI_HOST_ESCAPE,UI_HOST_ACTIVATE,UI_HOST_TAB}) {
+            const bool commit=action!=UI_HOST_ESCAPE;
+            const bool lostFocus=action==UI_HOST_TAB;
+            auto editor=row.beginCellEdit(0);
+            app.poll(0);
+            REQUIRE(editor.nativeHandle()->grid_cell_editor);
+            if (boolean) {
+                const auto bounds=editor.nativeHandle()->visible;
+                REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,bounds.left+4,bounds.top+4)==UI_OK);
+                REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,bounds.left+4,bounds.top+4)==UI_OK);
+                REQUIRE(editor.nativeHandle()->value==unsigned(!lostFocus));
+            } else {
+                REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_RIGHT,0)==UI_OK);
+                REQUIRE(editor.nativeHandle()->value==unsigned(number+step));
+            }
+            REQUIRE(flag==(lostFocus && boolean) && number==(lostFocus && !boolean ? step : 0));
+            if (lostFocus) row.focus();
+            else REQUIRE(ui_host_key_event(app.nativeHandle(),action,0)==UI_OK);
+            app.poll(0);
+            REQUIRE(!row.nativeHandle()->cell_edit);
+            REQUIRE(flag==(commit && boolean && !lostFocus));
+            REQUIRE(number==(commit && !boolean ? (lostFocus ? 2 : 1)*step : 0));
+        }
+    }
+}
+
+static void template_column_editing()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel item(app), items(app);
+    int count = 4;
+    std::string kind = "normal";
+    item.property("Count",[&]{return count;},[&](int value){count=value;});
+    item.property("Kind",[&]{return kind;});
+    items.enableTextCollection();
+    const char* labels[] = {"first"};
+    ui_model* models[] = {item.nativeHandle()};
+    items.spliceModels(0,0,labels,models);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><DataGrid Id="table">
+      <DataGrid.Columns><DataGridTemplateColumn Header="Count" Binding="{Binding Count}">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate><TextBlock Text="{Binding Count}"/></DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+        <DataGridTemplateColumn.CellEditingTemplate>
+          <DataTemplate><TextBox Text="{Binding Count, Mode=TwoWay}"/></DataTemplate>
+        </DataGridTemplateColumn.CellEditingTemplate>
+        <DataGridTemplateColumn.CellEditingTemplateSelector Path="Kind">
+          <DataTemplate Key="special"><Border><TextBox Text="{Binding Count, Mode=TwoWay}"/></Border></DataTemplate>
+        </DataGridTemplateColumn.CellEditingTemplateSelector>
+      </DataGridTemplateColumn></DataGrid.Columns>
+    </DataGrid></Window>)xml");
+    auto grid = app.findFleckNode("table");
+    grid.setItemsSource(items.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto row = grid.child(UI_VISUAL_TREE,0);
+    auto cell = [&] {return row.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0);};
+    REQUIRE(cell().text()=="4");
+    auto editor = row.beginCellEdit(0);
+    REQUIRE(editor.nativeHandle()==cell().nativeHandle() && editor.text()=="4");
+    auto type = [&](const wchar_t* draft) {
+        editor.nativeHandle()->text = draft;
+        binding_user_changed(*editor.nativeHandle(),UI_PROPERTY_TEXT);
+    };
+    type(L"12");
+    REQUIRE(count==4);
+    editor.finishCellEdit(false);
+    app.poll(0);
+    REQUIRE(cell().text()=="4" && count==4);
+    kind = "special";
+    editor = row.beginCellEdit(0);
+    REQUIRE(cell().child(UI_VISUAL_TREE,0).nativeHandle()==editor.nativeHandle());
+    type(L"invalid");
+    REQUIRE(ui_data_grid_finish_edit(editor.nativeHandle(),1)==UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(count==4 && row.nativeHandle()->cell_edit);
+    type(L"13");
+    editor.finishCellEdit(true);
+    app.poll(0);
+    REQUIRE(cell().text()=="13" && count==13 && !row.nativeHandle()->cell_edit);
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    const auto rect = row.nativeHandle()->visible;
+    REQUIRE(ui_host_pointer(app.nativeHandle(), UI_POINTER_DOWN,rect.left+10,rect.top+8)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(), UI_POINTER_UP,rect.left+10,rect.top+8)==UI_OK);
+    app.poll(0);
+    REQUIRE(row.nativeHandle()->cell_edit);
+    editor = cell().child(UI_VISUAL_TREE,0);
+    type(L"99");
+    REQUIRE(ui_host_key_event(app.nativeHandle(), UI_HOST_ESCAPE,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(count==13 && !row.nativeHandle()->cell_edit);
+    REQUIRE(ui_host_key_event(app.nativeHandle(), UI_HOST_ACTIVATE,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(row.nativeHandle()->cell_edit);
+    editor = cell().child(UI_VISUAL_TREE,0);
+    type(L"22");
+    row.focus();
+    app.poll(0);
+    REQUIRE(count==22 && cell().text()=="22" && !row.nativeHandle()->cell_edit);
+}
+
 int main(int argc, char** argv)
 {
     try {
         REQUIRE(argc == 3);
+        template_column_editing();
+        template_value_editing();
+        row_template_states();
+        native_template_properties();
+        native_state_templates();
+        native_content_templates();
+        content_templates();
+        container_style_triggers();
+        container_styles();
+        multiline_text_box();
+        standard_resources();
+        navigation_templates();
+        items_presenter();
+        compiled_items_presenter();
+        item_panel_layout();
+        multiple_grid_selection();
         std::ifstream xml_file(argv[1], std::ios::binary), binary_file(argv[2], std::ios::binary);
         xml.assign(std::istreambuf_iterator<char>(xml_file), {});
         binary.assign(std::istreambuf_iterator<char>(binary_file), {});

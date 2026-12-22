@@ -49,7 +49,8 @@ static int verify_modes(ui_app* app)
     const char* initial = "\xf0\x9f\x8c\xb1";
     return ui_node_create(app, UI_TEXT_BLOCK, &snapshot) != UI_OK ||
         ui_node_create(app, UI_TEXT_BOX, &editor) != UI_OK ||
-        ui_node_create(app, UI_TEXT_AREA, &mirror) != UI_OK ||
+        ui_node_create(app, UI_TEXT_BOX, &mirror) != UI_OK ||
+        ui_node_set_accepts_return(mirror, 1) != UI_OK ||
         ui_text_source_create(app, initial, &source) != UI_OK ||
         ui_node_bind_text(snapshot, source, UI_BIND_ONE_TIME) != UI_OK ||
         ui_node_bind_text(editor, source, UI_BIND_TWO_WAY) != UI_OK ||

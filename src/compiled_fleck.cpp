@@ -119,7 +119,7 @@ ui_result ui_fleck_add_node(ui_fleck_builder* builder, uint32_t parent, const ui
     auto& nodes = builder->nodes;
     if (!spec || nodes.size() >= UI_FLECK_NO_PARENT ||
         (nodes.empty() ? parent != UI_FLECK_NO_PARENT : parent >= nodes.size()) ||
-        spec->kind < UI_STACK_PANEL || spec->kind > UI_EXPANDER ||
+        !ui_node_kind_is_declarable(spec->kind) ||
         spec->dock < UI_DOCK_LEFT || spec->dock > UI_DOCK_BOTTOM ||
         !visual_layout::valid_metric(UI_PROPERTY_SPACING,spec->spacing) || !visual_layout::valid_metric(UI_PROPERTY_PADDING,spec->padding) ||
         spec->has_value > 1 || spec->weight > 1024) {

@@ -22,6 +22,8 @@ internal static unsafe partial class Native
     internal static extern Result GridWidth(nint grid,uint column,double width);
     [DllImport(Library, EntryPoint="ui_data_grid_sort_column", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SortColumn(nint grid,uint column,uint descending);
+    [DllImport(Library, EntryPoint="ui_data_grid_begin_edit", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result BeginEdit(nint row, uint column, out nint input);
     [DllImport(Library, EntryPoint="ui_data_grid_finish_edit", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result FinishEdit(nint cell,uint commit);
     [DllImport(Library, EntryPoint="ui_node_set_items_source", CallingConvention=CallingConvention.Cdecl)]
@@ -29,6 +31,8 @@ internal static unsafe partial class Native
     [DllImport(Library, EntryPoint="ui_node_set_item_template", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SetItemTemplate(nint node, [MarshalAs(UnmanagedType.LPUTF8Str)] string? label,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string? xml, nuint size);
+    [DllImport(Library, EntryPoint="ui_data_grid_is_selected", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result IsRowSelected(nint grid, ulong identity, out uint selected);
     [DllImport(Library, EntryPoint="ui_node_get_item_identity", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result GetItemIdentity(nint node, out ulong identity);
     [DllImport(Library, EntryPoint="ui_collection_set_view", CallingConvention=CallingConvention.Cdecl)]
@@ -68,6 +72,16 @@ public sealed partial class Node
     }
     public void SetColumnWidth(uint column,double width) => SunfleckException.Check(Native.GridWidth(Handle,column,width));
     public void SortColumn(uint column,bool descending=false) => App.CheckBindingResult(Native.SortColumn(Handle,column,descending ? 1u : 0u));
+    public bool IsRowSelected(ulong identity)
+    {
+        SunfleckException.Check(Native.IsRowSelected(Handle, identity, out var selected));
+        return selected != 0;
+    }
+    public Node BeginCellEdit(uint column)
+    {
+        App.CheckBindingResult(Native.BeginEdit(Handle, column, out var input));
+        return new Node(App, input);
+    }
     public void FinishCellEdit(bool commit) => App.CheckBindingResult(Native.FinishEdit(Handle,commit ? 1u : 0u));
     public void SetItemsSource(PropertyModel? source)
     {

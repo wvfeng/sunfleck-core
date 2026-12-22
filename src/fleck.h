@@ -32,6 +32,7 @@ struct Element {
     std::string id;
     std::string anchor;
     bool async_command = false;
+    bool editing_input = false; // Set only on the runtime copy of a cell editing template.
     std::vector<Binding> bindings;
     bool enabled = true;
     unsigned value = 0;
@@ -56,13 +57,16 @@ inline bool range_template(ui_node_kind kind) {
     return kind == UI_SLIDER || kind == UI_SPIN_BOX || kind == UI_PROGRESS_BAR;
 }
 inline bool supports_template(ui_node_kind kind) {
-    return kind == UI_BUTTON || kind == UI_ICON_BUTTON || kind == UI_HYPERLINK ||
+    return kind == UI_BUTTON || kind == UI_CONTENT_CONTROL || kind == UI_EXPANDER || kind == UI_ITEMS_CONTROL ||
+        kind == UI_HYPERLINK ||
         kind == UI_LIST_ITEM || range_template(kind) || devtools::boolean_target(kind);
 }
 inline bool native_template(const Element& node) {
     return node.type_name.empty() && !node.template_name.empty() &&
         supports_template(node.kind);
 }
+inline constexpr auto cell_editor_error = "Cell editing requires one TwoWay binding on TextBox.Text or CheckBox, ToggleButton, Slider, SpinBox.Value";
+bool prepare_cell_editor(Element& root);
 struct Page {
     std::vector<Page> resources;
     std::string component_manifest;

@@ -4,54 +4,54 @@
     <TabItem Text="Theme">
       <ScrollView>
         <TextBlock Text="Sunfleck 组件展厅 · 主题和命令"/>
-        <Card>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="ComboBox / Switch - Appearance"/>
           <ComboBox Id="theme"><ListItem Text="Fluent 2"/><ListItem Text="Material 3"/><ListItem Text="Radix Themes"/><ListItem Text="Apple Liquid Glass"/><ListItem Text="Sunfleck Lite"/></ComboBox>
           <Switch Id="dark" Text="Dark appearance"/>
           <Switch Id="compact" Text="Compact density"/>
-        </Card>
-        <Card>
-          <Label Text="Card / Button - Counter commands"/>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
+          <Label Text="Border / Button - Counter commands"/>
           <TextBlock Id="count" Text="Count: 0"/>
           <Button Id="increment" Content="Increment via Command"/>
           <Button Id="reset" Content="Reset counter"/>
-        </Card>
+        </StackPanel></Border>
       </ScrollView>
     </TabItem>
     <TabItem Text="Layout">
       <ScrollView>
         <StackPanel Spacing="10" Padding="6">
           <Panel><TextBlock Text="StackPanel → Panel → TextBlock"/></Panel>
-          <Card>
-            <Label Text="Flex / Badge / Button"/>
-            <Flex><Badge Text="Fixed" Width="100" Weight="0"/><Button Content="Growing Flex item"/></Flex>
-          </Card>
-          <Card>
-            <Label Text="Grid / Card"/>
-            <Grid ColumnDefinitions="130,*"><Card Width="130" Weight="0"><TextBlock Text="Fixed track"/></Card><TextBlock Grid.Column="1" Text="Star track"/></Grid>
-          </Card>
-          <Card>
+          <Border Padding="8" Background="#14788898"><StackPanel>
+            <Label Text="Flex / Border / Button"/>
+            <Flex><Border Width="100" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Fixed"/></Border><Button Content="Growing Flex item"/></Flex>
+          </StackPanel></Border>
+          <Border Padding="8" Background="#14788898"><StackPanel>
+            <Label Text="Grid / Border"/>
+            <Grid ColumnDefinitions="130,*"><Border Width="130" Weight="0" Padding="8" Background="#14788898"><StackPanel><TextBlock Text="Fixed track"/></StackPanel></Border><TextBlock Grid.Column="1" Text="Star track"/></Grid>
+          </StackPanel></Border>
+          <Border Padding="8" Background="#14788898"><StackPanel>
             <Label Text="WrapPanel"/>
             <WrapPanel><Button Content="Wrap A" Width="300"/><Button Content="Wrap B" Width="300"/><Button Content="Wrap C" Width="300"/></WrapPanel>
-          </Card>
-          <Card>
+          </StackPanel></Border>
+          <Border Padding="8" Background="#14788898"><StackPanel>
             <Label Text="DockPanel"/>
-            <DockPanel><Badge Text="Dock Bottom" Dock="Bottom"/><TextBlock Text="Remaining area"/></DockPanel>
-          </Card>
-          <Card>
+            <DockPanel><Border Dock="Bottom" Padding="4" Background="#332688B0"><TextBlock Text="Dock Bottom"/></Border><TextBlock Text="Remaining area"/></DockPanel>
+          </StackPanel></Border>
+          <Border Padding="8" Background="#14788898"><StackPanel>
             <Label Text="SplitView"/>
             <SplitView Value="40"><TextBlock Text="Drag the divider"/><TextBlock Text="Right pane"/></SplitView>
-          </Card>
-          <Card>
-            <Label Text="Overlay / ProgressBar"/>
-            <Overlay><ProgressBar Value="65"/><TextBlock Text="Overlay"/></Overlay>
-          </Card>
+          </StackPanel></Border>
+          <Border Padding="8" Background="#14788898"><StackPanel>
+            <Label Text="Grid / ProgressBar"/>
+            <Grid><ProgressBar Value="65"/><TextBlock Text="65%"/></Grid>
+          </StackPanel></Border>
         </StackPanel>
       </ScrollView>
     </TabItem>
     <TabItem Text="Inputs">
       <ScrollView>
-        <Card>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="ToolBar / InfoBar - Click an action"/>
           <ToolBar>
             <Button Id="icon_button" Text="Button"/>
@@ -59,14 +59,14 @@
             <Hyperlink Id="link" Text="Hyperlink: show message"/>
           </ToolBar>
           <InfoBar Id="notice" Text="Try the toolbar or submit a search."/>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="CheckBox / Switch / RadioButton"/>
           <CheckBox Text="CheckBox"/>
           <Switch Text="Switch"/>
           <Flex><RadioButton Text="First" Value="1"/><RadioButton Text="Second"/></Flex>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="SpinBox / Slider / ProgressBar"/>
           <Label Text="SpinBox - Adjust the number"/>
           <SpinBox Value="12"/>
@@ -76,103 +76,103 @@
           <ProgressBar Id="progress" Value="35"/>
           <Label Text="Separator"/>
           <Separator/>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Label / TextBox - Click the label to focus"/>
           <Label Text="Click this label to focus the editor" Anchor="editor"/>
           <TextBox Id="editor" Text="Edit this text / 编辑"/>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="TextBox - TwoWay and OneTime bindings"/>
           <TextBlock Text="TwoWay: edit either field to update both"/>
           <TextBox Id="bound_editor"/>
           <TextBox Id="bound_peer"/>
           <TextBlock Text="OneTime snapshot:"/>
           <TextBlock Id="snapshot"/>
-        </Card>
-        <Card>
-          <Label Text="PasswordBox / TextArea / SearchBox"/>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
+          <Label Text="PasswordBox / TextBox"/>
           <Label Text="PasswordBox"/>
           <PasswordBox Text="Secret"/>
-          <Label Text="TextArea"/>
-          <TextArea Text="First line&#10;第二行"/>
-          <Label Text="SearchBox - Submit to update the InfoBar"/>
-          <SearchBox Id="search"/>
-        </Card>
-        <Card>
+          <Label Text="TextBox (multiline)"/>
+          <TextBox AcceptsReturn="true" Text="First line&#10;第二行"/>
+          <Label Text="Search - Submit to update the InfoBar"/>
+          <TextBox Id="search" PlaceholderText="Search" IsClearButtonEnabled="true"/>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Image / Icon"/>
           <Flex><Image Id="sample_image" Width="80" Weight="0"/><Image Id="sample_icon"/></Flex>
-        </Card>
+        </StackPanel></Border>
       </ScrollView>
     </TabItem>
     <TabItem Text="Data">
       <ScrollView>
-        <Card>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="ComboBox / ListItem"/>
           <ComboBox><ListItem Text="Alpha"/><ListItem Text="Beta"/><ListItem Text="Gamma"/></ComboBox>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="ListView / ListItem"/>
           <ListView><ListItem Text="List Alpha"/><ListItem Text="List Beta"/><ListItem Text="List Gamma"/></ListView>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="ItemsControl"/>
           <ItemsControl Id="items"/>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="TreeView / TreeItem"/>
           <TreeView><TreeItem Text="level 1, item 1" Value="1"><TreeItem Text="level 2, item 1"/><TreeItem Text="level 2, item 2"/><TreeItem Text="level 2, item 3"/></TreeItem><TreeItem Text="level 1, item 2"><TreeItem Text="level 2, item 1"/></TreeItem><TreeItem Text="level 1, item 3"/></TreeView>
-        </Card>
-        <Card>
-          <Label Text="DataGrid / Badge / TextBox"/>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
+          <Label Text="DataGrid / Border / TextBox"/>
           <TextBlock Text="DataGrid: scroll and click a value to edit"/>
           <DataGrid Id="table">
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 01" Width="90" Weight="0"/><TextBox Grid.Column="1" Id="cell" Text="Editable value 1"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 02" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 2"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 03" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 3"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 04" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 4"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 05" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 5"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 06" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 6"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 07" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 7"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 08" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 8"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 09" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 9"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 10" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 10"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 11" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 11"/></Grid>
-            <Grid ColumnDefinitions="90,*"><Badge Text="Row 12" Width="90" Weight="0"/><TextBox Grid.Column="1" Text="Editable value 12"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 01"/></Border><TextBox Grid.Column="1" Id="cell" Text="Editable value 1"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 02"/></Border><TextBox Grid.Column="1" Text="Editable value 2"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 03"/></Border><TextBox Grid.Column="1" Text="Editable value 3"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 04"/></Border><TextBox Grid.Column="1" Text="Editable value 4"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 05"/></Border><TextBox Grid.Column="1" Text="Editable value 5"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 06"/></Border><TextBox Grid.Column="1" Text="Editable value 6"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 07"/></Border><TextBox Grid.Column="1" Text="Editable value 7"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 08"/></Border><TextBox Grid.Column="1" Text="Editable value 8"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 09"/></Border><TextBox Grid.Column="1" Text="Editable value 9"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 10"/></Border><TextBox Grid.Column="1" Text="Editable value 10"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 11"/></Border><TextBox Grid.Column="1" Text="Editable value 11"/></Grid>
+            <Grid ColumnDefinitions="90,*"><Border Width="90" Weight="0" Padding="4" Background="#332688B0"><TextBlock Text="Row 12"/></Border><TextBox Grid.Column="1" Text="Editable value 12"/></Grid>
           </DataGrid>
-        </Card>
+        </StackPanel></Border>
       </ScrollView>
     </TabItem>
     <TabItem Text="Overlays">
       <ScrollView>
-        <Card>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="MenuBar / ComboBox - Open Actions"/>
           <MenuBar><ComboBox Id="menu" Text="Actions"><ListItem Text="Show dialog"/><ListItem Text="Show popup"/></ComboBox></MenuBar>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Popup - Click the button to toggle"/>
           <Button Id="show_popup" Content="Toggle popup"/>
           <Popup Id="popup" Anchor="show_popup"><InfoBar Text="Popup content"/></Popup>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Tooltip / ContextMenu - Hover or right-click"/>
           <Button Id="target" Content="Hover or right-click"/>
           <Tooltip Anchor="target"><TextBlock Text="Tooltip from an anchor reference"/></Tooltip>
           <ContextMenu Id="context" Anchor="target"><Button Id="close_context" Content="Close context menu"/></ContextMenu>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Dialog - Open and dismiss"/>
           <Button Id="show_dialog" Content="Open modal dialog"/>
           <Dialog Id="dialog"><TextBlock Text="Modal dialog"/><Button Id="close_dialog" Content="Close"/></Dialog>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="Spinner"/>
           <Spinner/>
-        </Card>
-        <Card>
+        </StackPanel></Border>
+        <Border Padding="8" Background="#14788898"><StackPanel>
           <Label Text="TabView / TabItem"/>
           <TabView Id="tabs"><TabItem Text="Overview"><TextBlock Text="First tab page"/></TabItem><TabItem Text="Details"><TextBlock Text="Second tab page"/></TabItem></TabView>
-        </Card>
+        </StackPanel></Border>
       </ScrollView>
     </TabItem>
     <TabItem Text="Dock">
@@ -187,12 +187,12 @@
       <DockHost Id="dock">
         <DockSplit Orientation="Horizontal" Ratio="50">
           <DockSplit Orientation="Vertical" Ratio="50">
-            <DockGroup><DockTool Id="dock_explorer" Title="Explorer"><TextArea Text="Project files and folders"/></DockTool></DockGroup>
-            <DockGroup><DockTool Id="dock_output" Title="Output"><TextArea Text="Build completed successfully."/></DockTool></DockGroup>
+            <DockGroup><DockTool Id="dock_explorer" Title="Explorer"><TextBox AcceptsReturn="true" Text="Project files and folders"/></DockTool></DockGroup>
+            <DockGroup><DockTool Id="dock_output" Title="Output"><TextBox AcceptsReturn="true" Text="Build completed successfully."/></DockTool></DockGroup>
           </DockSplit>
           <DockGroup>
-            <DockDocument Id="dock_editor_a" Title="Editor A"><TextArea Text="Edit this document, then float or move its tab."/></DockDocument>
-            <DockDocument Id="dock_editor_b" Title="Editor B"><TextArea Text="A second document with independent content."/></DockDocument>
+            <DockDocument Id="dock_editor_a" Title="Editor A"><TextBox AcceptsReturn="true" Text="Edit this document, then float or move its tab."/></DockDocument>
+            <DockDocument Id="dock_editor_b" Title="Editor B"><TextBox AcceptsReturn="true" Text="A second document with independent content."/></DockDocument>
           </DockGroup>
         </DockSplit>
       </DockHost>

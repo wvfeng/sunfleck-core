@@ -1,0 +1,13 @@
+<ResourceDictionary xmlns="urn:sunfleck:v1" xmlns:std="urn:sunfleck:standard">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="sunfleck:Standard"/>
+  </ResourceDictionary.MergedDictionaries>
+  <Resource Key="SfSurface" Value="#202934"/>
+  <Resource Key="SfInk" Value="#E8EFF5"/>
+  <Resource Key="SfMuted" Value="#93A9BC"/>
+  <Resource Key="SfLine" Value="#405467"/>
+  <Resource Key="SfAccent" Value="#59D6DE"/>
+  <Resource Key="SfOnAccent" Value="#102B33"/>
+  <Resource Key="SfTint" Value="#173E48"/>
+  <Resource Key="SfAccentInk" Value="#97EDF4"/>
+</ResourceDictionary>

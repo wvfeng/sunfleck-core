@@ -215,6 +215,8 @@ struct ui_app : ui_window_context, ui_window_session {
     unsigned window_callback_depth = 0;
     bool polling = false;
     bool has_pending_items = false;
+    uint64_t requested_edit_row = 0;
+    uint32_t requested_edit_column = 0;
     docking::Theme theme_resource;
     std::map<std::string,BindingValue> application_resources, theme_values;
     std::map<std::string, docking::Skin> dock_skins;
@@ -445,6 +447,7 @@ struct ui_app : ui_window_context, ui_window_session {
         node.value = value;
         if (node.items_source && devtools::indexed(node.kind) && value < node.item_count()) {
             node.selected_identity = node.items_source->collection->items[value].identity;
+            if (node.kind == UI_COMBO_BOX || node.selection_templates) queue_items_refresh(node);
         }
         binding_user_changed(node, UI_PROPERTY_VALUE);
         if (node.component && fleck::range_template(node.kind))
@@ -578,20 +581,40 @@ struct ui_app : ui_window_context, ui_window_session {
             if (auto* scope = target->focus_scope()) scope->logical_focus_id = target->debug_id;
     }
 
-    void activate_node(ui_node& node)
+    void activate_node(ui_node& node, std::optional<int> pointer_column_x = std::nullopt)
     {
         if (!node.is_enabled() || !node.is_visible() || node.action_busy() || activation_handled(node)) { return; }
         if (!node.is_enabled() || !node.is_visible() || closing) return;
         if (node.kind == UI_COMBO_BOX) {
             node.expanded = !node.expanded;
             dirty = true;
-        } else if (node.kind == UI_LIST_ITEM || node.kind == UI_TAB_ITEM) {
+        } else if (is_list_item_or_row(node.kind) || node.kind == UI_TAB_ITEM) {
             if (node.parent) {
                 auto& parent = *node.parent;
                 const auto index = std::find(parent.children.begin(), parent.children.end(), &node);
                 parent.expanded = false;
                 if (parent.kind == UI_COMBO_BOX) {
                     assign_focus(&parent);
+                }
+                if (parent.table && parent.table->multiple && node.collection_item_id) {
+                    auto& selected = parent.table->selected_rows;
+                    if (!selected.erase(node.collection_item_id)) selected.insert(node.collection_item_id);
+                }
+                if (parent.table && node.kind == UI_DATA_GRID_ROW && node.local_data_context) {
+                    auto& table = *parent.table;
+                    parent.selected_identity = node.collection_item_id;
+                    double left = table.left;
+                    for (uint32_t i = table.first; i < table.first + table.visible; ++i) {
+                        const auto& column = table.columns[i];
+                        const auto right = left + column.width * dpi / 96.0;
+                        const bool hit = !pointer_column_x || (*pointer_column_x >= left && *pointer_column_x < right);
+                        if (hit && (column.edit_template || !column.edit_templates.empty())) {
+                            requested_edit_row = node.debug_id;
+                            requested_edit_column = i;
+                            break;
+                        }
+                        left = right;
+                    }
                 }
                 invoke(parent, parent.first_realized + static_cast<unsigned>(index - parent.children.begin()));
             }
@@ -608,7 +631,7 @@ struct ui_app : ui_window_context, ui_window_session {
             };
             clear_selection(clear_selection, *tree);
             node.tree_selected = true;
-            node.expanded = (node.items_source ? node.item_count() > 0 : !node.children.empty()) && !node.expanded;
+            node.expanded = node.item_count() > 0 && !node.expanded;
             if (node.items_source) queue_items_refresh(node);
             invoke(node, node.expanded);
         } else if (node.kind == UI_SPIN_BOX) {
@@ -858,13 +881,22 @@ struct ui_app : ui_window_context, ui_window_session {
             } else if (node.kind == UI_SLIDER) {
                 update_drag_value(node, x, y);
             } else {
-                activate_node(node);
+                activate_node(node, x);
             }
         }
     }
 
+    bool over_clear_button(const ui_node& node, int x, int y) const
+    {
+        if (!node.is_clear_button_enabled || node.text.empty() || node.hosted_editor.composing ||
+            !node.is_enabled() || !node.is_visible() || !contains(node.visible, x, y)) return false;
+        const auto point = layout_point(node, x, y);
+        return contains(node.clear_button_hit, int(std::floor(point.x)), int(std::floor(point.y)));
+    }
+
     void update_drag_value(ui_node& node, int x, int y)
     {
+        if (node.clearing_text) return;
         if (node.table && node.table->resizing_column>=0) {
             auto& table=*node.table;
             auto width=std::clamp(table.resize_width+(x-table.resize_origin)*96.0/dpi,16.0,visual_layout::maximum_extent);
@@ -937,7 +969,7 @@ struct ui_app : ui_window_context, ui_window_session {
                         return;
                     }
                     if (x<right) {
-                        if (!table.provider) binding_app_error(this,ui_data_grid_sort_column(&node,i,table.sort_path==table.columns[i].path && !table.descending));
+                        if (!table.provider && !table.columns[i].path.empty()) binding_app_error(this,ui_data_grid_sort_column(&node,i,table.sort_path==table.columns[i].path && !table.descending));
                         return;
                     }
                 }
@@ -960,6 +992,12 @@ struct ui_app : ui_window_context, ui_window_session {
         });
         if (hit != interactive.rend() && (is_editor((*hit)->kind) || (*hit)->text_selectable)) {
             auto* node=*hit;
+            if (over_clear_button(*node, x, y)) {
+                dragged_control = node;
+                node->clearing_text = node->dragging = true;
+                dirty = true;
+                return;
+            }
             const auto anchor=node->selection_anchor.value_or(node->caret);
             const bool anchor_trailing=node->selection_anchor ? node->anchor_trailing : node->caret_trailing;
             bool extend=false;
@@ -993,7 +1031,7 @@ struct ui_app : ui_window_context, ui_window_session {
             docking::cancel(*workspace);
         }
         if (auto* node = std::exchange(dragged_control, nullptr)) {
-            node->dragging = false;
+            node->dragging = node->clearing_text = false;
             if (node->table) node->table->resizing_column=-1;
             if(node->kind == UI_DOCUMENT_VIEW) document::pointer(*node,3,0,0);
             dirty = true;
@@ -1015,6 +1053,19 @@ struct ui_app : ui_window_context, ui_window_session {
     void finish_drag(int x, int y)
     {
         if (auto* node = dragged_control) {
+            if (node->clearing_text) {
+                cancel_drag();
+                if (!hit_allowed(node, x, y) || !over_clear_button(*node, x, y)) return;
+                assign_focus(node);
+                node->text.clear();
+                node->clear_selection();
+                node->caret = node->pending_surrogate = 0;
+                node->caret_trailing = false;
+                node->text_stops.clear();
+                publish_editor_text(*node);
+                reset_caret();
+                return;
+            }
             if(node->kind == UI_DOCUMENT_VIEW && node->document && node->document->selecting) {
                 document::pointer(*node,2,x,y); cancel_drag(); return;
             }
@@ -1078,7 +1129,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 const int delta = focus->kind == UI_SPIN_BOX ? adjustment / 5 : adjustment;
                 invoke(*focus, std::clamp(static_cast<int>(focus->value) + delta, 0, 100));
             } else if (adjustment && (focus->kind == UI_COMBO_BOX || focus->kind == UI_TAB_ITEM ||
-                                      focus->kind == UI_LIST_ITEM)) {
+                                      is_list_item_or_row(focus->kind))) {
                 auto* selection = focus->kind == UI_COMBO_BOX ? focus : focus->parent;
                 if (selection && !selection->children.empty()) {
                     const int step = adjustment > 0 ? 1 : -1;
@@ -1134,10 +1185,10 @@ struct ui_app : ui_window_context, ui_window_session {
 
     bool allows_line_breaks(const ui_node& editor) const
     {
-        return editor.kind == UI_TEXT_AREA && binding_allows_line_breaks(editor) && (!editor.text_source ||
+        return editor.accepts_return && binding_allows_line_breaks(editor) && (!editor.text_source ||
             std::none_of(nodes.begin(), nodes.end(), [&](const auto& node) {
                 return node->text_source == editor.text_source &&
-                    is_editor(node->kind) && node->kind != UI_TEXT_AREA;
+                    is_editor(node->kind) && !node->accepts_return;
             }));
     }
 
@@ -1346,7 +1397,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 return;
             }
             if (character == 13) {
-                if (node.kind != UI_TEXT_AREA || GetKeyState(VK_CONTROL) < 0) {
+                if (!node.accepts_return || GetKeyState(VK_CONTROL) < 0) {
                     invoke(node, 0);
                 } else {
                     if (!allows_line_breaks(node)) {
@@ -1605,7 +1656,7 @@ struct ui_app : ui_window_context, ui_window_session {
             } else {
                 std::wstring text;
                 if (!commit && (key == XK_Return || key == XK_KP_Enter)) {
-                    if (node.kind != UI_TEXT_AREA) {
+                    if (!node.accepts_return) {
                         invoke(node, 0);
                         return;
                     }
@@ -1845,6 +1896,92 @@ struct ui_app : ui_window_context, ui_window_session {
 #endif
     }
 
+    bool keyboard_focus_within(const ui_node& host) const
+    {
+        if (!focused && !(headless && !hosted_input)) return false;
+        for (auto* part = focus; part; part = part->inheritance_parent()) {
+            if (part == &host) return true;
+        }
+        return false;
+    }
+
+    void update_item_states(ui_node& node)
+    {
+        if (!node.item_states) return;
+        auto* row = node.component_scope && fleck::native_template(node.component_scope->declaration)
+            ? node.component_scope->host : nullptr;
+        if (!row) {
+            row = node.parent;
+            while (row && !row->realized_template && !row->realized_selection) row = row->parent;
+        }
+        if (!row) return;
+        for (auto& binding : *node.item_states) {
+            bool active = false;
+            switch (binding.state) {
+            case ui_node::ItemState::HostProperty: {
+                ui_binding_value source{};
+                auto status = ui_node_get_property(row,binding.target,&source);
+                if (status == UI_OK) {
+                    // Compare the template layer itself, even when a local value hides it.
+                    const auto slot = node.property_slots.find(binding.target);
+                    if (slot != node.property_slots.end() &&
+                        std::any_of(slot->second.values.begin(),slot->second.values.end(),[&](const auto& layer) {
+                            return layer.first == UI_PRECEDENCE_TEMPLATE && property_values::equal(layer.second.value,source);
+                        })) continue;
+                    status = ui_node_set_property_layer(&node,binding.target,UI_PRECEDENCE_TEMPLATE,&source);
+                }
+                if (status != UI_OK) binding_app_error(this,status);
+                continue;
+            }
+            case ui_node::ItemState::Selected:
+                active = row->kind == UI_TREE_ITEM ? row->tree_selected :
+                    (is_list_item_or_row(row->kind) || row->kind == UI_TAB_ITEM) && row->is_selected_item();
+                break;
+            case ui_node::ItemState::MouseOver:
+                for (auto* part = hovered_control; part; part = part->parent) {
+                    if (part == row) { active = true; break; }
+                }
+                break;
+            case ui_node::ItemState::Pressed:
+                active = pressed_control==row && hovered_control==row;
+                break;
+            case ui_node::ItemState::Enabled:
+                active = row->is_enabled();
+                break;
+            case ui_node::ItemState::Expanded:
+                active = row->expanded;
+                break;
+            case ui_node::ItemState::Checked:
+                active = row->value != 0;
+                break;
+            case ui_node::ItemState::FocusWithin:
+                active = keyboard_focus_within(*row);
+                break;
+            case ui_node::ItemState::Focused:
+                active = focus==row && (focused || (headless && !hosted_input));
+                break;
+            case ui_node::ItemState::Editing:
+                active = row->cell_edit != nullptr;
+                break;
+            }
+            if (binding.current == active) continue;
+            ui_binding_value value{};
+            if (binding.target == UI_PROPERTY_VISIBILITY) {
+                value.kind = UI_VALUE_ENUM;
+                value.integer = active ? UI_VISIBLE : UI_HIDDEN;
+            } else if (binding.target == UI_PROPERTY_OPACITY) {
+                value.kind = UI_VALUE_DOUBLE;
+                value.number = active ? 1.0 : 0.0;
+            } else {
+                value.kind = UI_VALUE_BOOL;
+                value.integer = active;
+            }
+            const auto result = ui_node_set_property_layer(&node,binding.target,UI_PRECEDENCE_TEMPLATE,&value);
+            if (result == UI_OK) binding.current = active;
+            else binding_app_error(this,result);
+        }
+    }
+
     bool render([[maybe_unused]] bool notify_window = true)
     {
         binding_flush_focus(this);
@@ -1867,23 +2004,27 @@ struct ui_app : ui_window_context, ui_window_session {
             const int padding = (logical_padding * dpi + 48) / 96;
             const int caption = paint_caption ? window_frame().height : 0;
             const auto clear = [&](const auto& self, ui_node& node) -> void {
+                update_item_states(node);
+                if (node.items_presenter) node.items_presenter->spacing = node.spacing;
                 // Content in another Dock window has its own visible geometry.
                 if (!node.visual_groups.empty()) {
                     auto* control = &node;
                     if (node.component_scope && fleck::native_template(node.component_scope->declaration))
                         control = node.component_scope->host;
+                    else if (node.collection_item_id && !is_interactive(node.kind)) {
+                        for (auto* parent = node.parent; parent; parent = parent->parent) {
+                            if (is_list_item_or_row(parent->kind) || parent->kind == UI_TREE_ITEM) {
+                                control = parent;
+                                break;
+                            }
+                        }
+                    }
                     const char* input_state = !control->is_enabled() ? "Disabled" : hovered_control != control ? "Normal" :
                         pressed_control == control ? "Pressed" : "MouseOver";
                     update_host_state(node, "CommonStates", input_state, node.common_input_state, "Normal");
                     if (devtools::boolean_target(control->kind))
                         update_host_state(node, "CheckStates", control->value ? "Checked" : "Unchecked", node.check_state);
-                    bool focus_within = focus == control;
-                    if (!focus_within && control->component && fleck::native_template(control->component->declaration)) {
-                        for (auto* part = focus; part; part = part->inheritance_parent()) {
-                            if (part == control) { focus_within = true; break; }
-                        }
-                    }
-                    focus_within = focus_within && (focused || (headless && !hosted_input));
+                    const bool focus_within = keyboard_focus_within(*control);
                     const bool has_focus = keyboard_focus && focus_within;
                     update_host_state(node, "FocusStates", has_focus ? "Focused" : "Unfocused", node.focus_state);
                     if (node.visual_groups.contains("ValidationStates")) {
@@ -1893,8 +2034,10 @@ struct ui_app : ui_window_context, ui_window_session {
                             "InvalidFocused" : "InvalidUnfocused";
                         update_host_state(node, "ValidationStates", state, node.validation_state);
                     }
-                    if (control->kind == UI_LIST_ITEM)
-                        update_host_state(node, "SelectionStates", control->is_selected_item() ? "Selected" : "Unselected", node.selection_state);
+                    if (is_list_item_or_row(control->kind) || control->kind == UI_TREE_ITEM) {
+                        const bool selected = control->kind == UI_TREE_ITEM ? control->tree_selected : control->is_selected_item();
+                        update_host_state(node, "SelectionStates", selected ? "Selected" : "Unselected", node.selection_state);
+                    }
                 }
                 if (node.kind == UI_DOCK_HOST) { node.visible = {}; return; }
                 node.visible = {};
@@ -2238,7 +2381,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
                 app.key(true, shift, 0);
                 return true;
             }
-            if (editor && editor->kind == UI_TEXT_BOX && editor->collection_item_id &&
+            if (editor && editor->grid_cell_editor &&
                 (key == '\r' || key == 27)) {
                 binding_app_error(&app, ui_data_grid_finish_edit(editor, key == '\r'));
                 return true;
@@ -2414,6 +2557,66 @@ ui_result apply_resource_updates(const std::vector<ResourceUpdate>& changes)
 }
 
 }
+static ui_node::TriggerSetter decode_trigger(ui_node& node,const fleck::Element& element,
+                                              const std::string& scope,std::string_view field,const std::string& text)
+{
+    ui_node::TriggerSetter trigger{};
+    if (!fleck::trigger_setter(node.kind,field.substr(9),text,
+        trigger.order,trigger.conditions,trigger.property,trigger.value) ||
+        properties::validate(node,trigger.property,trigger.value.value) != UI_OK)
+        throw std::range_error("Invalid Trigger Setter");
+    if (trigger.conditions.empty()) {
+        const auto index = std::to_string(trigger.order);
+        auto path = element.properties.find(scope+".DataPath."+index);
+        auto value = element.properties.find(scope+".DataValue."+index);
+        if (path == element.properties.end() || !binding_path(path->second) || value == element.properties.end())
+            throw std::range_error("Invalid DataTrigger condition");
+        trigger.data_path = path->second;
+        trigger.data_value = value->second;
+    }
+    return trigger;
+}
+
+static ui_node* items_destination(ui_node& host, ui_node& root)
+{
+    if (host.kind != UI_ITEMS_CONTROL || !host.component || !fleck::native_template(host.component->declaration))
+        return nullptr;
+    ui_node* presenter = nullptr;
+    auto visit = [&](auto& self, ui_node& node) -> void {
+        if (node.component_scope != host.component) return;
+        if (node.is_items_presenter) {
+            if (presenter) throw std::range_error("Duplicate ItemsPresenter");
+            presenter = &node;
+            return;
+        }
+        for (auto* child : node.children) self(self,*child);
+    };
+    visit(visit,root);
+    if (!presenter) throw std::range_error("ItemsControl template requires ItemsPresenter");
+    presenter->orientation = host.orientation;
+    presenter->wrap_items = host.wrap_items;
+    presenter->spacing = host.spacing;
+    return presenter;
+}
+
+static ui_node* content_destination(ui_node& host)
+{
+    if (!host.component || !fleck::native_template(host.component->declaration)) return &host;
+    ui_node* presenter=nullptr;
+    auto visit=[&](auto& self,ui_node* part)->void {
+        if (part->component_scope!=host.component) return;
+        if (part->kind==UI_CONTENT_PRESENTER) {
+            if (presenter || part->content_template) throw std::range_error("Expected one untemplated ContentPresenter");
+            presenter=part;
+            return;
+        }
+        for (auto* child : part->children) self(self,child);
+    };
+    for (auto* child : host.children) visit(visit,child);
+    if (!presenter) throw std::range_error("ContentTemplate requires a ContentPresenter");
+    return presenter;
+}
+
 ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* parent,
                           std::vector<std::unique_ptr<ui_node>>& staged, std::vector<ui_node*>& named,
                           std::vector<FleckAnchor>& anchors, std::size_t& offset, ui_model* model = nullptr,
@@ -2448,10 +2651,6 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         throw std::range_error("Invalid initial value for component");
     }
     node->text = decode_ui_text(element.text.c_str());
-    if (is_editor(node->kind) && node->kind != UI_TEXT_AREA &&
-        node->text.find_first_of(L"\r\n") != std::wstring::npos) {
-        throw std::range_error("Single-line editor cannot contain a line break");
-    }
     node->caret = node->text.size();
     node->value = element.has_value ? element.value : node->kind == UI_SPLIT_VIEW || node->kind == UI_DOCK_SPLIT ? 50 : 0;
     node->fleck_value = node->value;
@@ -2470,12 +2669,68 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->padding = element.padding;
     if (element.kind==UI_DATA_GRID) {
         node->table = std::make_unique<DataGridState>();
+        const auto mode = element.properties.find(".SelectionMode");
+        node->table->multiple = mode != element.properties.end() && mode->second == "Multiple";
+        auto parse_visual = [&](const std::string& xml) {
+            fleck::Page page;
+            ui_fleck_diagnostic diagnostic{};
+            if (!fleck::parse(xml,page,diagnostic) || page.document_kind != "Window")
+                throw std::range_error("Invalid DataGrid template");
+            components::expand(app->component_registry,page.root);
+            return std::move(page.root);
+        };
+        auto parse_edit = [&](const std::string& xml) {
+            auto visual = std::make_shared<fleck::Element>(parse_visual(xml));
+            if (!fleck::prepare_cell_editor(*visual))
+                throw std::range_error(fleck::cell_editor_error);
+            return visual;
+        };
+        if (auto presenter = element.properties.find(".RowPresenter"); presenter != element.properties.end()) {
+            auto row = std::make_shared<fleck::Element>();
+            row->kind = UI_GRID;
+            row->spacing = 0;
+            bool inserted = false;
+            for (unsigned i = 0; ; ++i) {
+                if (presenter->second == std::to_string(i)) {
+                    fleck::Element slot;
+                    slot.kind = UI_GRID;
+                    slot.properties.emplace(".Presenter", "");
+                    row->children.push_back(std::move(slot));
+                    inserted = true;
+                }
+                auto layer = element.properties.find(".RowLayer."+std::to_string(i));
+                if (layer == element.properties.end()) break;
+                row->children.push_back(parse_visual(layer->second));
+            }
+            if (!inserted || element.properties.contains(".ItemTemplate"))
+                throw std::range_error("Invalid DataGridCellsPresenter position");
+            node->item_template = std::move(row);
+        }
         for (unsigned i=0; i<UINT32_MAX; ++i) {
             const auto suffix = "."+std::to_string(i);
             auto path = element.properties.find(".ColumnPath"+suffix);
-            if (path==element.properties.end()) break;
+            auto cell = element.properties.find(".ColumnTemplate"+suffix);
+            auto selector = element.properties.find(".ColumnSelector"+suffix);
+            if (path==element.properties.end() && cell==element.properties.end() && selector==element.properties.end()) break;
             DataGridColumn column;
-            column.path = path->second;
+            if (selector != element.properties.end()) {
+                column.selector_path = selector->second;
+                const auto prefix = ".CellKey"+suffix+".";
+                for (auto it = element.properties.lower_bound(prefix); it != element.properties.end() && it->first.starts_with(prefix); ++it)
+                    column.templates.emplace(it->first.substr(prefix.size()),std::make_shared<fleck::Element>(parse_visual(it->second)));
+            }
+            if (auto edit = element.properties.find(".ColumnEditTemplate"+suffix); edit != element.properties.end())
+                column.edit_template = parse_edit(edit->second);
+            if (auto path = element.properties.find(".ColumnEditSelector"+suffix); path != element.properties.end()) {
+                column.edit_selector_path = path->second;
+                const auto prefix = ".EditKey"+suffix+".";
+                for (auto it = element.properties.lower_bound(prefix); it != element.properties.end() && it->first.starts_with(prefix); ++it)
+                    column.edit_templates.emplace(it->first.substr(prefix.size()),parse_edit(it->second));
+            }
+            if (path != element.properties.end()) column.path = path->second;
+            if (cell != element.properties.end()) {
+                column.cell_template = std::make_shared<fleck::Element>(parse_visual(cell->second));
+            }
             auto header = element.properties.find(".ColumnHeader"+suffix);
             column.header = utf8_text::decode(header==element.properties.end() ? column.path : header->second);
             if (auto width=element.properties.find(".ColumnWidth"+suffix);width!=element.properties.end())
@@ -2505,21 +2760,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             node->geometry=std::make_shared<drawing::Geometry>(std::move(*path)); continue;
         }
         if (name.starts_with(".Trigger.")) {
-            ui_node::TriggerSetter trigger{};
-            if (!fleck::trigger_setter(node->kind,std::string_view(name).substr(9),text,
-                trigger.order,trigger.conditions,trigger.property,trigger.value) ||
-                properties::validate(*node,trigger.property,trigger.value.value) != UI_OK)
-                throw std::range_error("Invalid Trigger Setter");
-            if (trigger.conditions.empty()) {
-                const auto index = std::to_string(trigger.order);
-                auto path = element.properties.find(".DataPath."+index);
-                auto value = element.properties.find(".DataValue."+index);
-                if (path == element.properties.end() || !binding_path(path->second) || value == element.properties.end())
-                    throw std::range_error("Invalid DataTrigger condition");
-                trigger.data_path = path->second;
-                trigger.data_value = value->second;
-            }
-            node->triggers.push_back(std::move(trigger));
+            node->triggers.push_back(decode_trigger(*node,element,"",name,text));
             continue;
         }
         if (name.starts_with(".Resource.")) {
@@ -2550,16 +2791,58 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             node->binding_conversions.emplace(path,std::move(conversion.inputs));
             continue;
         }
+        if (name==".ContainerPath" || name.starts_with(".Container/")) {
+            if (!node->container_styles) node->container_styles = std::make_unique<ui_node::ContainerStyles>();
+            auto& styles = *node->container_styles;
+            if (name==".ContainerPath") {
+                styles.path = text;
+                continue;
+            }
+            const auto split = name.find('/',11);
+            auto& style = styles.cases[name.substr(11,split-11)];
+            const auto field = name.substr(split+1);
+            const auto kind = item_container_kind(node->kind);
+            if (field=="Key") style.key = text;
+            else if (field.starts_with(".Trigger.")) {
+                ui_node probe(app,kind);
+                style.triggers.push_back(decode_trigger(probe,element,name.substr(0,split+1),field,text));
+            } else if (field.starts_with(".DynamicStyle.")) {
+                ui_property property;
+                if (!fleck::dynamic_style_target(kind,std::string_view(field).substr(14),text,property))
+                    throw std::range_error("Invalid container resource reference");
+                style.references.push_back({property,UI_PRECEDENCE_STYLE,text});
+            } else if (!field.starts_with(".DataPath.") && !field.starts_with(".DataValue.")) {
+                BindingValue parsed;
+                ui_property property;
+                if (!fleck::style_value(kind,field,text,property,parsed))
+                    throw std::range_error("Invalid container style setter");
+                ui_node probe(app,kind);
+                if (ui_node_set_property_layer(&probe,property,UI_PRECEDENCE_STYLE,&parsed.value)!=UI_OK)
+                    throw std::range_error("Invalid container style value");
+                style.setters.emplace(property,std::move(parsed));
+            }
+            continue;
+        }
+        if (name==".SelectionSelectorPath" || name==".SelectionTemplate" || name.starts_with(".SelectionTemplateKey.")) {
+            if (!node->selection_templates) node->selection_templates = std::make_unique<ui_node::SelectionTemplates>();
+            if (name==".SelectionSelectorPath") { node->selection_templates->path=text; continue; }
+        }
+        if (name==".ItemSelectorPath") { node->item_selector_path=text; continue; }
         if (name==".ChildrenPath") { node->tree_children_path=text; continue; }
         if (name==".TreeLabelPath") { node->tree_label_path=text; continue; }
-        if (name==".ItemTemplate" || name.starts_with(".ItemTemplateKey.")) {
+        if (name==".ItemTemplate" || name.starts_with(".ItemTemplateKey.") || name.starts_with(".ItemType.") ||
+            name==".SelectionTemplate" || name.starts_with(".SelectionTemplateKey.")) {
             fleck::Page template_page;
             ui_fleck_diagnostic diagnostic{};
             if (!fleck::parse(text,template_page,diagnostic) || template_page.document_kind != "Window")
                 throw std::range_error("Invalid DataTemplate visual tree");
             components::expand(app->component_registry,template_page.root);
             auto visual = std::make_shared<fleck::Element>(std::move(template_page.root));
-            if (name==".ItemTemplate") node->item_template = std::move(visual);
+            if (name==".SelectionTemplate") node->selection_templates->fallback = std::move(visual);
+            else if (name.starts_with(".SelectionTemplateKey."))
+                node->selection_templates->cases.emplace(utf8_text::decode(name.substr(22)),std::move(visual));
+            else if (name==".ItemTemplate") node->item_template = std::move(visual);
+            else if (name.starts_with(".ItemType.")) node->implicit_templates.emplace(name.substr(10),std::move(visual));
             else node->item_templates_by_label.emplace(utf8_text::decode(name.substr(17)),std::move(visual));
             continue;
         }
@@ -2575,6 +2858,21 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             auto brush=std::make_shared<drawing::Brush>();
             if (!fleck::read_drawing(text,brush.get(),nullptr)) throw std::range_error("Invalid brush");
             node->brushes[name==".OpacityMask" ? UI_BRUSH_OPACITY_MASK : (name==".Background" || name==".Fill") ? UI_BRUSH_BACKGROUND : UI_BRUSH_OUTLINE]=std::move(brush);
+            continue;
+        }
+        if (name == ".ItemsPresenter") {
+            if (!scope || scope->host->kind != UI_ITEMS_CONTROL || !fleck::native_template(scope->declaration))
+                throw std::range_error("ItemsPresenter requires an ItemsControl template");
+            node->is_items_presenter = true;
+            continue;
+        }
+        if (name == ".ItemsPanel") {
+            if (node->kind == UI_LIST_VIEW) {
+                if (text != "StackVertical") node->items_columns = static_cast<uint32_t>(std::stoul(text));
+            } else {
+                node->wrap_items = text.starts_with("Wrap");
+                node->orientation = text.ends_with("Vertical") ? UI_VERTICAL : UI_HORIZONTAL;
+            }
             continue;
         }
         if (name == "Orientation" && (node->kind == UI_STACK_PANEL || node->kind == UI_WRAP_PANEL || node->kind == UI_SEPARATOR)) {
@@ -2624,6 +2922,16 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         }
         ui_property property; ui_binding_value value{};
         if (!properties::find(name,property)) continue;
+        if (properties::text_box_property(property)) {
+            BindingValue parsed;
+            if (!fleck::style_value(node->kind,name,text,property,parsed))
+                throw std::range_error("Invalid TextBox property");
+            if (property == UI_PROPERTY_PLACEHOLDER_TEXT) node->placeholder_text = utf8_text::decode(parsed.value.string);
+            else if (property == UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED) node->is_clear_button_enabled = parsed.value.integer != 0;
+            else node->accepts_return = parsed.value.integer != 0;
+            properties::written(*node,property);
+            continue;
+        }
         if (node->kind == UI_EXPANDER && properties::expander_property(property)) {
             BindingValue parsed;
             if (!fleck::style_value(node->kind, name, text, property, parsed))
@@ -2723,6 +3031,20 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         }
         anchors.push_back({result, &element.anchor, element.offset});
     }
+    if (is_editor(node->kind) && !node->accepts_return &&
+        node->text.find_first_of(L"\r\n") != std::wstring::npos &&
+        std::none_of(element.bindings.begin(), element.bindings.end(), [](const auto& binding) {
+            return binding.property == UI_PROPERTY_ACCEPTS_RETURN;
+        })) {
+        throw std::range_error("Single-line editor cannot contain a line break");
+    }
+    if (has_content(node->kind) && (node->item_template || !node->item_templates_by_label.empty())) {
+        if (!element.children.empty() && !fleck::native_template(element)) throw std::range_error("Static child conflicts with ContentTemplate");
+        node->content_template = std::make_unique<ui_node::ContentTemplateState>();
+        if (auto path=element.properties.find(".ContentPath");path!=element.properties.end())
+            node->content_template->path = path->second;
+        queue_items_refresh(*node);
+    }
     try { components::prepare(*node, element, model); }
     catch (const components::Error&) { throw; }
     catch (const std::range_error& error) { throw components::Error(element, error.what()); }
@@ -2730,13 +3052,22 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     for (const auto& child : element.children) {
         result->children.push_back(stage_fleck_node(app, child, result, staged, named, anchors, offset, model, result->component ? result->component : scope));
     }
+    if (result->kind == UI_ITEMS_CONTROL && result->component && !result->children.empty())
+        result->items_presenter = items_destination(*result,*result->children.front());
+    if (result->content_template && !content_destination(*result)->children.empty())
+        throw std::range_error("Static child conflicts with ContentTemplate");
     // An indexed Value is validated against the staged children.
     if (auto value = element.properties.find(".Style.Value"); value != element.properties.end()) {
         offset = element.offset;
         apply_setter(*result, "Value", value->second);
         result->fleck_value = result->value;
     }
-    std::sort(result->triggers.begin(),result->triggers.end(),[](const auto& left,const auto& right) { return left.order < right.order; });
+    const auto by_order=[](const auto& left,const auto& right) { return left.order < right.order; };
+    std::sort(result->triggers.begin(),result->triggers.end(),by_order);
+    if (result->container_styles) {
+        for (auto& [key,style] : result->container_styles->cases)
+            std::sort(style.triggers.begin(),style.triggers.end(),by_order);
+    }
     if (properties::update_triggers(*result) != UI_OK) throw std::range_error("Invalid active trigger");
     return result;
 }
@@ -2875,7 +3206,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                     e.enabled=node.is_enabled(); e.focusable=focusable; e.focused=app.focused && app.focus==&node;
                     e.expanded=node.expanded;
                     e.selected=node.kind==UI_RADIO_BUTTON ? node.value!=0 : node.kind==UI_TREE_ITEM ? node.tree_selected :
-                        (node.kind==UI_LIST_ITEM || node.kind==UI_TAB_ITEM) && node.is_selected_item();
+                        (is_list_item_or_row(node.kind) || node.kind==UI_TAB_ITEM) && node.is_selected_item();
                     e.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
                     e.automation_id=utf8_text::decode(node.fleck_id);
                     e.name=is_editor(node.kind) ? e.automation_id : node.kind == UI_EXPANDER ? node.header : node.display_text();
@@ -3216,7 +3547,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         if (message == WM_SYSKEYDOWN) return DefWindowProcW(window,message,wparam,lparam);
         switch (wparam) {
         case VK_RETURN: case VK_ESCAPE:
-            if (app->focus && app->focus->collection_item_id && app->focus->kind==UI_TEXT_BOX) {
+            if (app->focus && app->focus->grid_cell_editor) {
                 binding_app_error(app,ui_data_grid_finish_edit(app->focus,wparam==VK_RETURN));
                 return 0;
             }
@@ -3555,7 +3886,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 return status;
             }
             if (resolve_bindings && node.items_source &&
-                (node.item_template || !node.item_templates_by_label.empty() || !node.tree_children_path.empty())) {
+                (node.container_styles || node.item_template || !node.item_templates_by_label.empty() || !node.tree_children_path.empty())) {
                 if (auto checked=refresh_items(node,node.items_source,false,true); checked!=UI_OK) {
                     components::report(element,"Invalid item template or item model binding",result);
                     return checked;
@@ -3842,6 +4173,9 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 next.scrollbar_thumb = existing.scrollbar_thumb;
                 if (is_editor(next.kind)) {
                     if (preserve_draft || (next.declared_bindings.empty() && existing.declared_bindings.empty() && !existing.text_source)) {
+                        if (!next.accepts_return && existing.text.find_first_of(L"\r\n") != std::wstring::npos) {
+                            return UI_ERROR_INVALID_STATE;
+                        }
                         next.text = existing.text;
                         if (existing.local_properties & (uint64_t{1} << UI_PROPERTY_TEXT)) properties::written(next, UI_PROPERTY_TEXT);
                     }
@@ -5534,6 +5868,15 @@ ui_result ui_app_poll(ui_app* app, uint32_t timeout_ms)
                 }
             }
         }
+        // Resolve the row after collection notifications. Input callbacks may have removed it.
+        if (const auto id = std::exchange(app->requested_edit_row, uint64_t{})) {
+            ui_node* row = nullptr;
+            if (ui_app_find_debug_node(app,id,&row) == UI_OK && !row->cell_edit) {
+                ui_node* input = nullptr;
+                auto status = ui_data_grid_begin_edit(row,app->requested_edit_column,&input);
+                if (status != UI_OK && status != UI_ERROR_UNSUPPORTED && status != UI_ERROR_INVALID_STATE) return status;
+            }
+        }
         bool opened = false, alive = false, waited = false;
         for_each_session(*app, [&] {
             if (!app->opened) { return; }
@@ -5579,7 +5922,7 @@ ui_result ui_node_create(ui_app* app, ui_node_kind kind, ui_node** out_node)
         return status;
     }
     for (const auto& model : app->models) { if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; } }
-    if (kind < UI_STACK_PANEL || kind > UI_EXPANDER) {
+    if (!ui_node_kind_is_declarable(kind)) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     if (app->closing) {
@@ -5616,7 +5959,7 @@ ui_result ui_node_append(ui_node* parent, ui_node* child)
         return status;
     }
     SessionScope scope(*app, parent->window_owner);
-    if (parent->items_source || parent->items_refresh_pending || parent->collection_item_id || app->closing || child->parent || app->root == child) {
+    if (parent->is_items_presenter || parent->content_template || parent->items_source || parent->items_refresh_pending || parent->collection_item_id || app->closing || child->parent || app->root == child) {
         return UI_ERROR_INVALID_STATE;
     }
     if (app->workspace && app->workspace->notifying) { return UI_ERROR_INVALID_STATE; }
@@ -5634,8 +5977,10 @@ ui_result ui_node_append(ui_node* parent, ui_node* child)
             return UI_OK;
         };
         if (auto status = prepare(prepare,*child); status != UI_OK) return status;
-        parent->children.push_back(child);
-        child->parent = parent;
+        auto& destination = parent->item_panel();
+        destination.children.push_back(child);
+        child->parent = &destination;
+        if (parent->items_presenter) child->content_owner = parent;
         auto status = apply_resource_updates(changes);
         if (status == UI_OK) {
             status = binding_refresh_data_context(*child);
@@ -5643,7 +5988,8 @@ ui_result ui_node_append(ui_node* parent, ui_node* child)
         }
         if (status != UI_OK) {
             child->parent = nullptr;
-            parent->children.pop_back();
+            if (parent->items_presenter) child->content_owner = nullptr;
+            destination.children.pop_back();
             return status;
         }
         binding_app_dirty(app);
@@ -6023,7 +6369,7 @@ static bool accepts_text(ui_node_kind kind)
 
 static bool valid_node_text(const ui_node& node, const std::wstring& text)
 {
-    return !is_editor(node.kind) || node.kind == UI_TEXT_AREA ||
+    return !is_editor(node.kind) || node.accepts_return ||
         text.find_first_of(L"\r\n") == std::wstring::npos;
 }
 
@@ -6033,6 +6379,7 @@ ui_result binding_apply_text(ui_node& node, const std::wstring& text)
     SessionScope scope(*node.owner, node.window_owner);
     try {
         node.owner->replace_node_text(node, text);
+        if (node.content_template) queue_items_refresh(node);
         binding_detach(node, UI_PROPERTY_TEXT);
         properties::written(node, UI_PROPERTY_TEXT);
         node.text_source = nullptr;
@@ -6163,27 +6510,33 @@ static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_w
 void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count)
 {
     auto& table = *host.table;
-    if (table.first==first && table.visible==count && host.item_template) return;
+    if (table.first==first && table.visible==count && table.visible_cells) return;
     auto visual = std::make_shared<fleck::Element>();
     visual->kind = UI_GRID;
     visual->spacing = 0;
     for (uint32_t i=0;i<count;++i) {
         const auto& column = table.columns[first+i];
         fleck::Element cell;
-        cell.kind = UI_TEXT_BLOCK;
+        if (column.cell_template) {
+            cell = *column.cell_template;
+        } else if (column.path.empty()) {
+            cell.kind = UI_TEXT_BLOCK;
+        } else {
+            cell.kind = UI_TEXT_BLOCK;
+            fleck::Binding binding;
+            binding.path = column.path;
+            binding.mode = UI_BIND_ONE_WAY;
+            cell.bindings.push_back(std::move(binding));
+        }
         cell.properties["Grid.Column"] = std::to_string(i);
-        fleck::Binding binding;
-        binding.path = column.path;
-        binding.mode = UI_BIND_ONE_WAY;
-        cell.bindings.push_back(std::move(binding));
         visual->children.push_back(std::move(cell));
         if (i) visual->properties["ColumnDefinitions"] += ",";
         visual->properties["ColumnDefinitions"] += std::to_string(column.width);
     }
     table.first = first;
     table.visible = count;
-    host.item_template = std::move(visual);
-    host.realized_source_id = 0;
+    table.visible_cells = std::move(visual);
+    for (auto* row : host.children) row->item_selector_dirty = true;
     host.items_refresh_pending = true;
 }
 
@@ -6194,6 +6547,11 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
     try {
         auto table = std::make_unique<DataGridState>();
         table->automatic = !count;
+        if (grid->table) {
+            table->multiple = grid->table->multiple;
+            table->selected_rows = grid->table->selected_rows;
+            table->selection_source = grid->table->selection_source;
+        }
         for (uint32_t i=0;i<count;++i) {
             const auto& col = columns[i];
             if (!col.path || !binding_path(col.path) || !std::isfinite(col.width) || col.width<16 || col.width>visual_layout::maximum_extent || col.editable>1)
@@ -6201,7 +6559,6 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
             table->columns.push_back({col.path,utf8_text::decode(col.header ? col.header : col.path),col.width,col.editable!=0});
         }
         grid->table = std::move(table);
-        grid->item_template.reset();
         grid->realized_source_id = 0;
         queue_items_refresh(*grid);
         return UI_OK;
@@ -6234,6 +6591,7 @@ ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t desc
     try {
         auto& table=*grid->table;
         if (table.provider) return UI_ERROR_INVALID_STATE;
+        if (table.columns[column].path.empty()) return UI_ERROR_INVALID_ARGUMENT;
         table.sort_path=table.columns[column].path;
         table.descending=descending!=0;
         table.sorted_revision=-1;
@@ -6242,17 +6600,86 @@ ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t desc
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+ui_result ui_data_grid_is_selected(ui_node* grid, uint64_t identity, uint32_t* selected)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || !identity || !selected) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    *selected = grid->table && grid->table->multiple ? grid->table->selected_rows.contains(identity)
+                                                    : grid->selected_identity == identity;
+    return UI_OK;
+}
+
+ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input)
+{
+    if (!input) return UI_ERROR_INVALID_ARGUMENT;
+    *input = nullptr;
+    if (!row || !row->parent || !row->parent->table || row->kind != UI_DATA_GRID_ROW || !row->collection_item_id)
+        return UI_ERROR_INVALID_ARGUMENT;
+    auto& grid = *row->parent;
+    auto& table = *grid.table;
+    auto* app = row->owner;
+    if (auto status = check(app); status != UI_OK) return status;
+    if (column >= table.columns.size()) return UI_ERROR_INVALID_ARGUMENT;
+    if (!row->local_data_context || !row->is_enabled() || !grid.items_source || grid.items_refresh_pending ||
+        grid.realized_source_id != grid.items_source->debug_id || !row->is_visible() ||
+        column < table.first || column-table.first >= table.visible || app->drawing || row->cell_edit)
+        return UI_ERROR_INVALID_STATE;
+    try {
+        const auto& col = table.columns[column];
+        auto visual = col.edit_template;
+        if (!col.edit_selector_path.empty()) {
+            BindingValue key;
+            if (auto result = binding_read_value(*row->local_data_context, col.edit_selector_path, key); result != UI_OK)
+                return result;
+            if (key.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+            auto match = col.edit_templates.find(key.text);
+            if (match != col.edit_templates.end()) visual = match->second;
+        }
+        if (!visual) return UI_ERROR_UNSUPPORTED;
+        SessionScope scope(*app, row->window_owner);
+        row->cell_edit = std::make_unique<ui_node::CellEdit>(ui_node::CellEdit{column,visual});
+        row->item_selector_dirty = true;
+        const auto status = refresh_items(grid,grid.items_source,false);
+        if (status != UI_OK || !row->cell_edit || !row->cell_edit->input) {
+            row->cell_edit.reset();
+            return status == UI_OK ? UI_ERROR_INVALID_STATE : status;
+        }
+        *input = row->cell_edit->input;
+        app->assign_focus(*input);
+        app->keyboard_focus = true;
+        app->reset_caret();
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::exception&) { return UI_ERROR_INVALID_ARGUMENT; }
+}
+
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
 {
     if (!cell || !cell->grid_cell_editor || commit>1) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(cell->owner);status!=UI_OK) return status;
-    auto edit = std::find_if(cell->bindings.begin(),cell->bindings.end(),[](const auto& binding){
-        return binding.property==UI_PROPERTY_TEXT && binding.mode==UI_BIND_TWO_WAY;
+    const auto property = cell->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
+    auto edit = std::find_if(cell->bindings.begin(),cell->bindings.end(),[property](const auto& binding){
+        return binding.property==property && binding.mode==UI_BIND_TWO_WAY;
     });
     if (edit==cell->bindings.end()) return UI_ERROR_INVALID_STATE;
-    if (commit) return edit->pending ? ui_node_update_source(cell,UI_PROPERTY_TEXT) : UI_OK;
-    edit->pending=false;
-    return ui_model_notify_property_changed(edit->model,edit->path.c_str());
+    ui_result status = UI_OK;
+    if (commit) {
+        if (edit->pending) status = ui_node_update_source(cell, property);
+    } else {
+        edit->pending = false;
+        status = ui_model_notify_property_changed(edit->model,edit->path.c_str());
+    }
+    if (status != UI_OK) return status;
+    for (auto* row = cell->parent; row; row = row->parent) {
+        if (!row->cell_edit || row->cell_edit->input != cell) continue;
+        row->cell_edit.reset();
+        row->item_selector_dirty = true;
+        queue_items_refresh(*row->parent);
+        auto* app = row->owner;
+        if (app->focus == cell) app->assign_focus(row);
+        break;
+    }
+    return UI_OK;
 }
 
 static ui_result update_grid_order(DataGridState& table, const TextCollection& rows)
@@ -6290,8 +6717,145 @@ ui_result ui_data_grid_set_column_width(ui_node* grid,uint32_t column,double wid
     if (auto status=check(grid->owner);status!=UI_OK) return status;
     if (!grid->table || column>=grid->table->columns.size()) return UI_ERROR_INVALID_ARGUMENT;
     grid->table->columns[column].width = width;
-    grid->item_template.reset();
+    grid->table->visible_cells.reset();
     queue_items_refresh(*grid);
+    return UI_OK;
+}
+
+static ui_result select_item_key(ui_app* app, ui_item_template_selector selector, void* context,
+                                 const CollectionItem& item, std::string& key)
+{
+    const char* selected = nullptr;
+    struct ReadScope { ui_app* app; ~ReadScope() { app->reading_cell = false; } } scope{app};
+    app->reading_cell = true;
+    try {
+        const auto result = selector(context,item.identity,item.text.c_str(),item.model,&selected);
+        if (result != UI_OK) return result;
+    } catch (...) { return UI_ERROR_INVALID_STATE; }
+    if (selected) key = selected;
+    return UI_OK;
+}
+
+static ui_result refresh_content(ui_node& host)
+{
+    auto* app = host.owner;
+    auto& state = *host.content_template;
+    auto& destination = *content_destination(host);
+    auto* model = binding_data_context(host);
+    auto text = host.text;
+    if (!state.path.empty()) {
+        text.clear();
+        if (model) {
+            BindingValue content;
+            if (auto status=binding_read_value(*model,state.path,content);status!=UI_OK) return status;
+            if (content.value.kind==UI_VALUE_MODEL) model=content.value.model;
+            else if (content.value.kind==UI_VALUE_STRING) text=utf8_text::decode(content.text);
+            else return UI_ERROR_INVALID_ARGUMENT;
+        }
+    }
+    const auto identity = model ? model->debug_id : 0;
+    auto visual = host.item_template;
+    if (!state.path.empty() && !model) visual.reset();
+    else {
+        if (!host.item_templates_by_label.empty()) {
+            auto key = text;
+            if (host.item_selector) {
+                std::string selected;
+                CollectionItem content{identity,utf8_text::encode(text),model};
+                if (auto status=select_item_key(app,host.item_selector,host.item_selector_context,content,selected);status!=UI_OK)
+                    return status;
+                key=utf8_text::decode(selected);
+            } else if (!host.item_selector_path.empty()) {
+                key.clear();
+                if (model) {
+                    BindingValue field;
+                    if (auto status=binding_read_value(*model,host.item_selector_path,field);status!=UI_OK) return status;
+                    if (field.value.kind!=UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                    key=utf8_text::decode(field.text);
+                }
+            }
+            if (auto found=host.item_templates_by_label.find(key);found!=host.item_templates_by_label.end())
+                visual=found->second;
+        }
+        if (!visual && model && !model->data_type.empty()) {
+            for (auto* scope=&host;scope;scope=scope->parent) {
+                auto match=scope->implicit_templates.find(model->data_type);
+                if (match!=scope->implicit_templates.end()) { visual=match->second; break; }
+            }
+        }
+    }
+    if (state.visual==visual && state.model_id==identity) {
+        if (host.text!=text) {
+            host.text=std::move(text);
+            invalidate_layout(host,UI_PROPERTY_AFFECTS_MEASURE);
+        }
+        host.items_refresh_pending=false;
+        return UI_OK;
+    }
+    std::vector<std::unique_ptr<ui_node>> staged;
+    std::vector<ui_node*> children;
+    if (visual) {
+        unsigned depth=0;
+        for (auto* scope=host.parent;scope;scope=scope->parent) {
+            if (++depth>64 || (scope->content_template && scope->content_template->visual==visual &&
+                               scope->content_template->model_id==identity)) return UI_ERROR_INVALID_ARGUMENT;
+        }
+        std::vector<ui_node*> named;
+        std::vector<FleckAnchor> anchors;
+        size_t offset=0;
+        auto* root=stage_fleck_node(app,*visual,nullptr,staged,named,anchors,offset,model);
+        root->has_local_data_context=true;
+        root->local_data_context=model;
+        children.push_back(root);
+        for (const auto& anchor : anchors) {
+            auto found=std::find_if(named.begin(),named.end(),[&](auto* candidate) {
+                return candidate->fleck_id==*anchor.id && candidate->component_scope==anchor.node->component_scope;
+            });
+            if (found==named.end() || *found==anchor.node) return UI_ERROR_INVALID_ARGUMENT;
+            anchor.node->anchor=*found;
+        }
+        size_t index=0;
+        auto bind = [&](auto& self,const fleck::Element& element) -> ui_result {
+            auto& part=*staged[index++];
+            part.source=host.source;
+            if (auto status=components::bind(part,element,binding_data_context(part));status!=UI_OK) return status;
+            for (const auto& child : element.children)
+                if (auto status=self(self,child);status!=UI_OK) return status;
+            return UI_OK;
+        };
+        if (auto status=bind(bind,*visual);status!=UI_OK) return status;
+        root->parent=&destination;
+    }
+    std::set<ui_node*> retired;
+    auto collect=[&](auto& self,ui_node* node)->void {
+        retired.insert(node);
+        for (auto* child : node->children) self(self,child);
+    };
+    for (auto* child : destination.children) collect(collect,child);
+    auto owns=[&](const auto& page){return std::find(page.nodes.begin(),page.nodes.end(),&host)!=page.nodes.end();};
+    auto* page=owns(app->fleck_page) ? &app->fleck_page : nullptr;
+    if (!page) for (auto& inactive : app->inactive_fleck_pages) if (owns(inactive)) {page=&inactive;break;}
+    app->nodes.reserve(app->nodes.size()+staged.size());
+    if (page) page->nodes.reserve(page->nodes.size()+staged.size());
+    destination.layout_children.clear();
+    for (auto* node : retired) components::shutdown(*node);
+    if (!retired.empty()) retire_visual_nodes(app,retired,page);
+    destination.children.swap(children);
+    host.text=std::move(text);
+    state.visual=std::move(visual);
+    state.model_id=identity;
+    host.items_refresh_pending=false;
+    for (auto& node : staged) {
+        if (page) page->nodes.push_back(node.get());
+        app->nodes.push_back(std::move(node));
+    }
+    auto mount=[&](auto& self,ui_node* part)->void {
+        try { components::mount(*part); } catch (...) { binding_app_error(app,UI_ERROR_INVALID_STATE); }
+        for (auto* child : part->children) self(self,child);
+    };
+    for (auto* child : destination.children) mount(mount,child);
+    invalidate_layout(destination,UI_PROPERTY_AFFECTS_MEASURE);
+    binding_app_dirty(app);
     return UI_OK;
 }
 
@@ -6300,13 +6864,16 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
     auto* app = host.owner;
     SessionScope scope(*app, host.window_owner);
     try {
+        if (host.content_template) return refresh_content(host);
         if (host.kind==UI_DATA_GRID && source) {
             if (!host.table) host.table = std::make_unique<DataGridState>();
             auto& table = *host.table;
             if (table.automatic && (source->debug_id!=host.realized_source_id || table.columns.empty())) {
+                table.visible_cells.reset();
+                table.columns.clear();
+                table.first = table.visible = 0;
                 auto row = std::find_if(source->collection->items.begin(),source->collection->items.end(),[](const auto& item){return item.model!=nullptr;});
                 if (row!=source->collection->items.end()) {
-                    table.columns.clear();
                     for (const auto& [path,property] : row->model->properties) {
                         if (property.kind>UI_VALUE_DOUBLE) continue;
                         table.columns.push_back({path,utf8_text::decode(path),120,property.set!=nullptr});
@@ -6315,37 +6882,217 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             }
             if (source->debug_id!=host.realized_source_id) table.sorted_revision=-1;
             if (auto status=update_grid_order(table,*source->collection);status!=UI_OK) return status;
-            if (!host.item_template && !table.columns.empty())
+            if (!table.visible_cells && !table.columns.empty())
                 prepare_grid_columns(host,0,std::min<uint32_t>(4,static_cast<uint32_t>(table.columns.size())));
         }
         std::map<uint64_t,ui_node*> existing;
-        std::set<ui_node*> retired(host.children.begin(),host.children.end());
+        auto& panel = host.item_panel();
+        std::set<ui_node*> retired(panel.children.begin(),panel.children.end());
         const bool same_source = source && source->debug_id == host.realized_source_id;
         if (same_source) {
-            for (auto* node : host.children) existing.emplace(node->collection_item_id,node);
+            for (auto* node : panel.children) if (node != host.tree_header) existing.emplace(node->collection_item_id,node);
         }
         std::vector<ui_node*> next;
-        struct NewRow { size_t position; uint64_t identity; std::wstring text; ui_model* context; uint32_t index; };
+        if (host.tree_header) {
+            retired.erase(host.tree_header);
+            next.push_back(host.tree_header);
+        }
+        auto& owner = *host.template_owner();
+        using ContainerStyle = ui_node::ContainerStyles::Style;
+        struct StyleChange {
+            size_t position;
+            const ContainerStyle* style;
+            std::vector<ui_node::TriggerSetter> triggers;
+            std::vector<std::optional<BindingValue>> resources;
+        };
+        std::vector<StyleChange> style_changes;
+        using Visual = std::shared_ptr<const fleck::Element>;
+        struct NewRow {
+            size_t position;
+            uint64_t identity;
+            std::wstring text;
+            ui_model* context;
+            uint32_t index;
+            Visual visual, selection;
+            ui_node* reuse;
+            std::unique_ptr<ui_node::CellTemplates> cells;
+            bool retain_primary = false;
+        };
+        std::vector<ui_node*> unchanged_templates;
         std::vector<NewRow> additions;
         unsigned index = host.value;
         if (source) {
             const auto& items = source->collection->items;
             const uint32_t total = static_cast<uint32_t>(items.size());
             index = total ? std::min(index,total-1) : 0;
-            if (update_selection && same_source && host.selected_identity && total && items[index].identity != host.selected_identity) {
-                auto selected = std::find_if(items.begin(),items.end(),[&](const auto& item){return item.identity == host.selected_identity;});
-                if (selected != items.end()) index = static_cast<unsigned>(selected-items.begin());
+            const auto source_index = [&](uint32_t position) {
+                return host.table && !host.table->order.empty() ? host.table->order[position] : position;
+            };
+            if (update_selection && same_source && host.selected_identity && total &&
+                items[source_index(index)].identity != host.selected_identity) {
+                for (uint32_t position = 0; position < total; ++position) {
+                    if (items[source_index(position)].identity == host.selected_identity) {
+                        index = position;
+                        break;
+                    }
+                }
             }
             const uint32_t first = std::min(host.first_realized,total);
             const uint32_t count = host.kind == UI_TREE_ITEM && !host.expanded ? 0 : (host.kind == UI_LIST_VIEW || host.kind == UI_DATA_GRID) ? std::min(host.realized_limit,total-first) : total;
             next.reserve(count);
             for (uint32_t i = 0; i < count; ++i) {
-                const auto& item = items[host.kind==UI_DATA_GRID && !host.table->order.empty() ? host.table->order[first+i] : first+i];
-                if (const auto found = existing.find(item.identity); found != existing.end()) {
+                const auto& item = items[source_index(first+i)];
+                const auto found = existing.find(item.identity);
+                const bool current = first+i == index && (host.kind == UI_COMBO_BOX || host.selection_templates);
+                if (found != existing.end() && !found->second->item_selector_dirty &&
+                    !current && !found->second->realized_selection) {
                     next.push_back(found->second);
                     retired.erase(found->second);
+                    continue;
+                }
+                if (owner.container_styles) {
+                    const auto& styles = *owner.container_styles;
+                    auto chosen = styles.cases.find("");
+                    if (styles.selector) {
+                        std::string key;
+                        if (auto status=select_item_key(app,styles.selector,styles.context,item,key);status!=UI_OK)
+                            return status;
+                        if (auto match=styles.cases.find(key);match!=styles.cases.end()) chosen=match;
+                    } else if (styles.path.empty()) {
+                        if (auto match=styles.cases.find(item.text);match!=styles.cases.end()) chosen=match;
+                    } else if (item.model) {
+                        BindingValue field;
+                        if (auto status = binding_read_value(*item.model,styles.path,field); status!=UI_OK) return status;
+                        if (field.value.kind!=UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                        auto match = styles.cases.find(field.text);
+                        if (match!=styles.cases.end()) chosen = match;
+                    }
+                    const auto* style = chosen==styles.cases.end() ? nullptr : &chosen->second;
+                    if (found==existing.end() || (style ? found->second->style_key!=style->key : !found->second->style_key.empty())) {
+                        StyleChange change{next.size(),style};
+                        if (style && (!style->triggers.empty() || !style->references.empty())) {
+                            // Resolve getters before retiring any existing visuals.
+                            ui_node probe(app,item_container_kind(owner.kind));
+                            probe.parent=&host;
+                            probe.has_local_data_context=true;
+                            probe.local_data_context=item.model;
+                            probe.triggers=style->triggers;
+                            if (auto status=binding_initialize_data_triggers(probe);status!=UI_OK) return status;
+                            change.triggers=std::move(probe.triggers);
+                            for (const auto& ref : style->references) {
+                                auto& value=change.resources.emplace_back();
+                                auto& target=found==existing.end() ? probe : *found->second;
+                                if (auto status=resolve_style_resource(target,ref.property,ref.key,{},value);status!=UI_OK)
+                                    return status;
+                                if (value && properties::validate(target,ref.property,value->value)!=UI_OK)
+                                    return UI_ERROR_INVALID_ARGUMENT;
+                            }
+                        }
+                        style_changes.push_back(std::move(change));
+                    }
+                }
+                auto visual = host.kind == UI_DATA_GRID ? host.table->visible_cells : owner.item_template;
+                if (owner.kind == UI_TREE_VIEW && !item.model && !owner.tree_children_path.empty()) visual.reset();
+                if (!owner.item_templates_by_label.empty()) {
+                    std::wstring key;
+                    if (owner.item_selector) {
+                        std::string selected;
+                        if (auto status=select_item_key(app,owner.item_selector,owner.item_selector_context,item,selected);status!=UI_OK)
+                            return status;
+                        key = utf8_text::decode(selected);
+                    } else if (owner.item_selector_path.empty()) {
+                        key = utf8_text::decode(item.text);
+                    } else if (item.model) {
+                        BindingValue field;
+                        if (auto result = binding_read_value(*item.model, owner.item_selector_path, field); result != UI_OK)
+                            return result;
+                        if (field.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                        key = utf8_text::decode(field.text);
+                    }
+                    if (auto match = owner.item_templates_by_label.find(key); match != owner.item_templates_by_label.end())
+                        visual = match->second;
+                }
+                if (!visual && item.model && !item.model->data_type.empty() &&
+                    supports_item_selector(owner.kind)) {
+                    for (auto* scope = &host; scope; scope = scope->parent) {
+                        auto match = scope->implicit_templates.find(item.model->data_type);
+                        if (match != scope->implicit_templates.end()) {
+                            visual = match->second;
+                            break;
+                        }
+                    }
+                }
+                Visual selection;
+                if (current) {
+                    // The closed ComboBox and the popup need separate visual instances.
+                    if (host.kind == UI_COMBO_BOX) selection = visual;
+                    if (const auto& slots = host.selection_templates) {
+                        if (slots->fallback) selection = slots->fallback;
+                        if (!slots->cases.empty()) {
+                            std::string key;
+                            if (slots->selector) {
+                                if (auto status=select_item_key(app,slots->selector,slots->context,item,key);status!=UI_OK)
+                                    return status;
+                            } else if (slots->path.empty()) key = item.text;
+                            else if (item.model) {
+                                BindingValue field;
+                                if (auto status=binding_read_value(*item.model,slots->path,field);status!=UI_OK) return status;
+                                if (field.value.kind!=UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                                key = field.text;
+                            }
+                            auto match=slots->cases.find(utf8_text::decode(key));
+                            if (match!=slots->cases.end()) selection=match->second;
+                        }
+                        if (!selection && item.model && !item.model->data_type.empty()) {
+                            for (auto* scope=&host;scope;scope=scope->parent) {
+                                auto match=scope->implicit_templates.find(item.model->data_type);
+                                if (match!=scope->implicit_templates.end()) { selection=match->second; break; }
+                            }
+                        }
+                    }
+                }
+                std::unique_ptr<ui_node::CellTemplates> selected;
+                if (host.kind == UI_DATA_GRID && visual && item.model) {
+                    const auto& table = *host.table;
+                    for (size_t index = 0; index < visual->children.size(); ++index) {
+                        const auto& column = table.columns[table.first+index];
+                        if (found != existing.end() && found->second->cell_edit &&
+                            found->second->cell_edit->column == table.first+index) {
+                            if (!selected) selected = std::make_unique<ui_node::CellTemplates>(visual->children.size());
+                            (*selected)[index] = found->second->cell_edit->visual;
+                            continue;
+                        }
+                        if (column.selector_path.empty()) continue;
+                        BindingValue field;
+                        if (auto result = binding_read_value(*item.model, column.selector_path, field); result != UI_OK)
+                            return result;
+                        if (field.value.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                        auto match = column.templates.find(field.text);
+                        Visual content = match != column.templates.end() ? match->second : nullptr;
+                        if (!content && !column.cell_template && !item.model->data_type.empty()) {
+                            for (auto* scope = &host; scope; scope = scope->parent) {
+                                auto typed = scope->implicit_templates.find(item.model->data_type);
+                                if (typed != scope->implicit_templates.end()) { content = typed->second; break; }
+                            }
+                        }
+                        if (!content) continue;
+                        if (!selected) selected = std::make_unique<ui_node::CellTemplates>(visual->children.size());
+                        (*selected)[index] = std::move(content);
+                    }
+                }
+                const auto* previous = found == existing.end() ? nullptr : found->second->realized_cells.get();
+                const bool same_cells = selected ? previous && *selected == *previous : !previous;
+                if (found != existing.end() && found->second->realized_template == visual && found->second->realized_selection == selection && same_cells) {
+                    next.push_back(found->second);
+                    retired.erase(found->second);
+                    unchanged_templates.push_back(found->second);
                 } else {
-                    additions.push_back({next.size(),item.identity,utf8_text::decode(item.text),item.model,first+i});
+                    auto* reuse = found == existing.end() ? nullptr : found->second;
+                    if (reuse) retired.erase(reuse);
+                    const bool retain_primary = reuse && visual && reuse->realized_template == visual &&
+                        (host.kind == UI_COMBO_BOX || tab_host(host.kind));
+                    additions.push_back({next.size(),item.identity,utf8_text::decode(item.text),item.model,first+i,
+                                         visual,selection,reuse,std::move(selected),retain_primary});
                     next.push_back(nullptr);
                 }
             }
@@ -6356,12 +7103,13 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         auto* page = owns_host(app->fleck_page) ? &app->fleck_page : nullptr;
         for (auto& inactive : app->inactive_fleck_pages) if (owns_host(inactive)) { page = &inactive; break; }
         struct TemplateContent {
+            ui_node* editor = nullptr;
             std::vector<std::unique_ptr<ui_node>> nodes;
             std::vector<ui_node*> content;
         };
         std::vector<TemplateContent> templates;
         size_t descendant_count = 0;
-        if (host.item_template || !host.item_templates_by_label.empty()) {
+        if (std::any_of(additions.begin(), additions.end(), [](const auto& row) { return row.visual || row.selection || row.reuse; })) {
             templates.resize(additions.size());
             for (size_t i=0; i<additions.size(); ++i) {
                 auto& parts = templates[i];
@@ -6369,10 +7117,8 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 std::vector<FleckAnchor> anchors;
                 size_t offset = 0;
                 auto* model = additions[i].context;
-                auto visual = host.item_template;
-                if (auto selected = host.item_templates_by_label.find(additions[i].text); selected != host.item_templates_by_label.end())
-                    visual = selected->second;
-                if (!visual) continue;
+                auto visual = additions[i].visual;
+                if (!visual && !additions[i].selection) continue;
                 if (host.kind == UI_DATA_GRID && !model && host.table->provider) {
                     auto row = std::make_shared<fleck::Element>(*visual);
                     const auto& table = *host.table;
@@ -6380,6 +7126,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     app->reading_cell = true;
                     for (size_t j = 0; j < row->children.size(); ++j) {
                         auto& cell = row->children[j];
+                        if (table.columns[table.first + j].cell_template) continue;
                         const auto* value = table.provider(table.provider_context, additions[i].identity,
                                                            additions[i].index, table.columns[table.first + j].path.c_str());
                         cell.bindings.clear();
@@ -6392,6 +7139,16 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     for (size_t index=0;index<editable->children.size();++index) {
                         auto& cell=editable->children[index];
                         const auto& col=host.table->columns[host.table->first+index];
+                        if (additions[i].cells && (*additions[i].cells)[index]) {
+                            cell = *(*additions[i].cells)[index];
+                            cell.properties["Grid.Column"] = std::to_string(index);
+                            continue;
+                        }
+                        if (col.cell_template) continue;
+                        if (col.path.empty()) {
+                            cell.text = utf8_text::encode(additions[i].text);
+                            continue;
+                        }
                         auto field=model->properties.find(col.path);
                         if (field==model->properties.end()) { cell.bindings.clear(); continue; }
                         if (col.editable && field->second.kind<=UI_VALUE_DOUBLE && field->second.set) {
@@ -6402,39 +7159,88 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     }
                     visual=std::move(editable);
                 }
-                auto* root = stage_fleck_node(app,*visual,nullptr,parts.nodes,named,anchors,offset,model);
-                root->has_local_data_context = true;
-                root->local_data_context = model;
-                parts.content.push_back(root);
-                for (const auto& anchor : anchors) {
-                    auto found = std::find_if(named.begin(),named.end(),[&](auto* n){return n->fleck_id==*anchor.id && n->component_scope==anchor.node->component_scope;});
-                    if (found == named.end() || *found == anchor.node) return UI_ERROR_INVALID_ARGUMENT;
-                    anchor.node->anchor = *found;
+                // Only the presenter owns column indices. Decorators never participate in provider or editor lookup.
+                if (host.kind == UI_DATA_GRID && host.item_template && host.table->visible_cells) {
+                    auto row = std::make_shared<fleck::Element>(*host.item_template);
+                    auto slot = std::find_if(row->children.begin(), row->children.end(), [](const auto& child) {
+                        return child.properties.contains(".Presenter");
+                    });
+                    if (slot == row->children.end()) return UI_ERROR_INVALID_ARGUMENT;
+                    *slot = *visual;
+                    visual = std::move(row);
                 }
-                size_t at = 0;
-                auto bind = [&](auto& self,const fleck::Element& visual) -> ui_result {
-                    auto& n = *parts.nodes[at++];
-                    n.source = host.source;
-                    n.collection_item_id = additions[i].identity;
-                    n.grid_cell_editor = host.kind == UI_DATA_GRID && n.kind == UI_TEXT_BOX;
-                    if (auto status=components::bind(n,visual,binding_data_context(n));status!=UI_OK) return status;
-                    for (const auto& child : visual.children)
-                        if (auto status=self(self,child);status!=UI_OK) return status;
-                    return UI_OK;
+                auto stage = [&](const fleck::Element& tree) -> ui_result {
+                    named.clear();
+                    anchors.clear();
+                    const auto start = parts.nodes.size();
+                    auto* root = stage_fleck_node(app,tree,nullptr,parts.nodes,named,anchors,offset,model);
+                    root->has_local_data_context = true;
+                    root->local_data_context = model;
+                    parts.content.push_back(root);
+                    for (const auto& anchor : anchors) {
+                        auto found = std::find_if(named.begin(),named.end(),[&](auto* n){return n->fleck_id==*anchor.id && n->component_scope==anchor.node->component_scope;});
+                        if (found == named.end() || *found == anchor.node) return UI_ERROR_INVALID_ARGUMENT;
+                        anchor.node->anchor = *found;
+                    }
+                    size_t at = start;
+                    auto bind = [&](auto& self,const fleck::Element& visual) -> ui_result {
+                        auto& n = *parts.nodes[at++];
+                        n.source = host.source;
+                        n.collection_item_id = additions[i].identity;
+                        if (visual.editing_input) parts.editor = &n;
+                        n.grid_cell_editor = visual.editing_input || (host.kind == UI_DATA_GRID && n.kind == UI_TEXT_BOX &&
+                            std::any_of(visual.bindings.begin(), visual.bindings.end(), [](const auto& binding) {
+                                return binding.property == UI_PROPERTY_TEXT && binding.mode == UI_BIND_TWO_WAY;
+                            }));
+                        if (auto status=components::bind(n,visual,binding_data_context(n));status!=UI_OK) return status;
+                        for (const auto& child : visual.children)
+                            if (auto status=self(self,child);status!=UI_OK) return status;
+                        return UI_OK;
+                    };
+                    return bind(bind,tree);
                 };
-                if (auto status=bind(bind,*visual);status!=UI_OK) return status;
+                if (additions[i].retain_primary) {
+                    parts.content.push_back(additions[i].reuse->children.front());
+                } else if (visual) {
+                    if (auto status=stage(*visual);status!=UI_OK) return status;
+                }
+                if (auto& selected=additions[i].selection) {
+                    if (auto status=stage(*selected);status!=UI_OK) return status;
+                }
                 descendant_count += parts.nodes.size();
             }
         }
         const auto collect = [&](auto& self,ui_node* n) -> void {
             for (auto* child : n->children) { retired.insert(child); self(self,child); }
         };
-        for (auto* n : host.children) if (retired.contains(n)) collect(collect,n);
+        for (auto* n : panel.children) if (retired.contains(n)) collect(collect,n);
+        for (const auto& row : additions) {
+            if (!row.reuse) continue;
+            if (row.retain_primary) {
+                if (auto* previous=row.reuse->selection_visual()) {
+                    retired.insert(previous);
+                    collect(collect,previous);
+                }
+            } else if (row.reuse->kind != UI_TREE_ITEM) {
+                collect(collect,row.reuse);
+            } else if (auto* header = row.reuse->tree_header) {
+                retired.insert(header);
+                collect(collect,header);
+            }
+        }
         std::vector<std::unique_ptr<ui_node>> tree_rows;
         if (host.kind == UI_TREE_VIEW || host.kind == UI_TREE_ITEM) {
             tree_rows.reserve(additions.size());
-            for (const auto& row : additions) {
+            for (size_t i = 0; i < additions.size(); ++i) {
+                const auto& row = additions[i];
+                if (row.reuse) {
+                    auto& children = templates[i].content;
+                    const auto& previous = row.reuse->children;
+                    children.insert(children.end(), previous.begin() + (row.reuse->tree_header ? 1 : 0), previous.end());
+                    continue;
+                }
                 auto tree = std::make_unique<ui_node>(app,UI_TREE_ITEM);
+                tree->realized_template = row.visual;
                 tree->parent = &host;
                 tree->window_owner = host.window_owner;
                 tree->debug_id = devtools::next_id(app);
@@ -6449,6 +7255,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                         if (ancestor->kind==UI_TREE_ITEM && ancestor->local_data_context==row.context) return UI_ERROR_INVALID_ARGUMENT;
                     for (auto property : {UI_PROPERTY_TEXT,UI_PROPERTY_ITEMS_SOURCE}) {
                         const auto& path = property == UI_PROPERTY_TEXT ? tree->tree_label_path : tree->tree_children_path;
+                        if (path.empty()) continue;
                         ui_binding_options binding{sizeof(binding),1,property,path.c_str(),UI_BIND_ONE_WAY,UI_UPDATE_PROPERTY_CHANGED,nullptr};
                         if (auto status=ui_node_bind_property(tree.get(),row.context,&binding);status!=UI_OK) return status;
                     }
@@ -6457,55 +7264,139 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             }
         }
         if (validate_only) return UI_OK;
+        std::set<uint64_t> retained_selection;
+        const bool reconcile_selection = host.table && host.table->multiple &&
+            (!source || source->debug_id != host.table->selection_source || host.table->selection_revision != source->collection->revision);
+        if (reconcile_selection && source && host.table->selection_source == source->debug_id && !host.table->selected_rows.empty()) {
+            for (const auto& item : source->collection->items) {
+                if (host.table->selected_rows.contains(item.identity)) retained_selection.insert(item.identity);
+                if (retained_selection.size() == host.table->selected_rows.size()) break;
+            }
+        }
         std::vector<std::unique_ptr<ui_node>> pool;
         pool.reserve(std::max(retired.size(),additions.size()));
         for (size_t i=retired.size();i<additions.size();++i) pool.push_back(std::make_unique<ui_node>());
         if (page) page->nodes.reserve(page->nodes.size()+additions.size()+descendant_count);
         app->nodes.reserve(app->nodes.size()+additions.size()+descendant_count);
-        host.layout_children.clear();
+        panel.layout_children.clear();
         for (auto* n : retired) components::shutdown(*n);
         if (!retired.empty()) retire_visual_nodes(app,retired,page,&pool);
+        // Commit only after every replacement subtree has been staged successfully.
+        auto attach_content = [&](ui_node& container, TemplateContent& parts) {
+            if (container.cell_edit) {
+                if (parts.editor) container.cell_edit->input = parts.editor;
+                else container.cell_edit.reset();
+            }
+            container.layout_children.clear();
+            container.children.swap(parts.content);
+            if (container.kind == UI_TREE_ITEM)
+                container.tree_header = parts.nodes.empty() ? nullptr : container.children.front();
+            for (auto* root : container.children) root->parent = &container;
+            for (auto& part : parts.nodes) {
+                if (page) page->nodes.push_back(part.get());
+                app->nodes.push_back(std::move(part));
+            }
+        };
         size_t template_index = 0, tree_index = 0;
         for (auto& row : additions) {
+            if (row.reuse) {
+                attach_content(*row.reuse, templates[template_index++]);
+                row.reuse->realized_template = row.visual;
+                row.reuse->realized_selection = row.selection;
+                row.reuse->realized_cells = std::move(row.cells);
+                row.reuse->item_selector_dirty = false;
+                next[row.position] = row.reuse;
+                continue;
+            }
             auto child = std::move(pool.back());
             pool.pop_back();
-            *child = ui_node(app,host.kind == UI_ITEMS_CONTROL ? UI_TEXT_BLOCK : UI_LIST_ITEM);
+            *child = ui_node(app,item_container_kind(host.kind));
             child->window_owner = host.window_owner;
             child->debug_id = devtools::next_id(app);
             child->collection_item_id = row.identity;
+            child->realized_template = row.visual;
+            child->realized_selection = row.selection;
+            child->realized_cells = std::move(row.cells);
             child->text = std::move(row.text);
             child->has_local_data_context = true;
             child->local_data_context = row.context;
-            child->parent = &host;
+            child->parent = &panel;
+            if (host.items_presenter) child->content_owner = &host;
             if (!tree_rows.empty()) child = std::move(tree_rows[tree_index++]);
             child->source = host.source;
-            if (!templates.empty() && !templates[template_index++].content.empty()) {
-                auto& parts = templates[template_index-1];
-                parts.content.front()->parent = child.get();
-                child->children.swap(parts.content);
-                for (auto& part : parts.nodes) {
-                    if (page) page->nodes.push_back(part.get());
-                    app->nodes.push_back(std::move(part));
-                }
-            }
+            if (!templates.empty()) attach_content(*child, templates[template_index++]);
             next[row.position] = child.get();
             if (page) page->nodes.push_back(child.get());
             app->nodes.push_back(std::move(child));
         }
-        host.children.swap(next);
+        for (auto* unchanged : unchanged_templates) unchanged->item_selector_dirty = false;
+        panel.children.swap(next);
+        if (reconcile_selection) {
+            host.table->selected_rows.swap(retained_selection);
+            host.table->selection_source = source ? source->debug_id : 0;
+            host.table->selection_revision = source ? source->collection->revision : -1;
+        }
         if (host.kind != UI_TREE_ITEM) {
             host.value = source ? index : 0;
-            host.selected_identity = source && !source->collection->items.empty() ? source->collection->items[index].identity : 0;
+            const auto position = host.table && !host.table->order.empty() ? host.table->order[index] : index;
+            host.selected_identity = source && !source->collection->items.empty() ? source->collection->items[position].identity : 0;
         }
         host.realized_source_id = source ? source->debug_id : 0;
         host.items_source = source;
         host.items_refresh_pending = false;
+        for (auto& change : style_changes) {
+            const auto* style=change.style;
+            auto& row = *panel.children[change.position];
+            for (const auto& trigger : row.triggers) {
+                if (auto status=ui_node_clear_property_layer(&row,trigger.property,UI_PRECEDENCE_TRIGGER);status!=UI_OK)
+                    return status;
+            }
+            row.triggers.clear();
+            if (!row.style_key.empty()) {
+                for (const auto& [match,previous] : owner.container_styles->cases) {
+                    if (previous.key != row.style_key) continue;
+                    for (const auto& ref : previous.references) {
+                        if (auto status=ui_node_clear_property_layer(&row,ref.property,ref.layer);status!=UI_OK)
+                            return status;
+                    }
+                    for (const auto& [property,value] : previous.setters) {
+                        if (style && style->setters.contains(property)) continue;
+                        if (auto status=ui_node_clear_property_layer(&row,property,UI_PRECEDENCE_STYLE);status!=UI_OK)
+                            return status;
+                    }
+                    break;
+                }
+            }
+            if (style) {
+                for (const auto& [property,value] : style->setters) {
+                    if (auto status=ui_node_set_property_layer(&row,property,UI_PRECEDENCE_STYLE,&value.value);status!=UI_OK)
+                        return status;
+                }
+                for (size_t i=0;i<style->references.size();++i) {
+                    const auto& ref=style->references[i];
+                    if (auto status=apply_resource_value(row,ref.property,ref.layer,change.resources[i]);status!=UI_OK)
+                        return status;
+                    row.resource_references.push_back(ref);
+                }
+                row.triggers=std::move(change.triggers);
+                if (auto status=properties::update_triggers(row);status!=UI_OK) return status;
+            }
+            row.style_key = style ? style->key : "";
+        }
         for (const auto& row : additions) {
             auto mount = [&](auto& self,ui_node* n) -> void {
+                app->update_item_states(*n);
                 try { components::mount(*n); } catch (...) { binding_app_error(app,UI_ERROR_INVALID_STATE); }
                 for (auto* child : n->children) self(self,child);
             };
-            if (!host.children[row.position]->children.empty()) mount(mount,host.children[row.position]);
+            auto* container = panel.children[row.position];
+            if (row.reuse) {
+                if (row.retain_primary) {
+                    if (auto* selected=container->selection_visual()) mount(mount,selected);
+                } else if (container->kind == UI_TREE_ITEM) {
+                    if (container->tree_header) mount(mount, container->tree_header);
+                } else for (auto* child : container->children) mount(mount, child);
+            } else if (!container->children.empty()) mount(mount,container);
         }
         invalidate_layout(host,UI_PROPERTY_AFFECTS_MEASURE);
         binding_app_dirty(app);
@@ -6532,9 +7423,71 @@ ui_result ui_node_set_items_source(ui_node* node, ui_model* source)
     return ui_node_set_property(node,UI_PROPERTY_ITEMS_SOURCE,&value);
 }
 
+static ui_result replace_item_selector(ui_node* node, ui_item_template_selector selector, void* context,
+                                       ui_item_template_selector& current, void*& current_context, bool active)
+{
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    auto previous = std::exchange(current,selector);
+    auto previous_context = std::exchange(current_context,context);
+    if ((!node->items_source && !node->content_template) || !active) return UI_OK;
+    if (!node->content_template) for (auto* row : node->item_panel().children) row->item_selector_dirty = true;
+    auto status = refresh_items(*node, node->items_source, false);
+    if (status != UI_OK) {
+        current = previous;
+        current_context = previous_context;
+    } else if (node->kind == UI_TREE_VIEW) {
+        for (auto& entry : binding_app_nodes(node->owner)) {
+            if (entry->kind != UI_TREE_ITEM || !entry->items_source || !entry->expanded || entry->template_owner() != node) continue;
+            for (auto* child : entry->children) if (child != entry->tree_header) child->item_selector_dirty = true;
+            queue_items_refresh(*entry);
+        }
+    }
+    return status;
+}
+
+static ui_result set_selection_selector(ui_node* node, ui_item_template_selector selector, void* context)
+{
+    if (!selector && context) return UI_ERROR_INVALID_ARGUMENT;
+    if (!node->selection_templates || node->selection_templates->cases.empty())
+        return selector ? UI_ERROR_INVALID_ARGUMENT : check(node->owner);
+    auto& slots = *node->selection_templates;
+    return replace_item_selector(node,selector,context,slots.selector,slots.context,true);
+}
+
+ui_result ui_node_set_selection_box_item_template_selector(ui_node* node, ui_item_template_selector selector, void* context)
+{
+    if (!node || node->kind != UI_COMBO_BOX) return UI_ERROR_INVALID_ARGUMENT;
+    return set_selection_selector(node,selector,context);
+}
+
+ui_result ui_node_set_content_template_selector(ui_node* node, ui_item_template_selector selector, void* context)
+{
+    if (node && tab_host(node->kind)) return set_selection_selector(node,selector,context);
+    if (!node || !has_content(node->kind) || (!selector && context) || (selector && node->item_templates_by_label.empty()))
+        return UI_ERROR_INVALID_ARGUMENT;
+    return replace_item_selector(node,selector,context,node->item_selector,node->item_selector_context,
+                                 !node->item_templates_by_label.empty());
+}
+
+ui_result ui_node_set_item_container_style_selector(ui_node* node, ui_item_container_style_selector selector, void* context)
+{
+    if (!node || !supports_container_style(node->kind) || (!selector && context)) return UI_ERROR_INVALID_ARGUMENT;
+    if (!node->container_styles) return selector ? UI_ERROR_INVALID_ARGUMENT : check(node->owner);
+    auto& styles = *node->container_styles;
+    return replace_item_selector(node,selector,context,styles.selector,styles.context,true);
+}
+
+ui_result ui_node_set_item_template_selector(ui_node* node, ui_item_template_selector selector, void* context)
+{
+    if (!node || !supports_item_selector(node->kind) || (!selector && context))
+        return UI_ERROR_INVALID_ARGUMENT;
+    return replace_item_selector(node,selector,context,node->item_selector,node->item_selector_context,
+                                 !node->item_templates_by_label.empty());
+}
+
 ui_result ui_node_set_item_template(ui_node* node,const char* label,const char* xml,size_t size)
 {
-    if (!node || (node->kind!=UI_LIST_VIEW && node->kind!=UI_ITEMS_CONTROL) || (!xml && size))
+    if (!node || !supports_item_selector(node->kind) || (!xml && size))
         return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(node->owner); status!=UI_OK) return status;
     try {
@@ -6587,10 +7540,11 @@ ui_result ui_node_set_items(ui_node* node, const char* const* labels, uint32_t c
         return status;
     }
     SessionScope scope(*app, node->window_owner);
-    if (node->items_source || node->items_refresh_pending || !node->children.empty() || app->closing) {
+    auto& destination = node->item_panel();
+    if (node->is_items_presenter || node->items_source || node->items_refresh_pending || !destination.children.empty() || app->closing) {
         return UI_ERROR_INVALID_STATE;
     }
-    if (count > app->nodes.max_size() - app->nodes.size() || count > node->children.max_size()) {
+    if (count > app->nodes.max_size() - app->nodes.size() || count > destination.children.max_size()) {
         return UI_ERROR_OUT_OF_MEMORY;
     }
     try {
@@ -6602,16 +7556,17 @@ ui_result ui_node_set_items(ui_node* node, const char* const* labels, uint32_t c
             child->owner = app;
             child->window_owner = node->window_owner;
             child->kind = node->kind == UI_ITEMS_CONTROL ? UI_TEXT_BLOCK : UI_LIST_ITEM;
-            child->parent = node;
+            child->parent = &destination;
+            if (node->items_presenter) child->content_owner = node;
             if (const auto status = ui_node_set_text(child.get(), labels[i]); status != UI_OK) {
                 return status;
             }
             items.push_back(std::move(child));
         }
         app->nodes.reserve(app->nodes.size() + count);
-        node->children.reserve(count);
+        destination.children.reserve(count);
         for (auto& child : items) {
-            node->children.push_back(child.get());
+            destination.children.push_back(child.get());
             app->nodes.push_back(std::move(child));
         }
         binding_app_dirty(app);
@@ -6693,7 +7648,7 @@ ui_result ui_app_register_image_rgba(ui_app* app, const char* key, const uint8_t
 
 static ui_result set_image_pixels(ui_node* node, const uint8_t* rgb, uint32_t width, uint32_t height, unsigned channels)
 {
-    if (!node || (node->kind != UI_IMAGE && node->kind != UI_ICON && node->kind != UI_ICON_BUTTON) ||
+    if (!node || (node->kind != UI_IMAGE && node->kind != UI_ICON) ||
         !rgb || !resource_limits::dimensions(width,height,resource_limits::image_axis)) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
@@ -6802,6 +7757,7 @@ ui_result ui_node_set_value(ui_node* node, uint32_t value)
     node->value = value;
     if (node->items_source && indexed(node->kind)) {
         node->selected_identity = node->items_source->collection->items[value].identity;
+        if (changed && (node->kind == UI_COMBO_BOX || node->selection_templates)) queue_items_refresh(*node);
     }
     if (node->kind == UI_TREE_ITEM) {
         node->expanded = value != 0;
@@ -7026,7 +7982,7 @@ ui_result ui_text_source_set(ui_text_source* source, const char* utf8)
         auto text = decode_ui_text(utf8);
         if (text.find_first_of(L"\r\n") != std::wstring::npos &&
             std::any_of(app->nodes.begin(), app->nodes.end(), [&](const auto& node) {
-                if (!is_editor(node->kind) || node->kind == UI_TEXT_AREA) { return false; }
+                if (!is_editor(node->kind) || node->accepts_return) { return false; }
                 if (node->text_source == source) { return true; }
                 return std::any_of(node->bindings.begin(), node->bindings.end(), [&](const auto& binding) {
                     return binding.property == UI_PROPERTY_TEXT && std::any_of(source->property_observers.begin(), source->property_observers.end(), [&](const auto& observer) {
@@ -7849,7 +8805,8 @@ ui_result ui_node_get_parent(ui_node* node, ui_tree_kind tree, ui_node** parent)
     if (auto status = read_tree(node, tree); status != UI_OK) return status;
     *parent = node->parent;
     if (tree == UI_LOGICAL_TREE) {
-        if (node->content_owner) *parent = node->content_owner;
+        if (node->parent && node->parent->tree_header == node) *parent = nullptr;
+        else if (node->content_owner) *parent = node->content_owner;
         else if (node->parent && node->parent->component) *parent = nullptr;
     }
     return UI_OK;
@@ -7858,9 +8815,14 @@ ui_result ui_node_get_parent(ui_node* node, ui_tree_kind tree, ui_node** parent)
 ui_result ui_node_get_child_count(ui_node* node, ui_tree_kind tree, uint32_t* count) {
     if (!count) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = read_tree(node, tree); status != UI_OK) return status;
+    if (tree == UI_LOGICAL_TREE && (node->items_presenter || node->is_items_presenter)) {
+        *count = node->is_items_presenter ? 0 : uint32_t(node->item_panel().children.size());
+        return UI_OK;
+    }
     *count = uint32_t(node->children.size());
     if (tree == UI_LOGICAL_TREE && !node->children.empty()) {
-        if (node->component) *count = projected_child(*node, *node->children.front()) ? 1u : 0u;
+        if (node->tree_header) --*count;
+        else if (node->component) *count = projected_child(*node, *node->children.front()) ? 1u : 0u;
         else if (node->children.front()->content_owner) *count = 0;
     }
     return UI_OK;
@@ -7871,6 +8833,11 @@ ui_result ui_node_get_child(ui_node* node, ui_tree_kind tree, uint32_t index, ui
     uint32_t count;
     if (auto status = ui_node_get_child_count(node, tree, &count); status != UI_OK) return status;
     if (index >= count) return UI_ERROR_INVALID_ARGUMENT;
+    if (tree == UI_LOGICAL_TREE && node->items_presenter) {
+        *child = node->items_presenter->children[index];
+        return UI_OK;
+    }
+    if (tree == UI_LOGICAL_TREE && node->tree_header) ++index;
     *child = tree == UI_LOGICAL_TREE && node->component ? projected_child(*node, *node->children.front()) : node->children[index];
     return UI_OK;
 }
@@ -8553,7 +9520,7 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                 const char* role = node->kind == UI_DOCUMENT_VIEW ? "article" : node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL ? "status" : is_editor(node->kind) ? "textbox" :
                     node->kind == UI_CHECK_BOX || node->kind == UI_SWITCH || node->kind == UI_TOGGLE_BUTTON ? "checkbox" :
                     node->kind == UI_RADIO_BUTTON ? "radio" : node->kind == UI_SLIDER ? "slider" :
-                    node->kind == UI_TREE_ITEM ? "treeitem" : node->kind == UI_LIST_ITEM ? "option" :
+                    node->kind == UI_TREE_ITEM ? "treeitem" : node->kind == UI_DATA_GRID_ROW ? "row" : node->kind == UI_LIST_ITEM ? "option" :
                     node->kind == UI_TAB_ITEM ? "tab" : "button";
                 uint32_t length = 0;
                 if (ui_node_get_text(node, nullptr, &length) != UI_OK) { continue; }
@@ -8570,7 +9537,7 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                      << ",\"focused\":" << (app->focus == node && app->focused ? "true" : "false")
                      << ",\"checked\":" << (node->value ? "true" : "false")
                      << ",\"number\":" << node->value << ",\"expanded\":" << (node->expanded ? "true" : "false")
-                     << ",\"selected\":" << ((node->kind == UI_TREE_ITEM ? node->tree_selected : node->parent && node->parent->value < node->parent->children.size() && node->parent->children[node->parent->value] == node) ? "true" : "false")
+                     << ",\"selected\":" << ((node->kind == UI_TREE_ITEM ? node->tree_selected : node->is_selected_item()) ? "true" : "false")
                      << ",\"x\":" << r.left << ",\"y\":" << r.top << ",\"width\":" << r.right-r.left << ",\"height\":" << r.bottom-r.top << '}';
             }
             json << "]}";
@@ -8815,7 +9782,15 @@ ui_result ui_host_key_event(ui_app* app, ui_host_key key, uint32_t shift)
     if (key < UI_HOST_TAB || key > UI_HOST_DOWN || shift > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         if (app->dirty && !app->render(false)) { return UI_ERROR_PLATFORM; }
+        if (app->focus && app->focus->grid_cell_editor && (key == UI_HOST_ESCAPE || key == UI_HOST_ACTIVATE))
+            return ui_data_grid_finish_edit(app->focus, key == UI_HOST_ACTIVATE);
         if (key == UI_HOST_ESCAPE) { return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0); }
+        if (key == UI_HOST_ACTIVATE && app->focused && app->focus && app->focus->kind == UI_TEXT_BOX &&
+            !app->focus->accepts_return && !app->focus->hosted_editor.composing && app->focus->is_enabled() &&
+            std::find(app->interactive.begin(), app->interactive.end(), app->focus) != app->interactive.end()) {
+            app->invoke(*app->focus, 0);
+            return UI_OK;
+        }
         if (key >= UI_HOST_LEFT) {
             app->key(false,false,key == UI_HOST_LEFT || key == UI_HOST_UP ? -5 : 5,true,key == UI_HOST_UP || key == UI_HOST_DOWN);
         } else {
@@ -8869,6 +9844,9 @@ ui_result ui_host_text_read(ui_app* app, ui_host_text_state* state)
         state->multiline = app->allows_line_breaks(*node); state->password = node->kind == UI_PASSWORD_BOX;
         state->left = node->bounds.left; state->top = node->bounds.top; state->right = node->bounds.right; state->bottom = node->bounds.bottom;
         state->clip_left = node->visible.left; state->clip_top = node->visible.top; state->clip_right = node->visible.right; state->clip_bottom = node->visible.bottom;
+        // A transparent host editor must leave the clear affordance to the native hit tester.
+        if (node->clear_button_hit.right > node->clear_button_hit.left)
+            state->clip_right = std::min(state->clip_right, node->text_bounds.right);
         state->selection_start = edit.start; state->selection_end = edit.end; state->selection_backward = edit.backward;
         state->foreground = app->gallery_style.colors[UI_THEME_TEXT]; state->background = app->gallery_style.colors[UI_THEME_CONTROL];
         const auto font = text_format::effective(*node);
@@ -9235,6 +10213,9 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         saved = true;
         components::Key selected_template{namespace_uri, name};
         auto declaration = component->declaration;
+        // The live panel owns all items, including any appended after the Fleck page loaded.
+        // Expand only the replacement frame so the same items can move after validation.
+        if (host->items_presenter) { declaration.children.clear(); }
         declaration.template_namespace = namespace_uri; declaration.template_name = name;
         components::expand(app->component_registry, declaration);
         std::vector<std::unique_ptr<ui_node>> staged;
@@ -9256,7 +10237,10 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             for (const auto& child : element.children) { self(self, child); }
         };
         bind(bind, declaration.children.front());
+        auto* new_presenter = items_destination(*host,*root);
         host->children = {root};
+        if (host->content_template && !content_destination(*host)->children.empty())
+            throw std::range_error("Static child conflicts with ContentTemplate");
         for (const auto& part : component->type->parts) {
             ui_node* found = nullptr;
             const auto status = ui_component_find_template_part(component, part.name.c_str(), &found);
@@ -9270,7 +10254,12 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             if (component->type->lifecycle(component, UI_COMPONENT_TEMPLATE_APPLIED, component->type->context) != UI_OK) { throw std::range_error("Template callback failed"); }
         }
         std::set<ui_node*> old;
-        auto collect = [&](auto& self, ui_node* node) -> void { old.insert(node); for (auto* child : node->children) { self(self, child); } };
+        const bool transfer = new_presenter && host->items_presenter && new_presenter->children.empty();
+        auto collect = [&](auto& self, ui_node* node) -> void {
+            old.insert(node);
+            if (transfer && node == host->items_presenter) return;
+            for (auto* child : node->children) self(self,child);
+        };
         for (auto* child : saved_children) { collect(collect, child); }
         auto* page = &app->fleck_page;
         if (std::find(page->nodes.begin(), page->nodes.end(), host) == page->nodes.end()) {
@@ -9279,13 +10268,23 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         }
         app->nodes.reserve(app->nodes.size() + staged.size());
         if (page) { page->nodes.reserve(page->nodes.size() + staged.size()); page->named.reserve(page->named.size() + named.size()); }
+        if (transfer) {
+            new_presenter->children.swap(host->items_presenter->children);
+            for (auto* child : new_presenter->children) child->parent = new_presenter;
+        }
+        host->items_presenter = new_presenter;
         for (auto* node : old) { components::shutdown(*node); }
         retire_visual_nodes(app, old, page);
         for (auto& node : staged) { node->source = host->source; if (page) { page->nodes.push_back(node.get()); } app->nodes.push_back(std::move(node)); }
         if (page) { page->named.insert(page->named.end(), named.begin(), named.end()); }
-        declaration.children = std::move(declaration.supplied_content);
+        declaration.children = transfer ? std::move(component->declaration.children)
+                                        : std::move(declaration.supplied_content);
         component->declaration = std::move(declaration);
         component->selected_template = std::move(selected_template);
+        if (host->content_template) {
+            host->content_template->visual.reset();
+            queue_items_refresh(*host);
+        }
         binding_app_dirty(app);
         return UI_OK;
     } catch (const std::exception& error) {

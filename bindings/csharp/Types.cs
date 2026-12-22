@@ -31,12 +31,12 @@ public enum FleckError { None, Syntax, Limit, Forbidden, Element, Attribute, Val
 
 public enum NodeKind
 {
-    StackPanel, Flex, Grid, ScrollView, Panel, Card, Button, TextBlock, Image, CheckBox, RadioButton,
+    StackPanel, Flex, Grid, ScrollView, Panel, Button = 6, TextBlock, Image, CheckBox, RadioButton,
     Switch, Slider, Separator, ProgressBar, Popup, ComboBox, TextBox, ItemsControl, ListView,
-    ListItem, TabView, TabItem, Overlay, WrapPanel, DockPanel, SplitView, Label, Icon, Badge,
-    IconButton, ToggleButton, Hyperlink, SpinBox, PasswordBox, TextArea, SearchBox, TreeView,
+    ListItem, TabView, TabItem, WrapPanel = 24, DockPanel, SplitView, Label, Icon,
+    ToggleButton = 31, Hyperlink, SpinBox, PasswordBox, TreeView = 37,
     DataGrid, MenuBar, ToolBar, NavigationView, Dialog, Tooltip, ContextMenu, Spinner, InfoBar, TreeItem,
-    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path, Expander
+    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path, Expander, DataGridRow
 }
 
 public class SunfleckException(Result result, string? message = null)

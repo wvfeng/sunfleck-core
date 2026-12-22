@@ -1,6 +1,8 @@
 #include "components.h"
 #include "dock_json.h"
 #include "ui_tree.h"
+#include "template_states.h"
+#include "standard_resources.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -211,13 +213,56 @@ ui_model *source_for(ui_node &node, const fleck::Binding &binding,
                          : node.component_scope;
     return component ? component->properties.get() : nullptr;
 }
+std::optional<ui_node::ItemState> template_state(const ui_node& node,const fleck::Binding& binding)
+{
+    if (binding.source!=fleck::Binding::TemplatedParent || !binding.target.empty()) return {};
+    const bool item = node.collection_item_id && !node.component_scope;
+    if (!item && (!node.component_scope || !fleck::native_template(node.component_scope->declaration))) return {};
+    if (!item && template_states::host_property(binding.property) &&
+        binding.path == properties::name(binding.property)) {
+        ui_property_descriptor descriptor{sizeof(descriptor),1};
+        if (ui_property_describe(node.component_scope->host->kind,binding.property,&descriptor)==UI_OK &&
+            (descriptor.flags & UI_PROPERTY_BINDABLE)) return ui_node::ItemState::HostProperty;
+        return {};
+    }
+    for (const auto& source : template_states::sources) {
+        if (binding.path != source.name) continue;
+        const bool allowed = item ? template_states::item_source(source.state) :
+            template_states::supports(node.component_scope->host->kind, source.state);
+        if (allowed) return source.state;
+        break;
+    }
+    return {};
+}
+
+bool valid_state_target(const fleck::Binding& binding,ui_node::ItemState state)
+{
+    const auto property=binding.property;
+    return (binding.mode==UI_BIND_ONE_WAY || binding.mode==UI_BIND_DEFAULT) && binding.format.empty() &&
+        (state==ui_node::ItemState::HostProperty || property==UI_PROPERTY_VISIBILITY || property==UI_PROPERTY_OPACITY ||
+         property==UI_PROPERTY_IS_ENABLED || property==UI_PROPERTY_IS_HIT_TEST_VISIBLE);
+}
+
 ui_result bind_node(ui_node &node, const fleck::Element &element, ui_model *page_model) {
     // Both component hosts and template children inherit through the node tree.
     // Self/TemplatedParent remain explicit references to component properties.
-    for (int phase = 0; phase != 2; ++phase) for (const auto &binding : element.bindings) {
+    // Resolve the editor mode before validating bound text, regardless of attribute order.
+    const int last_phase = node.kind == UI_TEXT_BOX ? 2 : 1;
+    for (int phase = 0; phase <= last_phase; ++phase) for (const auto &binding : element.bindings) {
         const bool context_target = binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext";
-        if (context_target != (phase == 0)) continue;
+        const int target_phase = context_target ? 0 : binding.property == UI_PROPERTY_ACCEPTS_RETURN ? 1 : last_phase;
+        if (phase != target_phase) continue;
         if (context_target && node.data_context_edited) continue;
+        if (auto state=template_state(node,binding)) {
+            if (!valid_state_target(binding,*state)) return UI_ERROR_INVALID_ARGUMENT;
+            const auto target=binding.property;
+            // Source locations mark every attribute as local, including this binding expression.
+            // Remove its placeholder so template precedence works and later local overrides still win.
+            if (auto status = ui_node_clear_property(&node,target); status != UI_OK) return status;
+            if (!node.item_states) node.item_states = std::make_unique<std::vector<ui_node::ItemStateBinding>>();
+            node.item_states->push_back({target,*state,{}});
+            continue;
+        }
         if (binding.source==fleck::Binding::NamedElement || binding.source==fleck::Binding::Ancestor) {
             auto selector=element.properties.find(".BindingSource."+std::to_string(binding.property));
             if (selector==element.properties.end()) return UI_ERROR_INVALID_ARGUMENT;
@@ -271,6 +316,8 @@ ui_result bind_node(ui_node &node, const fleck::Element &element, ui_model *page
         }
         if (status != UI_OK) return status;
     }
+    if (node.kind == UI_TEXT_BOX && !node.accepts_return && node.text.find_first_of(L"\r\n") != std::wstring::npos)
+        return UI_ERROR_INVALID_ARGUMENT;
     return UI_OK;
 }
 void expand_node(components::Registry &registry, fleck::Element &node,
@@ -291,10 +338,14 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                 }
                 throw std::range_error(chain + key.second);
             }
-            auto definition = registry.documents.find(key);
+            auto find_document = [&](const components::Key& id) -> const fleck::Page* {
+                auto entry = registry.documents.find(id);
+                if (entry != registry.documents.end()) return &entry->second;
+                return id.first == standard_resources::uri ? standard_resources::control_template(id.second) : nullptr;
+            };
+            auto* definition = find_document(key);
             auto type = registry.types.find(key);
-            if (definition != registry.documents.end() &&
-                definition->second.document_kind == "UserControl") {
+            if (definition && definition->document_kind == "UserControl") {
                 if (!node.template_name.empty()) {
                     throw std::range_error(
                         "UserControl has a fixed visual tree");
@@ -309,15 +360,14 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                         ? type->second->default_template
                         : components::Key{node.template_namespace,
                                           node.template_name};
-                definition = registry.documents.find(selected);
-                if (definition == registry.documents.end() ||
-                    definition->second.document_kind != "ControlTemplate") {
+                definition = find_document(selected);
+                if (!definition || definition->document_kind != "ControlTemplate") {
                     throw std::range_error(
                         "Control template is not registered: " +
                         selected.second);
                 }
-                if (components::Key{definition->second.target_namespace,
-                                    definition->second.target_name} != key) {
+                if (components::Key{definition->target_namespace,
+                                    definition->target_name} != key) {
                     throw std::range_error(
                         "ControlTemplate TargetType mismatch");
                 }
@@ -325,20 +375,21 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                 node.template_name = selected.second;
             }
             node.supplied_content = std::move(node.children);
-            node.children = {definition->second.root};
+            node.children = {definition->root};
             fleck::Element* presenter = nullptr;
-            if (!node.supplied_content.empty()) {
+            const bool items = button && node.kind == UI_ITEMS_CONTROL;
+            if (items || !node.supplied_content.empty()) {
                 auto locate = [&](auto& self, fleck::Element& visual) -> void {
                     if (!visual.type_name.empty() || fleck::native_template(visual)) return;
-                    if (visual.kind == UI_CONTENT_PRESENTER) {
-                        if (presenter) throw std::range_error("Component content requires one ContentPresenter");
+                    if (items ? visual.properties.contains(".ItemsPresenter") : visual.kind == UI_CONTENT_PRESENTER) {
+                        if (presenter) throw std::range_error(items ? "Duplicate ItemsPresenter" : "Component content requires one ContentPresenter");
                         presenter = &visual;
                         return;
                     }
                     for (auto& child : visual.children) self(self, child);
                 };
                 locate(locate, node.children.front());
-                if (!presenter) throw std::range_error("Component has no ContentPresenter");
+                if (!presenter) throw std::range_error(items ? "ItemsControl template requires ItemsPresenter" : "Component has no ContentPresenter");
                 presenter->children.clear();
             }
             stack.push_back(key);
@@ -348,8 +399,10 @@ void expand_node(components::Registry &registry, fleck::Element &node,
             stack.pop_back();
             if (presenter) {
                 presenter->children = node.supplied_content;
-                presenter->children.front().projected = true;
-                expand_node(registry, presenter->children.front(), stack, depth + 1, count);
+                for (auto& content : presenter->children) {
+                    content.projected = true;
+                    expand_node(registry, content, stack, depth + 1, count);
+                }
             }
         } else {
             for (auto &child : node.children) {
@@ -397,6 +450,7 @@ void components::report(const fleck::Element &element, const char *message,
 
 ui_result components::validate_binding(ui_node &node,
                                        const fleck::Binding &binding) {
+    if (auto state=template_state(node,binding)) return valid_state_target(binding,*state) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     if (!binding.target.empty()) {
         if (!node.component || !binding.format.empty() ||
             binding.trigger != UI_UPDATE_PROPERTY_CHANGED) {
@@ -527,8 +581,7 @@ ui_result ui_app_register_component_type(ui_app *app,
         for (size_t i = 0; i < descriptor->part_count; ++i) {
             const auto &p = descriptor->parts[i];
             if (!p.name || !fleck::valid_binding_name(p.name) ||
-                !names.insert(p.name).second || p.kind < UI_STACK_PANEL ||
-                p.kind > UI_EXPANDER || p.required > 1) {
+                !names.insert(p.name).second || !ui_node_kind_is_declarable(p.kind) || p.required > 1) {
                 return UI_ERROR_INVALID_ARGUMENT;
             }
             type->parts.push_back({p.name, p.kind, p.required != 0});

@@ -105,10 +105,12 @@ View build(App& app)
     auto host = child(app, root, UI_DOCK_HOST);
     app.setRoot(root);
     Dock dock(host);
-    auto editor = app.createNode(UI_TEXT_AREA);
+    auto editor = app.createNode(UI_TEXT_BOX);
+    editor.setAcceptsReturn(true);
     editor.setText(editor_text);
     auto a = dock.add("editor_a", "Editor A", editor, UI_DOCK_DOCUMENT_KIND, UI_DOCK_DEFAULT_CAPABILITIES, 240);
-    auto b_content = app.createNode(UI_TEXT_AREA);
+    auto b_content = app.createNode(UI_TEXT_BOX);
+    b_content.setAcceptsReturn(true);
     b_content.setText(second_text);
     dock.add("editor_b", "Editor B", b_content);
     auto explorer_content = app.createNode(UI_TEXT_BLOCK);

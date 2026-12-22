@@ -26,8 +26,8 @@
         <DockGroup><DockTool Id="explorer" Title="Explorer" MinWidth="160"><TextBlock Text="Sunfleck&#10;&#10;  src&#10;    main.cpp&#10;&#10;  docs&#10;    notes.md"/></DockTool></DockGroup>
         <DockSplit Orientation="Vertical" Ratio="78">
           <DockGroup>
-            <DockDocument Id="editor_a" Title="Editor A" MinWidth="240"><TextArea Id="editor" Text="Edit this document, then float or move its tab.&#10;&#10;The same content node keeps its text and binding across windows."/></DockDocument>
-            <DockDocument Id="editor_b" Title="Editor B"><TextArea Text="A second document. Float group moves both tabs together."/></DockDocument>
+            <DockDocument Id="editor_a" Title="Editor A" MinWidth="240"><TextBox AcceptsReturn="true" Id="editor" Text="Edit this document, then float or move its tab.&#10;&#10;The same content node keeps its text and binding across windows."/></DockDocument>
+            <DockDocument Id="editor_b" Title="Editor B"><TextBox AcceptsReturn="true" Text="A second document. Float group moves both tabs together."/></DockDocument>
           </DockGroup>
           <DockGroup><DockTool Id="output" Title="Output"><TextBlock Text="Build completed successfully.&#10;0 errors · 0 warnings"/></DockTool></DockGroup>
         </DockSplit>

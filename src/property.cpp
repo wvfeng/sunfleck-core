@@ -6,7 +6,7 @@
 
 namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
-    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection"};
+    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -19,7 +19,7 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_EXPAND_DIRECTION; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED; }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
@@ -68,7 +68,7 @@ const char* properties::source_name(ui_property_source source) {
 
 ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_property_descriptor* descriptor) {
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
-        kind < UI_STACK_PANEL || kind > UI_EXPANDER || !properties::valid(property) ||
+        !ui_node_kind_is_valid(kind) || !properties::valid(property) ||
         (!devtools::attribute_allowed(kind, names[property]) && property != UI_PROPERTY_DATA_CONTEXT && !(property == UI_PROPERTY_COMMAND && devtools::indexed(kind)))) return UI_ERROR_INVALID_ARGUMENT;
     ui_property_descriptor result{};
     result.struct_size = sizeof(result); result.version = 1; result.property = property; result.name = names[property];
@@ -129,9 +129,15 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         result.default_value.kind = UI_VALUE_MODEL;
         result.flags = UI_PROPERTY_INHERITS | UI_PROPERTY_BINDABLE;
         break;
+    case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER:
         result.default_value = string("");
         result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER;
+        break;
+    case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
+    case UI_PROPERTY_ACCEPTS_RETURN:
+        result.default_value.kind = UI_VALUE_BOOL;
+        result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
         break;
     case UI_PROPERTY_IS_EXPANDED:
         result.default_value.kind = UI_VALUE_BOOL;
@@ -272,8 +278,23 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
         node->image_source = value->string;
         binding_app_dirty(node->owner);
         return UI_OK;
+    case UI_PROPERTY_PLACEHOLDER_TEXT:
+        node->placeholder_text = utf8_text::decode(value->string);
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
+        node->is_clear_button_enabled = value->integer != 0;
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
     case UI_PROPERTY_HEADER:
         node->header = utf8_text::decode(value->string);
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    case UI_PROPERTY_ACCEPTS_RETURN:
+        node->accepts_return = value->integer != 0;
         invalidate_layout(*node, descriptor.flags);
         binding_app_dirty(node->owner);
         return UI_OK;
@@ -344,6 +365,10 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
         case UI_PROPERTY_HEADER:
             node->property_text = utf8_text::encode(node->header); result.string = node->property_text.c_str(); break;
         case UI_PROPERTY_IS_EXPANDED: result.integer = node->expanded; break;
+        case UI_PROPERTY_PLACEHOLDER_TEXT:
+            node->property_text = utf8_text::encode(node->placeholder_text); result.string = node->property_text.c_str(); break;
+        case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED: result.integer = node->is_clear_button_enabled; break;
+        case UI_PROPERTY_ACCEPTS_RETURN: result.integer = node->accepts_return; break;
         case UI_PROPERTY_EXPAND_DIRECTION: result.integer = node->expand_direction; break;
         case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT:
             node->property_text = utf8_text::encode(node->display_text()); result.string = node->property_text.c_str(); break;
@@ -388,20 +413,27 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         (void)utf8_text::decode(value.string);
         return UI_OK;
     case UI_PROPERTY_ITEMS_SOURCE:
-        if (!node.items_source && !node.children.empty() && !node.children.front()->collection_item_id) return UI_ERROR_INVALID_STATE;
+        if (node.is_items_presenter || (!node.items_source && !node.item_panel().children.empty() &&
+            !node.item_panel().children.front()->collection_item_id)) return UI_ERROR_INVALID_STATE;
         return !value.model || (value.model->owner == node.owner && value.model->collection) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_DATA_CONTEXT:
         return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_ACCEPTS_RETURN:
+        if (!value.integer && node.display_text().find_first_of(L"\r\n") != std::wstring::npos)
+            return UI_ERROR_INVALID_ARGUMENT;
+        return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_IS_EXPANDED:
         return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_EXPAND_DIRECTION:
         return value.integer >= UI_EXPAND_DOWN && value.integer <= UI_EXPAND_RIGHT ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER:
         (void)utf8_text::decode(value.string);
         return UI_OK;
     case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT: {
         auto text = utf8_text::decode(value.string);
-        if (is_editor(node.kind) && node.kind != UI_TEXT_AREA && text.find_first_of(L"\r\n") != text.npos) return UI_ERROR_INVALID_ARGUMENT;
+        if (is_editor(node.kind) && !node.accepts_return && text.find_first_of(L"\r\n") != text.npos) return UI_ERROR_INVALID_ARGUMENT;
         if (decoded) *decoded = std::move(text);
         return UI_OK;
     }
