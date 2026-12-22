@@ -1,3 +1,5 @@
+#include "../src/fleck.h"
+#include "../src/ui_tree.h"
 #include <cstdlib>
 #include <source_location>
 #include <iostream>
@@ -44,7 +46,67 @@ static void require(bool value, const char *description) {
         std::exit(2);
     }
 }
+static void dock_layout_round_trip() {
+    App app;
+    ui_node *host = nullptr;
+    ui_dock *dock = nullptr;
+    expect(ui_node_create(app.app, UI_DOCK_HOST, &host));
+    expect(ui_dock_create(host, &dock));
+    ui_dock_item *last = nullptr;
+    for (int i = 0; i < 513; ++i) {
+        ui_node *content = nullptr;
+        expect(ui_node_create(app.app, UI_TEXT_BLOCK, &content));
+        auto id = "tab" + std::to_string(i);
+        ui_dock_item_options options{sizeof(options), 1, id.c_str(), id.c_str(), content,
+                                     UI_DOCK_DOCUMENT_KIND, UI_DOCK_DEFAULT_CAPABILITIES, 5000, 32};
+        expect(ui_dock_register(dock, &options, &last));
+    }
+    auto save = [dock] {
+        uint32_t size = 0;
+        expect(ui_dock_save(dock, nullptr, &size));
+        std::string layout(size, '\0');
+        expect(ui_dock_save(dock, layout.data(), &size));
+        require(size > 1 && layout.back() == '\0', "terminated dock layout");
+        layout.pop_back();
+        return layout;
+    };
+    expect(ui_dock_hide(last));
+    const auto layout = save();
+    expect(ui_dock_show(last));
+    require(layout != save(), "last dock item changes saved layout");
+    ui_fleck_diagnostic diagnostic{};
+    expect(ui_dock_restore(dock, layout.data(), layout.size(), &diagnostic));
+    ui_dock_state state{};
+    expect(ui_dock_get_state(last, &state));
+    require(state == UI_DOCK_HIDDEN && save() == layout, "restore all 513 dock items");
+}
+
+static void grid_resource_round_trip() {
+    const std::string prefix(160, 'X');
+    std::string xml = "<Window xmlns='urn:sunfleck:v1' Width='6000' Height='400'>"
+                      "<DataGrid Id='table' Padding='128' Margin='8192'><DataGrid.Columns>";
+    for (int i = 0; i < 513; ++i) {
+        xml += "<DataGridTextColumn Width='5000' Binding='{Binding " + prefix + std::to_string(i) + "}'/>";
+    }
+    xml += "</DataGrid.Columns></DataGrid></Window>";
+    ui_fleck_diagnostic diagnostic{};
+    fleck::Page page;
+    require(fleck::parse(xml, page, diagnostic), diagnostic.message);
+    const auto resource = fleck::compile_resource(page);
+    App app;
+    expect(ui_app_load_fleck_resource(app.app, resource.data(), resource.size(), &diagnostic));
+    ui_node *grid = nullptr;
+    expect(ui_app_find_fleck_node(app.app, "table", &grid));
+    require(grid->table && grid->table->columns.size() == 513, "compiled grid column count");
+    for (size_t i = 0; i < grid->table->columns.size(); ++i) {
+        const auto &column = grid->table->columns[i];
+        require(column.path == prefix + std::to_string(i) && column.width == 5000, "compiled grid binding and width");
+    }
+}
+
 int main() {
+    dock_layout_round_trip();
+    grid_resource_round_trip();
     {
         App a, b;
         auto source = a.model();
@@ -242,17 +304,18 @@ int main() {
         if (cells != static_cast<unsigned>(cols)) std::cerr << "Expected " << cols << " got " << cells << '\n';
         require(rows == 1 && cells == static_cast<unsigned>(cols), "visible cells");
     }
-    for (int size : {16, 17}) {
+    {
         App a;
         std::string xml = "<Window xmlns='urn:sunfleck:v1'><TextBlock Id='t' Text='abc' Width='100' Height='100' "
                           "MinWidth='1' MaxWidth='200' MinHeight='1' MaxHeight='200' Margin='1' "
                           "HorizontalAlignment='Left' VerticalAlignment='Top' FontSize='14' LineHeight='18' "
-                          "Foreground='#ff000000' TextWrapping='Wrap' TextAlignment='Left'";
-        if (size == 17)
-            xml += " FontWeight='Bold'";
-        xml += "/></Window>";
+                          "Foreground='#ff000000' TextWrapping='Wrap' TextAlignment='Left' FontWeight='Bold'/></Window>";
         ui_fleck_diagnostic d{};
-        auto r = ui_app_load_fleck(a.app, xml.data(), xml.size(), &d);
-        expect(r);
+        expect(ui_app_load_fleck(a.app, xml.data(), xml.size(), &d));
+        ui_node *text = nullptr;
+        expect(ui_app_find_fleck_node(a.app, "t", &text));
+        ui_binding_value weight{};
+        expect(ui_node_get_property(text, UI_PROPERTY_FONT_WEIGHT, &weight));
+        require(weight.integer == UI_FONT_BOLD, "attribute beyond the old 16-attribute limit");
     }
 }
