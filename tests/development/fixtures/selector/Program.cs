@@ -95,6 +95,7 @@ var host = app.FindFleckNode("items");
 var item = app.CreatePropertyModel();
 item.SetDataType("Entry");
 item.Add("Kind", () => "File");
+item.Add("Unrelated", () => "unchanged");
 var source = app.CreatePropertyModel();
 source.EnableTextCollection();
 source.SpliceModels(0, 0, ("same", item));
@@ -290,6 +291,13 @@ GC.Collect();
 GC.WaitForPendingFinalizers();
 int beforeStyles = styleCalls;
 int before = calls;
+host.SetSelectorDependencies("Kind");
+item.NotifyPropertyChanged("Unrelated");
+app.Poll();
+if (calls != before || styleCalls != beforeStyles)
+{
+    throw new InvalidOperationException("Unrelated changes must not reselect the visual or style");
+}
 item.NotifyPropertyChanged("Kind");
 app.Poll();
 if (calls <= before || styleCalls <= beforeStyles)
@@ -297,6 +305,14 @@ if (calls <= before || styleCalls <= beforeStyles)
     throw new InvalidOperationException("Lost the previous callback");
 }
 Expect("folder");
+host.SetSelectorDependencies();
+before = calls;
+item.NotifyPropertyChanged("Unrelated");
+app.Poll();
+if (calls <= before)
+{
+    throw new InvalidOperationException("Empty dependency list must restore full notification");
+}
 host.SetItemTemplateSelector(null);
 ExpectOpacity(0.5);
 host.SetItemContainerStyleSelector(_ => "unknown");

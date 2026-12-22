@@ -306,7 +306,7 @@ struct Reader {
                      if (field.starts_with(".Trigger.")) {
                          ui_node::TriggerSetter trigger{};
                          return !fleck::trigger_setter(kind,field.substr(9),property.second,
-                             trigger.order,trigger.conditions,trigger.property,trigger.value);
+                             trigger.order,trigger.conditions,trigger.property,trigger.value,trigger.resource_key);
                      }
                      return true;
                  };

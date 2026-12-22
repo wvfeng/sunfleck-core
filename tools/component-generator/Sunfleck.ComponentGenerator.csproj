@@ -5,10 +5,14 @@
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <RoslynApiVersion>5.0.0</RoslynApiVersion>
     <IsRoslynComponent>true</IsRoslynComponent>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="false" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="false" />
+    <!-- Use the language server's Roslyn API even when built with a newer SDK.
+         Both the compiler and the language server provide the runtime assemblies. -->
+    <PackageDownload Include="Microsoft.CodeAnalysis.Common;Microsoft.CodeAnalysis.CSharp" Version="[$(RoslynApiVersion)]" />
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(NuGetPackageRoot)/microsoft.codeanalysis.common/$(RoslynApiVersion)/lib/net9.0/Microsoft.CodeAnalysis.dll" Private="false" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(NuGetPackageRoot)/microsoft.codeanalysis.csharp/$(RoslynApiVersion)/lib/net9.0/Microsoft.CodeAnalysis.CSharp.dll" Private="false" />
   </ItemGroup>
 </Project>

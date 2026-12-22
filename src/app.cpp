@@ -2519,10 +2519,27 @@ struct ResourceUpdate {
     ui_property property;
     ui_value_precedence layer;
     std::optional<BindingValue> previous, selected;
+    ui_node::TriggerSetter* trigger = nullptr;
 };
+ui_result resolve_trigger_resource(ui_node& node, const ui_node::TriggerSetter& trigger,
+                                   const ResourceChange& change, std::optional<BindingValue>& result)
+{
+    if (trigger.resource_key.empty()) return UI_OK;
+    if (auto status = resolve_style_resource(node,trigger.property,trigger.resource_key,change,result); status != UI_OK)
+        return status;
+    return result ? properties::validate(node,trigger.property,result->value) : UI_OK;
+}
 ui_result prepare_resource_updates(ui_node& node, const ResourceChange& change, std::vector<ResourceUpdate>& changes,
                                    const std::string* changed_key = nullptr)
 {
+    for (auto& trigger : node.triggers) {
+        if (trigger.resource_key.empty() || (changed_key && trigger.resource_key != *changed_key)) continue;
+        ResourceUpdate update{&node,trigger.property,UI_PRECEDENCE_TRIGGER,trigger.resolved,{},&trigger};
+        if (auto status = resolve_trigger_resource(node,trigger,change,update.selected); status != UI_OK) return status;
+        if (!update.previous && !update.selected) continue;
+        if (update.previous && update.selected && update.previous->equals(*update.selected)) continue;
+        changes.push_back(std::move(update));
+    }
     for (const auto& [property,layer,key] : node.resource_references) {
         if (changed_key && *changed_key != key) continue;
         ResourceUpdate update{&node,property,layer};
@@ -2537,19 +2554,24 @@ ui_result prepare_resource_updates(ui_node& node, const ResourceChange& change, 
     }
     return UI_OK;
 }
-void undo_resource_updates(const std::vector<ResourceUpdate>& changes, size_t applied)
+ui_result apply_resource_update(ResourceUpdate& update, bool undo)
+{
+    auto& value = undo ? update.previous : update.selected;
+    if (!update.trigger) return apply_resource_value(*update.node,update.property,update.layer,value);
+    update.trigger->resolved = std::move(value);
+    return properties::update_triggers(*update.node);
+}
+void undo_resource_updates(std::vector<ResourceUpdate>& changes, size_t applied)
 {
     while (applied > 0) {
-        const auto& update = changes[--applied];
-        apply_resource_value(*update.node,update.property,update.layer,update.previous);
+        apply_resource_update(changes[--applied],true);
     }
 }
-ui_result apply_resource_updates(const std::vector<ResourceUpdate>& changes)
+ui_result apply_resource_updates(std::vector<ResourceUpdate>& changes)
 {
     for (size_t i = 0; i < changes.size(); ++i) {
-        const auto& update = changes[i];
-        if (auto status = apply_resource_value(*update.node,update.property,update.layer,update.selected); status != UI_OK) {
-            undo_resource_updates(changes,i);
+        if (auto status = apply_resource_update(changes[i],false); status != UI_OK) {
+            undo_resource_updates(changes,i + (changes[i].trigger ? 1 : 0));
             return status;
         }
     }
@@ -2562,8 +2584,8 @@ static ui_node::TriggerSetter decode_trigger(ui_node& node,const fleck::Element&
 {
     ui_node::TriggerSetter trigger{};
     if (!fleck::trigger_setter(node.kind,field.substr(9),text,
-        trigger.order,trigger.conditions,trigger.property,trigger.value) ||
-        properties::validate(node,trigger.property,trigger.value.value) != UI_OK)
+        trigger.order,trigger.conditions,trigger.property,trigger.value,trigger.resource_key) ||
+        (trigger.resource_key.empty() && properties::validate(node,trigger.property,trigger.value.value) != UI_OK))
         throw std::range_error("Invalid Trigger Setter");
     if (trigger.conditions.empty()) {
         const auto index = std::to_string(trigger.order);
@@ -3002,6 +3024,10 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     for (const auto& [name, literal] : element.properties) {
         if (name.starts_with(".Style.") && name != ".Style.Value")
             apply_setter(*node, std::string_view(name).substr(7), literal);
+    }
+    for (auto& trigger : node->triggers) {
+        if (resolve_trigger_resource(*node,trigger,{},trigger.resolved) != UI_OK)
+            throw std::range_error("Invalid dynamic trigger resource");
     }
     for (const auto& reference : node->resource_references) {
         std::optional<BindingValue> value;
@@ -6977,6 +7003,11 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                             probe.has_local_data_context=true;
                             probe.local_data_context=item.model;
                             probe.triggers=style->triggers;
+                            for (auto& trigger : probe.triggers) {
+                                auto& target=found==existing.end() ? probe : *found->second;
+                                if (auto status=resolve_trigger_resource(target,trigger,{},trigger.resolved);status!=UI_OK)
+                                    return status;
+                            }
                             if (auto status=binding_initialize_data_triggers(probe);status!=UI_OK) return status;
                             change.triggers=std::move(probe.triggers);
                             for (const auto& ref : style->references) {
@@ -7421,6 +7452,22 @@ ui_result ui_node_set_items_source(ui_node* node, ui_model* source)
     value.kind = UI_VALUE_MODEL;
     value.model = source;
     return ui_node_set_property(node,UI_PROPERTY_ITEMS_SOURCE,&value);
+}
+
+ui_result ui_node_set_selector_dependencies(ui_node* node, const char* const* paths, size_t count)
+{
+    if (!node || (!paths && count) || (!supports_container_style(node->kind) && !has_content(node->kind)))
+        return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        std::vector<std::string> dependencies;
+        for (size_t i = 0; i < count; ++i) {
+            if (!paths[i] || !binding_path(paths[i])) return UI_ERROR_INVALID_ARGUMENT;
+            dependencies.emplace_back(paths[i]);
+        }
+        node->selector_dependencies = std::move(dependencies);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
 static ui_result replace_item_selector(ui_node* node, ui_item_template_selector selector, void* context,

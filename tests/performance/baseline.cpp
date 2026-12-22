@@ -7,6 +7,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#elif defined(__linux__)
+#include <fstream>
+#include <sstream>
 #endif
 
 using Clock = std::chrono::steady_clock;
@@ -21,6 +24,19 @@ static size_t privateBytes()
     PROCESS_MEMORY_COUNTERS_EX counters{};
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters)))
         return counters.PrivateUsage;
+#elif defined(__linux__)
+    // Linux reports private resident pages here, not Windows private commit.
+    std::ifstream rollup("/proc/self/smaps_rollup");
+    std::string line;
+    size_t totalKiB = 0;
+    while (std::getline(rollup,line)) {
+        if (line.rfind("Private_Clean:", 0) != 0 && line.rfind("Private_Dirty:", 0) != 0) continue;
+        std::istringstream field(line.substr(line.find(':') + 1));
+        size_t kib;
+        if (!(field >> kib)) return 0;
+        totalKiB += kib;
+    }
+    return totalKiB * 1024;
 #endif
     return 0;
 }

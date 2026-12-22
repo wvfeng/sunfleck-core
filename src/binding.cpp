@@ -228,16 +228,19 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
         for (auto& node : binding_app_nodes(model.owner)) {
             if (node->content_template &&
                 ((node->content_template->path == path && binding_data_context(*node)==&model) ||
-                 (node->content_template->model_id==model.debug_id && (node->item_selector || node->item_selector_path==path))))
+                 (node->content_template->model_id==model.debug_id && (node->item_selector ? node->selector_depends_on(path) : node->item_selector_path==path))))
                 queue_items_refresh(*node);
             if (node->parent && node->collection_item_id && node->local_data_context == &model &&
                 node->inheritance_parent()->items_source && node->parent->tree_header != node.get()) {
                 const auto& owner = *node->inheritance_parent()->template_owner();
                 const auto& styles = owner.container_styles;
                 const auto& selection = owner.selection_templates;
-                if (owner.item_selector || owner.item_selector_path == path ||
-                    (selection && node->is_selected_item() && (selection->selector || selection->path == path)) ||
-                    (styles && (styles->selector || styles->path == path))) {
+                const auto affected = [&](ui_item_template_selector callback, const std::string& declared) {
+                    return callback ? owner.selector_depends_on(path) : declared == path;
+                };
+                if (affected(owner.item_selector, owner.item_selector_path) ||
+                    (selection && node->is_selected_item() && affected(selection->selector, selection->path)) ||
+                    (styles && affected(styles->selector, styles->path))) {
                     node->item_selector_dirty = true;
                     queue_items_refresh(*node->inheritance_parent());
                 }

@@ -374,21 +374,21 @@ static int verify_slider(ui_app* app, Display* display, int dpi)
     }
     const int bar_x = attributes.width - (21 * dpi + 48) / 96;
     const int bar_y = (21 * dpi + 48) / 96;
-    if (!frame(app, display, window, bar_x, bar_y, 0x884900)) {
+    if (!frame(app, display, window, bar_x, bar_y, default_color(UI_THEME_DIVIDER))) {
         return 37;
     }
     send_pointer(display, window, ButtonPress, bar_x, bar_y);
-    if (!frame(app, display, window, bar_x, bar_y, 0xf3dfbe)) {
+    if (!frame(app, display, window, bar_x, bar_y, default_color(UI_THEME_PRIMARY))) {
         return 38;
     }
     const int bottom = attributes.height - (21 * dpi + 48) / 96;
     send_pointer(display, window, MotionNotify, bar_x, attributes.height + 20);
     if (!frame(app, display, window, bar_x, bar_y, default_color(UI_THEME_CONTROL)) ||
-        !frame(app, display, window, bar_x, bottom, 0xf3dfbe)) {
+        !frame(app, display, window, bar_x, bottom, default_color(UI_THEME_PRIMARY))) {
         return 39;
     }
     send_pointer(display, window, ButtonRelease, bar_x, attributes.height + 20);
-    return frame(app, display, window, bar_x, bottom, 0x884900) ? 0 : 40;
+    return frame(app, display, window, bar_x, bottom, default_color(UI_THEME_DIVIDER)) ? 0 : 40;
 }
 
 struct drop_observation {

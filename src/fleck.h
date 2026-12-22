@@ -80,7 +80,7 @@ struct Page {
 };
 bool read_drawing(std::string_view xml,drawing::Brush* brush,ui_effect_desc* effect);
 bool trigger_setter(ui_node_kind kind, std::string_view key, const std::string& literal,
-                    unsigned& order, std::map<ui_property, unsigned>& conditions, ui_property& property, BindingValue& value);
+                    unsigned& order, std::map<ui_property, unsigned>& conditions, ui_property& property, BindingValue& value, std::string& resource_key);
 bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_view key, ui_property& property);
 bool style_value(ui_node_kind kind, std::string_view name, const std::string& literal, ui_property& property, BindingValue& value);
 bool read_storyboard(std::string_view xml,ui_node_kind kind,std::vector<animation::Track>& tracks);

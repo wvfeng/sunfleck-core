@@ -8,6 +8,9 @@ internal static partial class Native
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate Result ItemSelector(nint context, ulong identity, nint label, nint model, out nint key);
 
+    [DllImport(Library, EntryPoint = "ui_node_set_selector_dependencies", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetSelectorDependencies(nint node, [In] nint[] paths, nuint count);
+
     [DllImport(Library, EntryPoint = "ui_node_set_item_template_selector", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result SetItemSelector(nint node, ItemSelector? selector, nint context);
 
@@ -37,6 +40,28 @@ public readonly record struct ItemTemplateContext(ulong Identity, string Label, 
 
 public sealed partial class Node
 {
+    /// <summary>Limit SDK selector refresh to these model paths. An empty list observes all paths.</summary>
+    public void SetSelectorDependencies(params string[] paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var pointers = new nint[paths.Length];
+        try
+        {
+            for (int i = 0; i < paths.Length; i++)
+            {
+                pointers[i] = Marshal.StringToCoTaskMemUTF8(Sunfleck.App.Utf8(paths[i]));
+            }
+            SunfleckException.Check(Native.SetSelectorDependencies(Handle, pointers, (nuint)pointers.Length));
+        }
+        finally
+        {
+            foreach (var pointer in pointers)
+            {
+                Marshal.FreeCoTaskMem(pointer);
+            }
+        }
+    }
+
     /// <summary>Return a template key or null for fallback. Pass null to restore declarative selection.</summary>
     public void SetItemTemplateSelector(Func<ItemTemplateContext, string?>? selector) =>
         App.SetItemSelector(Handle, DebugId, selector, SelectorKind.Item);

@@ -791,11 +791,12 @@ static void container_style_triggers()
     const auto xml=R"xml(<Window xmlns="urn:sunfleck:v1"><ListView Id="list" Height="120" ItemContainerStyle="Normal">
       <ListView.Resources>
         <Resource Key="Fade" Value="0.5"/>
+        <Resource Key="BusyOpacity" Value="0.25"/>
         <Style Key="Normal" TargetType="ListItem"><Setter Property="Opacity" Value="0.875"/></Style>
         <Style Key="Active" TargetType="ListItem">
           <Setter Property="Opacity" Value="{DynamicResource Fade}"/>
           <Style.Triggers>
-            <DataTrigger Binding="{Binding Busy}" Value="true"><Setter Property="Opacity" Value="0.25"/></DataTrigger>
+            <DataTrigger Binding="{Binding Busy}" Value="true"><Setter Property="Opacity" Value="{DynamicResource BusyOpacity}"/></DataTrigger>
             <Trigger Property="IsEnabled" Value="false"><Setter Property="Opacity" Value="0.125"/></Trigger>
             <MultiTrigger>
               <MultiTrigger.Conditions>
@@ -822,7 +823,17 @@ static void container_style_triggers()
     app.poll(0);
     auto row=list.child(UI_VISUAL_TREE,0);
     REQUIRE(row.nativeHandle()->opacity==0.25);
+    ui_binding_value busyOpacity{};
+    busyOpacity.kind=UI_VALUE_DOUBLE;
+    busyOpacity.number=0.375;
+    list.setResource("BusyOpacity",busyOpacity);
+    REQUIRE(row.nativeHandle()->opacity==0.375);
+    busyOpacity.number=2;
+    REQUIRE(ui_node_set_resource(list.nativeHandle(),"BusyOpacity",&busyOpacity)==UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(row.nativeHandle()->opacity==0.375);
     list.setEnabled(false);
+    busyOpacity.number=0.25;
+    list.setResource("BusyOpacity",busyOpacity);
     REQUIRE(row.nativeHandle()->opacity==0.125);
     ui_binding_value hit{};
     hit.kind=UI_VALUE_BOOL;

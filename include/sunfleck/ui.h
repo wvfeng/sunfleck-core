@@ -267,6 +267,9 @@ ui_result ui_node_set_item_template(ui_node* node, const char* label, const char
 typedef ui_result (*ui_item_template_selector)(void* context, uint64_t identity,
     const char* label, const ui_model* item, const char** key);
 ui_result ui_node_set_item_template_selector(ui_node* node, ui_item_template_selector selector, void* context);
+/* Optional union of model paths used by the host's SDK selectors. An empty list
+   restores selection on any field change. Declarative paths remain independent. */
+ui_result ui_node_set_selector_dependencies(ui_node* node, const char* const* paths, size_t count);
 /* Button, Expander, ContentControl and ContentPresenter with keyed
    ContentTemplateSelector entries.
    The identity is the content model debug id (zero without a model). The label

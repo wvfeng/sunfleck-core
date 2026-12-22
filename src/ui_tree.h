@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <algorithm>
 #include "visual_layout.h"
 #include "timeline.h"
 #include "affine.h"
@@ -142,6 +143,8 @@ struct ui_node {
         std::map<ui_property, unsigned> conditions;
         std::string data_path, data_value;
         bool data_matches = false;
+        std::string resource_key;
+        std::optional<BindingValue> resolved;
         ui_property property;
         BindingValue value;
     };
@@ -165,6 +168,11 @@ struct ui_node {
         std::shared_ptr<const fleck::Element> visual;
     };
     std::unique_ptr<ContentTemplateState> content_template;
+    std::vector<std::string> selector_dependencies;
+    bool selector_depends_on(std::string_view path) const {
+        return selector_dependencies.empty() ||
+            std::find(selector_dependencies.begin(), selector_dependencies.end(), path) != selector_dependencies.end();
+    }
     std::string item_selector_path;
     ui_item_template_selector item_selector = nullptr;
     void* item_selector_context = nullptr;

@@ -3,6 +3,7 @@
 #include <sunfleck/ui.h>
 
 #include <concepts>
+#include <initializer_list>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -342,6 +343,9 @@ public:
     }
     void setItemContainerStyleSelector(ui_item_container_style_selector selector, void* context = nullptr) const {
         detail::check(ui_node_set_item_container_style_selector(node_, selector, context));
+    }
+    void setSelectorDependencies(std::initializer_list<const char*> paths) const {
+        detail::check(ui_node_set_selector_dependencies(node_, paths.begin(), paths.size()));
     }
     void setItemTemplateSelector(ui_item_template_selector selector, void* context = nullptr) const {
         detail::check(ui_node_set_item_template_selector(node_, selector, context));

@@ -1133,8 +1133,8 @@ private:
                        std::string_view(value.value).substr(17,value.value.size()-18),target))
                     : !style_value(kind, property.value, value.value, target, parsed))
             throw Failure{value.offset, UI_FLECK_VALUE, "Invalid Style Setter property or value"};
-        if (!style && (dynamic || !dynamic_style_target(kind,property.value,"trigger",target)))
-            throw Failure{property.offset, UI_FLECK_ATTRIBUTE, "Trigger Setter requires an appearance property and a literal"};
+        if (!style && !dynamic_style_target(kind,property.value,"trigger",target))
+            throw Failure{property.offset, UI_FLECK_ATTRIBUTE, "Trigger Setter requires an appearance property"};
         if (!setters.emplace(property.value,value.value).second)
             throw Failure{property.offset, UI_FLECK_ATTRIBUTE, "Duplicate Style Setter"};
         expect("/>"); trivia();
@@ -2101,7 +2101,7 @@ private:
 }
 
 bool trigger_setter(ui_node_kind kind, std::string_view key, const std::string& literal, unsigned& order,
-                    std::map<ui_property, unsigned>& conditions, ui_property& property, BindingValue& value)
+                    std::map<ui_property, unsigned>& conditions, ui_property& property, BindingValue& value, std::string& resource_key)
 {
     auto field = [&]() {
         auto dot = key.find('.');
@@ -2132,7 +2132,12 @@ bool trigger_setter(ui_node_kind kind, std::string_view key, const std::string& 
         }
         if (!conditions.emplace(condition,expected).second) return false;
     }
-    return (!conditions.empty() || data) && dynamic_style_target(kind,key,"trigger",property) && style_value(kind,key,literal,property,value);
+    if ((conditions.empty() && !data) || !dynamic_style_target(kind,key,"trigger",property)) return false;
+    if (literal.starts_with("{DynamicResource ") && literal.ends_with('}')) {
+        resource_key = literal.substr(17,literal.size()-18);
+        return valid_binding_name(resource_key);
+    }
+    return style_value(kind,key,literal,property,value);
 }
 
 bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_view key, ui_property& property) {

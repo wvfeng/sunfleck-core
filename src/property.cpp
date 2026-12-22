@@ -605,7 +605,9 @@ ui_result properties::update_triggers(ui_node& node) {
             ui_binding_value actual{};
             return ui_node_get_property(&node,condition.first,&actual) == UI_OK && actual.integer == condition.second;
         };
-        if (std::all_of(trigger.conditions.begin(),trigger.conditions.end(),matches)) active[trigger.property] = &trigger.value;
+        if (!std::all_of(trigger.conditions.begin(),trigger.conditions.end(),matches)) continue;
+        if (trigger.resource_key.empty()) active[trigger.property] = &trigger.value;
+        else if (trigger.resolved) active[trigger.property] = &*trigger.resolved;
     }
     for (unsigned index = 0; index < active.size(); ++index) {
         if (!(targets & (uint64_t{1} << index))) continue;
