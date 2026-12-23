@@ -128,12 +128,30 @@ struct Glyph {
     FT_UInt index = 0;
     int y_offset = 0;
 };
+// Share the extra (or missing) leading above and below the baseline, as DirectWrite does.
+int line_ascent(FT_Face face, int height)
+{
+    const auto& metrics = face->size->metrics;
+    return std::max(0, int(metrics.ascender >> 6) + (height - int(metrics.height >> 6)) / 2);
+}
+
 struct Line {
     int width = 0;
     int y = 0;
     int height = 0;
     int ascent = 0;
     int offset = 0;
+
+    void include_font(FT_Face face, int requested_height, const TextFormat& format)
+    {
+        // The fallback face (e.g. CJK in a Latin paragraph) can be taller than the base font.
+        const int h = face && format.line_height <= 0
+            ? std::max(requested_height, int(face->size->metrics.height >> 6)) : requested_height;
+        const int above = face ? line_ascent(face, h) : ascent;
+        const int below = std::max(height - ascent, h - above);
+        ascent = std::max(ascent, above);
+        height = ascent + below;
+    }
 };
 struct Paragraph {
     std::vector<Glyph> glyphs;
@@ -301,7 +319,7 @@ Paragraph layout_text(std::wstring_view text, unsigned dpi, int width, bool sing
     const bool wrap = !single_line && format.wrapping == UI_TEXT_WRAP;
     const int base_height = fonts.line_height(format, dpi);
     const auto base = fonts.base();
-    const int base_ascent = base ? int(base->size->metrics.ascender >> 6) : base_height;
+    const int base_ascent = base ? line_ascent(base, base_height) : base_height;
     Paragraph result;
 #if defined(SUNFLECK_FRIBIDI) || defined(SUNFLECK_SHEENBIDI)
     auto bidi = bidi_paragraphs(text, format.flow == UI_FLOW_RIGHT_TO_LEFT);
@@ -392,8 +410,7 @@ Paragraph layout_text(std::wstring_view text, unsigned dpi, int width, bool sing
                         }
 #endif
                     }
-                    line.height = std::max(line.height, height);
-                    line.ascent = std::max(line.ascent, int(face->size->metrics.ascender >> 6));
+                    line.include_font(face, height, glyph_format);
                     line.width = left + advance;
                     result.width = std::max(result.width, line.width);
                     pen = end_pen;
@@ -421,10 +438,7 @@ Paragraph layout_text(std::wstring_view text, unsigned dpi, int width, bool sing
 #endif
             result.glyphs.push_back({ch, line.width, lines.size() - 1, &glyph_format});
         }
-        line.height = std::max(line.height, height);
-        if (face) {
-            line.ascent = std::max(line.ascent, int(face->size->metrics.ascender >> 6));
-        }
+        line.include_font(face, height, glyph_format);
         line.width += advance;
         result.width = std::max(result.width, line.width);
     }

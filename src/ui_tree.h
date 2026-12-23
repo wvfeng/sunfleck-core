@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <bitset>
 #include <algorithm>
 #include "visual_layout.h"
 #include "timeline.h"
@@ -9,6 +10,7 @@
 #include "grid_layout.h"
 #include "border.h"
 #include "geometry.h"
+#include "control_options.h"
 #include "drawing_commands.h"
 #include "visual_state.h"
 #include "text_format.h"
@@ -34,6 +36,9 @@ struct ui_command {
     ui_app* owner;
     ui_node_action action;
     void* context;
+    bool task_adapter = false;
+    ui_can_execute query = nullptr;
+    void* query_context = nullptr;
     ui_async_command_options async{};
     ui_external_command_options external{};
     std::shared_ptr<AsyncCommandRun> run;
@@ -41,6 +46,13 @@ struct ui_command {
 };
 
 namespace fleck { struct Element; }
+inline bool grid_column_size(std::string_view text, grid_layout::Track& size) {
+    std::vector<grid_layout::Track> tracks;
+    if (text.find_first_of(",@") != text.npos || !grid_layout::parse_tracks(text, tracks)) return false;
+    size = tracks.front();
+    return size.unit != grid_layout::Unit::pixels || size.value == 0 ||
+           (size.value >= 16 && size.value <= visual_layout::maximum_extent);
+}
 struct DataGridColumn {
     std::string path;
     std::wstring header;
@@ -50,6 +62,10 @@ struct DataGridColumn {
     ui_item_template_selector edit_selector = nullptr, selector = nullptr;
     void* edit_context = nullptr;
     void* selector_context = nullptr;
+    grid_layout::Track size{grid_layout::Unit::pixels, width};
+    std::string header_path, width_path;
+    std::string header_resource, width_resource;
+    bool write_width = false;
     std::string edit_selector_path;
     std::map<std::string, std::shared_ptr<const fleck::Element>> edit_templates;
     std::shared_ptr<const fleck::Element> cell_template;
@@ -58,6 +74,19 @@ struct DataGridColumn {
 };
 struct DataGridState {
     std::vector<DataGridColumn> columns;
+    ui_grid_changed_handler changed = nullptr;
+    void* changed_context = nullptr;
+    std::string depth_path;
+    bool single_binding = false;
+    uint64_t selected_model = 0;
+    uint64_t selection_model = 0;
+    int64_t selected_revision = -1;
+    std::set<uint64_t> collapsed, branches;
+    std::vector<uint32_t> depths;
+    uint32_t presenter = 0;
+    std::vector<std::pair<layout::Rect, uint64_t>> expanders;
+    uint32_t sort_column = UINT32_MAX;
+    uint32_t source_index(uint32_t index) const { return index < order.size() ? order[index] : index; }
     std::shared_ptr<const fleck::Element> visible_cells;
     ui_data_grid_cell_provider provider = nullptr;
     void* provider_context = nullptr;
@@ -94,7 +123,10 @@ struct ui_node {
     std::string_view common_input_state, check_state, focus_state, selection_state, validation_state;
     uint32_t first_realized = 0, realized_limit = 12;
     uint64_t selected_identity = 0, realized_source_id = 0;
-    size_t item_count() const { return items_source ? items_source->collection->items.size() : item_panel().children.size() - (tree_header ? 1 : 0); }
+    size_t item_count() const {
+        if (items_source && table && !table->depth_path.empty() && !table->order.empty())
+            return std::min(table->order.size(), items_source->collection->items.size());
+        return items_source ? items_source->collection->items.size() : item_panel().children.size() - (tree_header ? 1 : 0); }
     bool is_selected_item() const {
         if (collection_item_id && parent && parent->table && parent->table->multiple)
             return parent->table->selected_rows.contains(collection_item_id);
@@ -222,6 +254,9 @@ struct ui_node {
         ui_property target;
         ItemState state;
         std::optional<bool> current;
+        // Programmatic state expressions are local and detachable. Markup uses the template layer.
+        uint64_t expression_id = 0;
+        const char* path = nullptr;
     };
     std::unique_ptr<std::vector<ItemStateBinding>> item_states;
     bool grid_cell_editor = false;
@@ -240,6 +275,19 @@ struct ui_node {
     std::string routed_command;
     bool local_routed_command = false;
     ui_command* command = nullptr;
+    std::optional<BindingValue> command_parameter;
+    bool command_enabled = true;
+    bool allows(ui_command* candidate) const {
+        return !candidate || (!candidate->run && (!candidate->query ||
+            candidate->query(candidate->query_context, command_parameter ? &command_parameter->value : nullptr)));
+    }
+    void refresh_command() {
+        const bool next = !command || !command->query || allows(command);
+        if (next != command_enabled) {
+            command_enabled = next;
+            binding_app_dirty(owner);
+        }
+    }
     ui_command_mode command_mode = UI_COMMAND_DEFAULT;
     std::vector<PropertyBinding> bindings;
     std::vector<PropertyBinding> declared_bindings;
@@ -248,7 +296,7 @@ struct ui_node {
     bool has_local_data_context = false;
     bool data_context_edited = false;
     std::string binding_message;
-    uint64_t local_properties = 0;
+    std::bitset<properties::count> local_properties;
     std::map<ui_property, properties::Slot> property_slots;
     bool applying_property = false;
     std::array<double,6> property_geometry{};
@@ -284,6 +332,9 @@ struct ui_node {
     ui_effect_desc effect{};
     std::shared_ptr<const drawing::Geometry> geometry;
     double stroke_thickness=1;
+    double overlay_opacity=1;
+    ui_info_severity severity=UI_INFO_INFORMATION;
+    drawing::LineCoordinates line_coordinates{};
     TextFormat font, resolved_font;
     std::vector<StyledRun> resolved_runs;
     mutable std::wstring inline_content;
@@ -373,14 +424,14 @@ struct ui_node {
         return true;
     }
     bool accepts_input() const {
-        for (auto* n = this; n; n = n->parent) if (!n->enabled || !n->hit_test_visible || n->visibility != UI_VISIBLE ||
+        for (auto* n = this; n; n = n->parent) if (!n->enabled || !n->command_enabled || !n->hit_test_visible || n->visibility != UI_VISIBLE ||
             (n->parent && n->parent->kind == UI_EXPANDER && !n->parent->expanded)) return false;
         return true;
     }
 
     bool is_enabled() const
     {
-        for (auto* node = this; node; node = node->parent) { if (!node->enabled) { return false; } }
+        for (auto* node = this; node; node = node->parent) { if (!node->enabled || !node->command_enabled) { return false; } }
         return true;
     }
 
@@ -404,6 +455,8 @@ struct UiOverlay {
 void queue_items_refresh(ui_node& node);
 const GalleryImage& resolved_image(const ui_node& node);
 void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count);
+ui_result refresh_grid_bindings(ui_node& node, ui_model* model, std::string_view path = {}, const BindingValue* value = nullptr);
+void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column = UINT32_MAX);
 ui_result realize_list_range(ui_node& host, uint32_t first, uint32_t count);
 bool panel_drawing(ui_app* app, bool active);
 bool is_container(ui_node_kind kind);

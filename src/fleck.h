@@ -24,6 +24,7 @@ struct Binding {
     enum Source { Context, Self, TemplatedParent, NamedElement, Ancestor } source = Context;
     std::string target;
 };
+struct BindingScope;
 struct Element {
     std::string type_namespace, type_name, template_namespace, template_name, source_uri;
     std::map<std::string, std::string> properties;
@@ -52,7 +53,29 @@ struct Element {
     // Expansion keeps the caller declaration for later template replacement.
     std::vector<Element> supplied_content;
     bool projected = false;
+    // Compiler-only information. Template XML and the binary wire format stay unchanged.
+    std::shared_ptr<BindingScope> scope;
+    BindingScope& binding_scope();
 };
+struct BindingScope {
+    struct Path {
+        std::string name;
+        bool item, writable;
+        devtools::Span location;
+    };
+    struct Template {
+        std::string model;
+        Element root;
+        std::string kind, data_type;
+    };
+    std::string item_model;
+    std::vector<Path> paths;
+    std::vector<Template> templates;
+};
+inline BindingScope& Element::binding_scope() {
+    if (!scope) { scope = std::make_shared<BindingScope>(); }
+    return *scope;
+}
 inline bool range_template(ui_node_kind kind) {
     return kind == UI_SLIDER || kind == UI_SPIN_BOX || kind == UI_PROGRESS_BAR;
 }
@@ -101,7 +124,7 @@ bool key_gesture(std::string_view text,unsigned& key,unsigned& modifiers);
 bool valid_gesture(unsigned key, unsigned modifiers);
 bool is_dictionary(std::string_view input);
 bool parse(std::string_view input, Page& page, ui_fleck_diagnostic& diagnostic,
-           const DictionarySources& dictionaries = {}, std::string_view source = {});
+           const DictionarySources& dictionaries = {}, std::string_view source = {}, bool collect_bindings = false);
 ui_result can_load(ui_app* app);
 ui_result install(ui_app* app, Page&& page, std::string_view input, ui_fleck_diagnostic& diagnostic,
                   bool resolve_bindings = true, const ui_fleck_data_context* context = nullptr, ui_model* model = nullptr);

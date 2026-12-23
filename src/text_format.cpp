@@ -27,7 +27,7 @@ const ui_node* owner(const ui_node& node,ui_property property,bool parent_only) 
     if (parent_only && !inherits(property)) return nullptr;
     for (auto* n=parent_only?node.inheritance_parent():&node;n;n=inherits(property)?n->inheritance_parent():nullptr) {
         const auto found=n->property_slots.find(property);
-        if (n->applying_property || (n->local_properties & (uint64_t{1} << property)) || (found!=n->property_slots.end() && !found->second.values.empty())) return n;
+        if (n->applying_property || n->local_properties.test(property) || (found!=n->property_slots.end() && !found->second.values.empty())) return n;
     }
     return nullptr;
 }

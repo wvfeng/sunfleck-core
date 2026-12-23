@@ -6,7 +6,8 @@
 
 namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
-    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled"};
+    "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled", "SelectedItems",
+    "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "X1", "Y1", "X2", "Y2", "StrokeThickness", "Fill", "Stroke", "Data", "CommandParameter", "SelectedItem"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -19,14 +20,14 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_SELECTED_ITEM; }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
     return false;
 }
 void properties::written(ui_node& node, ui_property property) {
-    if (!node.applying_property && valid(property)) node.local_properties |= uint64_t{1} << canonical(property);
+    if (!node.applying_property && valid(property)) node.local_properties.set(canonical(property));
 }
 void properties::initialize(ui_node& node) {
     // Resources retain explicit declarations, including explicit defaults.
@@ -121,6 +122,31 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         result.default_value = string("");
         result.flags |= UI_PROPERTY_AFFECTS_RENDER;
         break;
+    case UI_PROPERTY_OVERLAY_OPACITY: case UI_PROPERTY_STROKE_THICKNESS:
+    case UI_PROPERTY_X1: case UI_PROPERTY_Y1: case UI_PROPERTY_X2: case UI_PROPERTY_Y2:
+        result.default_value = floating(property == UI_PROPERTY_OVERLAY_OPACITY || property == UI_PROPERTY_STROKE_THICKNESS ? 1 : 0);
+        result.flags = UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_MEASURE;
+        break;
+    case UI_PROPERTY_SEVERITY: case UI_PROPERTY_IS_TEXT_SELECTION_ENABLED:
+        result.default_value.kind = property == UI_PROPERTY_SEVERITY ? UI_VALUE_ENUM : UI_VALUE_BOOL;
+        result.flags = UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_FILL: case UI_PROPERTY_STROKE:
+        result.default_value.kind = UI_VALUE_COLOR;
+        result.flags = UI_PROPERTY_AFFECTS_RENDER;
+        break;
+    case UI_PROPERTY_DATA:
+        result.default_value = string("");
+        result.flags = UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_MEASURE;
+        break;
+    case UI_PROPERTY_COMMAND_PARAMETER:
+        result.default_value.kind = UI_VALUE_MODEL;
+        result.flags |= UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_SELECTED_ITEM:
+    case UI_PROPERTY_SELECTED_ITEMS:
+        result.flags |= UI_PROPERTY_TWO_WAY;
+        [[fallthrough]];
     case UI_PROPERTY_ITEMS_SOURCE:
         result.default_value.kind = UI_VALUE_MODEL;
         result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER;
@@ -210,7 +236,9 @@ ui_result ui_node_get_property_source(const ui_node* node, ui_property property,
     }
     if (std::any_of(node->declared_bindings.begin(), node->declared_bindings.end(), [&](const auto& binding) {
         return properties::canonical(binding.property) == property;
-    }) || (property == UI_PROPERTY_TEXT && node->text_source)) *source = UI_PROPERTY_SOURCE_BINDING;
+    }) || (node->item_states && std::any_of(node->item_states->begin(), node->item_states->end(), [&](const auto& binding) {
+        return binding.expression_id && binding.target == property;
+    })) || (property == UI_PROPERTY_TEXT && node->text_source)) *source = UI_PROPERTY_SOURCE_BINDING;
     else if (property == UI_PROPERTY_DATA_CONTEXT) {
         *source = UI_PROPERTY_SOURCE_DEFAULT;
         for (auto* current = node; current; current = current->inheritance_parent()) {
@@ -221,7 +249,7 @@ ui_result ui_node_get_property_source(const ui_node* node, ui_property property,
     } else if (text_format::property(property)) {
         const auto* owner = text_format::owner(*node,property);
         *source = owner == node ? UI_PROPERTY_SOURCE_LOCAL : owner ? UI_PROPERTY_SOURCE_INHERITED : UI_PROPERTY_SOURCE_DEFAULT;
-    } else *source = node->local_properties & (uint64_t{1} << property) ? UI_PROPERTY_SOURCE_LOCAL : UI_PROPERTY_SOURCE_DEFAULT;
+    } else *source = node->local_properties.test(property) ? UI_PROPERTY_SOURCE_LOCAL : UI_PROPERTY_SOURCE_DEFAULT;
     return UI_OK;
 }
 static ui_result apply_property(ui_node* node, ui_property property, const ui_binding_value* value) {
@@ -274,6 +302,19 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
     }
     if (visual_layout::property(property)) return ui_node_set_layout_value(node, property, value);
     switch (property) {
+    case UI_PROPERTY_OVERLAY_OPACITY: return ui_dialog_set_overlay_opacity(node,value->number);
+    case UI_PROPERTY_SEVERITY: return ui_info_bar_set_severity(node,ui_info_severity(value->integer));
+    case UI_PROPERTY_IS_TEXT_SELECTION_ENABLED: return ui_host_set_text_selectable(node,uint32_t(value->integer));
+    case UI_PROPERTY_X1: case UI_PROPERTY_Y1: case UI_PROPERTY_X2: case UI_PROPERTY_Y2:
+        return ui_line_set_coordinate(node,ui_line_coordinate(property-UI_PROPERTY_X1),value->number);
+    case UI_PROPERTY_STROKE_THICKNESS: return ui_shape_set_stroke_thickness(node,value->number);
+    case UI_PROPERTY_FILL: case UI_PROPERTY_STROKE: {
+        ui_brush_desc brush{};
+        brush.kind = UI_BRUSH_SOLID;
+        brush.color.argb = uint32_t(value->integer);
+        return ui_node_set_brush(node,property == UI_PROPERTY_FILL ? UI_BRUSH_BACKGROUND : UI_BRUSH_OUTLINE,&brush);
+    }
+    case UI_PROPERTY_DATA: return ui_path_set_data(node,value->string);
     case UI_PROPERTY_SOURCE:
         node->image_source = value->string;
         binding_app_dirty(node->owner);
@@ -359,7 +400,33 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
     ui_binding_value result{}; result.kind = descriptor.kind;
     try {
         switch (property) {
+        case UI_PROPERTY_OVERLAY_OPACITY: result.number = node->overlay_opacity; break;
+        case UI_PROPERTY_SEVERITY: result.integer = node->severity; break;
+        case UI_PROPERTY_IS_TEXT_SELECTION_ENABLED: result.integer = node->text_selectable; break;
+        case UI_PROPERTY_X1: case UI_PROPERTY_Y1: case UI_PROPERTY_X2: case UI_PROPERTY_Y2:
+            result.number = node->line_coordinates[property-UI_PROPERTY_X1].value_or(0); break;
+        case UI_PROPERTY_STROKE_THICKNESS: result.number = node->stroke_thickness; break;
+        case UI_PROPERTY_FILL: case UI_PROPERTY_STROKE: {
+            const auto& brush = node->brushes[property == UI_PROPERTY_FILL ? UI_BRUSH_BACKGROUND : UI_BRUSH_OUTLINE];
+            result.integer = brush ? brush->color : 0;
+            break;
+        }
+        case UI_PROPERTY_DATA: result.string = node->geometry ? node->geometry->data.c_str() : ""; break;
         case UI_PROPERTY_SOURCE: result.string = node->image_source.c_str(); break;
+        case UI_PROPERTY_COMMAND_PARAMETER:
+            if (node->command_parameter) result = node->command_parameter->value;
+            break;
+        case UI_PROPERTY_SELECTED_ITEM:
+            if (node->items_source && node->selected_identity)
+                for (const auto& row : node->items_source->collection->items)
+                    if (row.identity == node->selected_identity) { result.model = row.model; break; }
+            break;
+        case UI_PROPERTY_SELECTED_ITEMS:
+            result.model = nullptr;
+            if (node->table && node->table->selection_model)
+                for (auto* model : binding_collections(node->owner))
+                    if (model->debug_id == node->table->selection_model) { result.model = model; break; }
+            break;
         case UI_PROPERTY_ITEMS_SOURCE: result.model = node->items_source; break;
         case UI_PROPERTY_DATA_CONTEXT: result.model = binding_data_context(*node); break;
         case UI_PROPERTY_HEADER:
@@ -408,11 +475,29 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         return visual_layout::set(layout, property, value) && visual_layout::valid(layout) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     }
     switch (property) {
+    case UI_PROPERTY_OVERLAY_OPACITY: return value.number >= 0 && value.number <= 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_SEVERITY: return value.integer >= 0 && value.integer <= UI_INFO_ERROR ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_IS_TEXT_SELECTION_ENABLED: return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_X1: case UI_PROPERTY_Y1: case UI_PROPERTY_X2: case UI_PROPERTY_Y2:
+        return std::abs(value.number) <= 1000000 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_STROKE_THICKNESS: return value.number >= 0 && value.number <= 4096 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_DATA: return drawing::parse_path(value.string) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_SOURCE:
         if (!value.string || std::string_view(value.string).size() > 1024) return UI_ERROR_INVALID_ARGUMENT;
         (void)utf8_text::decode(value.string);
         return UI_OK;
+    case UI_PROPERTY_COMMAND_PARAMETER:
+        if (value.kind == UI_VALUE_MODEL) return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+        return value.kind < UI_VALUE_COMMAND ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_SELECTED_ITEM:
+        if (node.table && (node.table->multiple || node.table->selection_model)) return UI_ERROR_INVALID_ARGUMENT;
+        return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_SELECTED_ITEMS:
+        if (node.table && node.table->single_binding) return UI_ERROR_INVALID_ARGUMENT;
+        return !value.model || (value.model != node.items_source && value.model->owner == node.owner &&
+               value.model->collection && !value.model->collection->read_only) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_ITEMS_SOURCE:
+        if (value.model && node.table && node.table->selection_model == value.model->debug_id) return UI_ERROR_INVALID_ARGUMENT;
         if (node.is_items_presenter || (!node.items_source && !node.item_panel().children.empty() &&
             !node.item_panel().children.front()->collection_item_id)) return UI_ERROR_INVALID_STATE;
         return !value.model || (value.model->owner == node.owner && value.model->collection) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
@@ -443,7 +528,7 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
             value.integer <= (devtools::numeric(node.kind) ? 100 : 1)) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_COMMAND:
         if (value.command && (value.command->owner != node.owner ||
-            (node.command_mode == UI_COMMAND_ASYNC && !value.command->asynchronous()) ||
+            (node.command_mode == UI_COMMAND_ASYNC && !value.command->asynchronous() && !value.command->task_adapter) ||
             (node.command_mode == UI_COMMAND_SYNC && value.command->asynchronous()))) return UI_ERROR_INVALID_ARGUMENT;
         return UI_OK;
     default: return UI_OK;
@@ -451,6 +536,33 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
 }
 ui_result apply_effective(ui_node* node, ui_property property, ui_value_precedence precedence,
                           const ui_binding_value& effective, bool selected, bool clearing, const std::wstring* decoded = nullptr) {
+    if (property == UI_PROPERTY_COMMAND_PARAMETER) {
+        if (selected) {
+            BindingValue parameter;
+            if (auto status = binding_copy_value(effective, parameter, effective.kind); status != UI_OK) return status;
+            node->command_parameter = std::move(parameter);
+        } else node->command_parameter.reset();
+        node->refresh_command();
+        return UI_OK;
+    }
+    if (property == UI_PROPERTY_SELECTED_ITEM) {
+        if (!node->table) node->table = std::make_unique<DataGridState>();
+        auto& table = *node->table;
+        table.single_binding = selected;
+        table.selected_model = effective.model ? effective.model->debug_id : 0;
+        table.selection_revision = -1;
+        queue_items_refresh(*node);
+        return UI_OK;
+    }
+    if (property == UI_PROPERTY_SELECTED_ITEMS) {
+        if (!node->table) node->table = std::make_unique<DataGridState>();
+        auto& table = *node->table;
+        table.selection_model = effective.model ? effective.model->debug_id : 0;
+        table.selected_revision = -1;
+        table.selection_revision = -1;
+        queue_items_refresh(*node);
+        return UI_OK;
+    }
     if (property == UI_PROPERTY_ITEMS_SOURCE) {
         if (node->items_source != effective.model) {
             node->items_source = effective.model;
@@ -465,7 +577,18 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         if (auto status = ui_node_get_property(node, property, &current); status != UI_OK) return status;
         if (property == UI_PROPERTY_IS_ENABLED) current.integer = node->enabled;
     }
-    const bool needsApply = text_format::property(property) || (decoded ? node->display_text() != *decoded : !property_values::equal(current, effective)) ||
+    // Unset line endpoints follow the arranged bounds. Explicit zero is a different value.
+    if (!selected && ((property >= UI_PROPERTY_X1 && property <= UI_PROPERTY_Y2) || property == UI_PROPERTY_DATA ||
+                      property == UI_PROPERTY_FILL || property == UI_PROPERTY_STROKE)) {
+        if (property == UI_PROPERTY_DATA) node->geometry.reset();
+        else if (property == UI_PROPERTY_FILL || property == UI_PROPERTY_STROKE)
+            node->brushes[property == UI_PROPERTY_FILL ? UI_BRUSH_BACKGROUND : UI_BRUSH_OUTLINE].reset();
+        else node->line_coordinates[property-UI_PROPERTY_X1].reset();
+        invalidate_layout(*node,UI_PROPERTY_AFFECTS_MEASURE);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    }
+    const bool needsApply = text_format::property(property) || (property >= UI_PROPERTY_X1 && property <= UI_PROPERTY_Y2) || (decoded ? node->display_text() != *decoded : !property_values::equal(current, effective)) ||
         (property == UI_PROPERTY_TEXT && node->text_source && precedence == UI_PRECEDENCE_LOCAL) ||
         (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && !node->layout.horizontal_set && selected);
     if (!needsApply) return UI_OK;
@@ -490,7 +613,7 @@ ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence 
         BindingValue copied;
         std::wstring decoded;
         if (input) {
-            if (auto status = binding_copy_value(visual_layout::normalize(property,*input), copied, descriptor.kind); status != UI_OK) return status;
+            if (auto status = binding_copy_value(visual_layout::normalize(property,*input), copied, property == UI_PROPERTY_COMMAND_PARAMETER ? input->kind : descriptor.kind); status != UI_OK) return status;
             if (auto status = validate_value(*node, property, copied.value, &decoded); status != UI_OK) return status;
         }
         auto [where, inserted] = node->property_slots.try_emplace(property);
@@ -513,11 +636,11 @@ ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence 
             return UI_OK;
         }
         auto next = where->second;
-        if (inserted && (node->local_properties & (uint64_t{1} << property))) {
+        if (inserted && (node->local_properties.test(property))) {
             ui_binding_value initial{};
             if (auto status = ui_node_get_property(node, property, &initial); status != UI_OK) return status;
             if (property == UI_PROPERTY_IS_ENABLED) initial.integer = node->enabled;
-            if (auto status = binding_copy_value(initial, next.values[UI_PRECEDENCE_LOCAL], descriptor.kind); status != UI_OK) return status;
+            if (auto status = binding_copy_value(initial, next.values[UI_PRECEDENCE_LOCAL], property == UI_PROPERTY_COMMAND_PARAMETER ? initial.kind : descriptor.kind); status != UI_OK) return status;
         }
         if (input) next.values.insert_or_assign(precedence, std::move(copied));
         else next.values.erase(precedence);
@@ -535,7 +658,7 @@ ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence 
         if (precedence == UI_PRECEDENCE_LOCAL) {
             binding_detach(*node, property);
             if (input) properties::written(*node, property);
-            else node->local_properties &= ~(uint64_t{1} << property);
+            else node->local_properties.reset(property);
         }
         if (property == UI_PROPERTY_DATA_CONTEXT && !node->applying_binding) node->data_context_edited = true;
         if (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && where->second.values.empty() && node->layout.horizontal_set) {
@@ -553,7 +676,7 @@ ui_result properties::validate(ui_node& node, ui_property property, const ui_bin
     if (auto status = describe_node(&node, property, descriptor); status != UI_OK) return status;
     try {
         BindingValue copy;
-        if (auto status = binding_copy_value(visual_layout::normalize(property,value), copy, descriptor.kind); status != UI_OK) return status;
+        if (auto status = binding_copy_value(visual_layout::normalize(property,value), copy, property == UI_PROPERTY_COMMAND_PARAMETER ? value.kind : descriptor.kind); status != UI_OK) return status;
         return validate_value(node, property, copy.value);
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -596,9 +719,9 @@ ui_result properties::set_metric_pair(ui_node& node, ui_property first, double f
 ui_result properties::update_triggers(ui_node& node) {
     if (node.triggers.empty()) return UI_OK;
     std::array<const BindingValue*, properties::count> active{};
-    uint64_t targets = 0;
+    std::bitset<properties::count> targets;
     for (const auto& trigger : node.triggers) {
-        targets |= uint64_t{1} << trigger.property;
+        targets.set(properties::canonical(trigger.property));
         if (!trigger.data_path.empty() && !trigger.data_matches) continue;
         const auto matches = [&](const auto& condition) {
             if (condition.first == UI_PROPERTY_IS_ENABLED) return node.is_enabled() == condition.second;
@@ -606,11 +729,11 @@ ui_result properties::update_triggers(ui_node& node) {
             return ui_node_get_property(&node,condition.first,&actual) == UI_OK && actual.integer == condition.second;
         };
         if (!std::all_of(trigger.conditions.begin(),trigger.conditions.end(),matches)) continue;
-        if (trigger.resource_key.empty()) active[trigger.property] = &trigger.value;
-        else if (trigger.resolved) active[trigger.property] = &*trigger.resolved;
+        if (trigger.resource_key.empty()) active[properties::canonical(trigger.property)] = &trigger.value;
+        else if (trigger.resolved) active[properties::canonical(trigger.property)] = &*trigger.resolved;
     }
     for (unsigned index = 0; index < active.size(); ++index) {
-        if (!(targets & (uint64_t{1} << index))) continue;
+        if (!targets.test(index)) continue;
         auto property = ui_property(index);
         const auto* value = active[index];
         const auto slot = node.property_slots.find(property);
@@ -630,7 +753,7 @@ static ui_result set_or_clear_layer(ui_node* node, ui_property property, ui_valu
     auto status = change_layer(node,property,precedence,value);
     if (status == UI_OK && !node->applying_resource && !node->resource_references.empty())
         std::erase_if(node->resource_references,[&](const auto& reference) {
-            return reference.property == property && reference.layer == precedence;
+            return properties::canonical(reference.property) == properties::canonical(property) && reference.layer == precedence;
         });
     if (status == UI_OK && property == UI_PROPERTY_IS_ENABLED) return update_enabled_triggers(*node);
     if (status == UI_OK && (property == UI_PROPERTY_VALUE || visual_state::property(property))) return properties::update_triggers(*node);

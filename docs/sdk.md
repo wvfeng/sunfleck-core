@@ -2,9 +2,11 @@
 
 模型、队列配置与各入口的边界见[容量与资源限制](limits.md)。
 
-框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。同一版本同时发布 VS Code 和 Visual Studio 扩展。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
+框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.1.0 使用 API v5 和 Fleck 资源 v16。升级时需一起重建应用、语言绑定和页面。旧资源和旧生成页面会被明确拒绝。具体步骤见 [SDK 迁移](sdk-migration.md)。
+SDK 1.2.0 沿用 API v5 和 Fleck 资源 v16。新增的选择回调和绑定实例操作依赖同版本原生库。升级时需一起重建应用、语言绑定和页面。具体步骤见 [SDK 迁移](https://github.com/wvfeng/sunfleck-core/blob/v1.2.0/docs/sdk-migration.md)。
+
+1.2.0 支持在 XML 和编译后的 Fleck 页面中使用 `CommandParameter="dialog"` 等固定字符串。`CheckBox`、`RadioButton`、`Switch` 和 `ToggleButton` 的 `Value` 可写 `true` 或 `false`，原有的 `1` 和 `0` 仍然有效。列表索引和滑块数值继续使用整数。
 
 Windows x64 可在 MSVC 开发者终端中构建包含四种链接组合的 SDK。
 
@@ -91,7 +93,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.1.0 CONFIG REQUIRED)
+find_package(Sunfleck 1.2.0 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)
@@ -111,6 +113,61 @@ endif()
 ```
 
 `Sunfleck::fleckc` 为安装的编译工具，生成头按 Fleck 声明自动适配字段、属性和命令。先包含模型定义，再包含生成头；`sunfleck::generated::load_main::load(app, model, xml)` 可加载原始 XML。完整 C/C++ 消费示例位于 SDK 的 `share/sunfleck/examples`。
+
+## 动态资源
+
+内建元素可在局部属性、样式 Setter 和触发器 Setter 中写入 `{DynamicResource 键名}`。可用范围包括 `Text`、`Content`、`PlaceholderText`、`IsEnabled`、`Value`、尺寸与对齐、字体、颜色、边框、变换、`Dialog.OverlayOpacity`、`InfoBar.Severity` 和图形的坐标、描边、填充与路径数据。用 `fleckc --schema` 导出的 `dynamicResource` 字段检查具体标签与属性组合。
+
+```xml
+<Window xmlns="urn:sunfleck:v1">
+  <Window.Resources>
+    <Resource Key="Title" Value="文件名"/>
+    <Resource Key="ColumnSize" Value="2*"/>
+  </Window.Resources>
+  <StackPanel Id="scope">
+    <TextBlock Text="{DynamicResource Title}"/>
+    <DataGrid>
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="{DynamicResource Title}"
+                            Width="{DynamicResource ColumnSize}"
+                            Binding="{Binding Name}"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </StackPanel>
+</Window>
+```
+
+例如在 C# 中对上面的 `scope` 节点调用 `scope.SetResource("Title", "Name")`，文本和表头会同步刷新。调用 `scope.ClearResource("Title")` 后，两处恢复为“文件名”。查找时依次检查当前元素及逻辑祖先上的运行时覆盖和 Fleck 声明，然后检查应用与主题资源。
+
+`DataGridTextColumn` 和 `DataGridTemplateColumn` 的 `Header` 与 `Width` 在所属 DataGrid 的作用域查找资源。修改标题保留单元格模板。列宽支持固定值、`Auto`、`*`、`2*` 等比例值，`0` 可隐藏列。资源缺失时标题回退到绑定路径，宽度回退到 120。显式调用 `setColumnHeader` 或 `setColumnWidth` 只解除对应列的这一项资源引用。
+
+动态资源面向属性值。模型、命令、模板和结构声明（如 `ItemsSource`、`DataContext`、`SelectedItems`、`Command`、`Style`、`Template` 和 `Grid.ColumnDefinitions`）仍使用各自的绑定或声明语法。索引型 `Value` 需有对应选项，触发器不能设置索引型 `Value` 或自身条件属性。颜色资源使用 `#RRGGBB` 或 `#AARRGGBB`。
+
+## DataGrid 的动态列和层级行
+
+`Header` 和 `Width` 从 DataGrid 的数据上下文读取，列上的 `Binding`、单元格模板和 `RowDepthPath` 从每行的模型读取。以下示例中 `Rows` 和 `Chosen` 是两个独立的模型集合，行模型导出字符串 `Name`、`Status` 和整数 `Depth`。
+
+```xml
+<DataGrid ItemsSource="{Binding Rows}" SelectionMode="Multiple"
+          SelectedItems="{Binding Chosen, Mode=TwoWay}" RowDepthPath="Depth">
+  <DataGrid.Columns>
+    <DataGridTemplateColumn Header="{Binding View.NameTitle}"
+                            Width="{Binding NameWidth, Mode=TwoWay}" Binding="{Binding Name}">
+      <DataGridTemplateColumn.CellTemplate>
+        <DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>
+      </DataGridTemplateColumn.CellTemplate>
+    </DataGridTemplateColumn>
+    <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="Auto"/>
+    <DataGridTextColumn Header="说明" Binding="{Binding Name}" Width="*"/>
+  </DataGrid.Columns>
+</DataGrid>
+```
+
+- 语言切换时通知表头字段变化，或调用 C++ `grid.setColumnHeader(0, caption.c_str())`。单独改表头保留单元格模板、编辑模板和选择器。使用 `setGridColumns` 会替换整组列。
+- 固定宽度为逻辑像素，最小 16，0 表示隐藏。`Auto` 测量标题和已实现的可见单元格，滚动时可能改变。`*` 和 `2*` 按权重分配剩余宽度。运行时用 `setColumnSize(1, "2*")` 切换。宽度绑定接受整数、数值、长度或字符串，默认单向。拖动列边界改为固定宽度，显式 TwoWay 会写回可写字段。
+- `grid.onGridChanged(handler, context)` 同步通知列宽、排序和选择变化。列索引从 0 开始。回调只读取事件参数，修改控件请延后执行。C# 使用 `OnGridChanged`，C 使用 `ui_data_grid_set_changed_handler`。
+- `SelectedItems` 默认双向同步可修改的集合内容，可以绑定只读的集合引用。按行模型实例匹配，纯文本行按标签匹配。要区分同名行，请为每行提供不同模型实例。C++ `selectedItems()` 和 `setSelectedItems(ids)` 使用源集合内的行身份，与排序后的索引无关。
+- 普通表格省略 `RowDepthPath`。层级行使用先序排列的扁平集合，首行深度 0，往下最多增加一级，最大深度 128。点击箭头或调用 `setRowExpanded(identity, false)` 折叠子树。排序只重排同级行，折叠时多选集合保留隐藏行。
 
 ## C#
 
@@ -177,3 +234,54 @@ C 对应 `ui_Slider_create(app, &slider)` 与 `ui_element_bind(ui_Slider_node(&s
 
 
 组件独立消费检查使用 `python tests/sdk/check_components.py --sdk <安装目录> --configuration Release`；安装的是 Debug SDK 时选择 `--configuration Debug`（默认）。原生消费者必须与 SDK 的配置一致，避免 MSVC CRT 与迭代器调试级别不匹配。
+
+## 为多个模型生成 C++ 绑定
+
+在入口 Window 或外部 UserControl 上声明 `Model="vm:Desktop"`，在集合上声明 `ItemModel="vm:Row"`。前缀可以从 `xmlns:vm="cpp-namespace:Example"` 引入。DataTemplate 可以显式指定 `Model`，默认使用所属集合的元素类型。ItemsSource、SelectedItems 和 DataGrid 列头使用外层模型，列值、行模板、选择器和单元格命令使用行模型。独立资源字典中可同时使用 DataType 匹配模板和 Model 声明绑定类型。
+
+```cmake
+sunfleck_compile_page(desktop_page INPUT Views/MainWindow.fleck OUTPUT main_page.c
+  FORMAT c SYMBOL desktop BINDINGS main_page.hpp)
+add_dependencies(MyApp desktop_page)
+target_sources(MyApp PRIVATE main_page.c main_page.hpp)
+target_include_directories(MyApp PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+```
+
+生成头按完整类型名提供 `sunfleck::generated::desktop::bind(app, instance)` 重载。用 `load(app, desktop)` 加载主页面。对声明了 `ItemModel` 的集合控件，C++ 的 `ItemsSource` 可以绑定到 `sunfleck::ObservableCollection<Row>` 字段或返回该集合引用的 getter。生成代码自动绑定每行的属性、命令和嵌套集合。已有的 `ui_model*` 集合仍可配合手工行适配器使用。迁移已有项目时可删除展开 Fleck 的脚本和逐模型生成命令。未声明类型的页面仍可使用动态模型。
+
+```cpp
+#include <sunfleck/binding.hpp>
+
+struct Row : sunfleck::ObservableObject {
+    std::string state;
+    const std::string& status() const { return state; }
+    void setStatus(std::string value) { setProperty(state, std::move(value), "status"); }
+    sunfleck::ObservableProperty<int> progress{0};
+};
+```
+
+实体代码可以分别调用 `row.setStatus("Running")` 和 `row.progress = 50`。Fleck 绑定使用 `{Binding status}` 和 `{Binding progress}`。需要动态创建绑定时使用 `editor.setBinding(editor.TextProperty, sunfleck::Binding::from(row, "status", &Row::status, &Row::setStatus))`。C# 可直接调用 `editor.SetBinding(TextBox.TextProperty, new Binding(nameof(Row.Status)) { Source = row })`。显式实体应在绑定期间保持有效。参见[跨文件用例](../tests/fixtures/scoped/Page.fleck)和[通知、写回与行命令测试](../tests/scoped_bindings.cpp)。
+
+## C++ 强类型集合
+
+引入 `<sunfleck/observable_collection.hpp>`，在模型中声明 `sunfleck::ObservableCollection<ContainerRow> containers;`。如果行构造函数接受名称，用 `containers.emplaceBack("id-1", "数据库")` 原位构造实体，或通过 `containers.add(row, "id-1")` 添加值。可以先填充集合，再加载页面。绑定页面持有行适配器，释放页面后数据仍保留在集合中。页面和绑定期间的集合操作均在所属 UI 线程进行，页面必须先于 App 和根模型释放。
+
+后台查询返回完整列表时，通过 `app.post` 在 UI 线程调用 `containers.reconcile(snapshot, &Record::id, &Record::data)`。键和具体行类型相同的实体在重新排序后保留原地址、行标识和绑定。相等的值不会刷新。返回值表示结构是否变化，适合决定是否按业务键更新选择。可用 `containers.selectInto(selection, includeKey)` 将匹配的行填入启用了文本集合的 `PropertyModel`。
+
+主动调用 `replace` 会生成新身份。移除行时，SDK 在回调结束后的安全时点断开属性订阅，取消并等待该行的异步命令，然后释放实体。工作线程应响应取消令牌。参见[嵌套行模板](../tests/fixtures/observable.fleck)和[行生命周期测试](../tests/observable_collection.cpp)。
+
+### 1.2.0 的选择集合与绑定实例
+
+在数据集合之后声明 `sunfleck::SelectionCollection<ContainerRow> selectedContainers{containers};`。给同一个 DataGrid 绑定 `ItemsSource="{Binding containers}"` 和 `SelectedItems="{Binding selectedContainers}"`。`selectedContainers.select(0)` 选中首行，`select(1, true)` 切换第二行并保留其他选择。通过索引读取的是源集合的原始行。移动或按键刷新保持选中行身份。应用无需手动保活行或回写选择集合。
+
+`BindingOperations::getBindingExpression` 可查询目标上的绑定实例。`isAttached()` 判断实例是否已被替换，`updateTarget()` 刷新目标，`updateSource()` 提交待写回的值。C# 提供对应的 PascalCase API。目标控件销毁后不再使用其绑定表达式。
+
+编程式相对源通过 `ui_node_bind_relative_source` 接入原生引擎。C++ 使用 `Binding("Width").relativeSource(RelativeSource::Self)`，C# 使用 `new Binding("Width") { RelativeSource = RelativeSource.Self }`。模板内选择 `TemplatedParent` 可读取宿主属性或行状态。指定 `FindAncestor` 时需同时提供祖先类型。切换模板后请重新获取目标节点。示例见[相对源测试](../tests/scoped_bindings.cpp)。
+
+1.2.0 新增原生选择回调、相对源与绑定状态入口。请配套使用同版本的托管程序集、头文件、原生库与 fleckc，更新后重新生成页面和源码映射。
+
+## C# 实体集合
+
+`app.LoadFleck(xml, viewModel)` 和 `app.LoadFleckResource(bytes, viewModel)` 返回可释放的属性适配器。根模型直接公开 `ObservableCollection<Row>`，在 Fleck 中声明 `ItemsSource="{Binding Rows}"` 和 `ItemModel="vm:Row"`。行通过 `INotifyPropertyChanged` 通知字段变化，集合通过 `INotifyCollectionChanged` 通知结构变化。集合变更在 UI 线程执行。需要代码绑定时，用 `Binding.From(row, r => r.Name)` 创建受编译器检查的路径。
+
+同一 App 中数据集合和选择集合按对象引用共享行适配器。移动保留行标识，最后一个集合释放该行后 SDK 自动退订。业务实体和应用创建的命令仍由应用管理。请在释放 App 前释放页面适配器。反射绑定在裁剪发布时需要保留根模型、行和嵌套类型的公开属性。

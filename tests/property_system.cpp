@@ -276,8 +276,116 @@ static void dictionary_source_tests() {
     require(app.findFleckNode("box").propertyValue(UI_PROPERTY_OPACITY).number==0.6,"Rejected dictionary batch retains previous resources");
 }
 
+static void dynamic_resource_tests(bool compiled)
+{
+    const std::string markup = R"xml(<Window xmlns="urn:sunfleck:v1">
+      <Window.Resources>
+        <Resource Key="Caption" Value="Local"/>
+        <Resource Key="Size" Value="104"/>
+        <Resource Key="PathData" Value="M 0 0 L 20 20"/>
+        <Resource Key="Color" Value="#123456"/>
+        <Resource Key="Level" Value="Warning"/>
+        <Style Key="Action" TargetType="Button">
+          <Setter Property="Content" Value="{DynamicResource Caption}"/>
+          <Setter Property="Width" Value="{DynamicResource Size}"/>
+          <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="false"><Setter Property="Content" Value="{DynamicResource Disabled}"/></Trigger>
+          </Style.Triggers>
+        </Style>
+      </Window.Resources>
+      <StackPanel Id="scope" Spacing="{DynamicResource Gap}">
+        <TextBlock Id="label" Text="{DynamicResource Caption}" Margin="{DynamicResource Insets}"
+                   IsTextSelectionEnabled="{DynamicResource CanCopy}" Visibility="{DynamicResource Show}"/>
+        <Button Id="button" Style="Action" IsEnabled="{DynamicResource Ready}"/>
+        <TextBox Id="input" PlaceholderText="{DynamicResource Caption}" IsClearButtonEnabled="{DynamicResource CanCopy}"/>
+        <Switch Id="toggle" Value="{DynamicResource CanCopy}"/>
+        <ProgressBar Id="progress" Value="{DynamicResource Percent}"/>
+        <InfoBar Id="notice" Severity="{DynamicResource Level}" Text="{DynamicResource Caption}"/>
+        <Line Id="line" X2="{DynamicResource End}" Stroke="{DynamicResource Color}" StrokeThickness="{DynamicResource Gap}"/>
+        <Path Id="path" Data="{DynamicResource PathData}" Fill="{DynamicResource Color}"/>
+        <DataGrid Id="table"><DataGrid.Columns>
+          <DataGridTemplateColumn Header="{DynamicResource Caption}" Width="{DynamicResource Size}" Binding="{Binding Name}">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="{DynamicResource Other}" Binding="{Binding Name}" Width="{DynamicResource Flex}"/>
+        </DataGrid.Columns></DataGrid>
+      </StackPanel>
+    </Window>)xml";
+    sunfleck::App app(UI_SOFTWARE,true);
+    fleck::Page parsed;
+    ui_fleck_diagnostic diag{};
+    require(fleck::parse(markup,parsed,diag),diag.message);
+    if (compiled) {
+        auto bytes = fleck::compile_resource(parsed);
+        require(ui_app_load_fleck_resource(app.nativeHandle(),bytes.data(),bytes.size(),&diag)==UI_OK,diag.message);
+    } else {
+        require(ui_app_load_fleck(app.nativeHandle(),markup.data(),markup.size(),&diag)==UI_OK,diag.message);
+    }
+    auto literal = [](const char* text) { ui_binding_value v{}; v.kind=UI_VALUE_STRING; v.string=text; return v; };
+    auto scope=app.findFleckNode("scope"), label=app.findFleckNode("label"), button=app.findFleckNode("button");
+    auto input=app.findFleckNode("input"), grid=app.findFleckNode("table");
+    auto& columns=grid.nativeHandle()->table->columns;
+    auto cell=columns[0].cell_template;
+    require(cell && columns[0].header==L"Local" && grid.columnWidth(0)==104 && button.width()==104,"Initial grid and button resources");
+    require(label.text()=="Local" && button.text()=="Local" && input.nativeHandle()->placeholder_text==L"Local","Local text, Content style and placeholder");
+    scope.setResource("Caption",literal("Updated"));
+    require(label.text()=="Updated" && button.text()=="Updated" && columns[0].header==L"Updated" && columns[0].cell_template==cell,"Update header without replacing template");
+    scope.setResource("Size",number(160));
+    require(grid.columnWidth(0)==160 && button.width()==160,"Shared typed width");
+    auto invalid=number(8);
+    require(ui_node_set_resource(scope.nativeHandle(),"Size",&invalid)==UI_ERROR_INVALID_ARGUMENT && grid.columnWidth(0)==160 && button.width()==160,"Invalid column width is atomic");
+    scope.clearResource("Size");
+    require(grid.columnWidth(0)==104 && button.width()==104,"Width fallback");
+    app.setThemeResource("Other",literal("Theme"));
+    app.setResource("Other",literal("App"));
+    require(columns[1].header==L"App","App column header");
+    app.clearResource("Other");
+    require(columns[1].header==L"Theme","Theme column header");
+    app.clearThemeResource("Other");
+    require(columns[1].header==L"Name","Missing column header defaults to path");
+    app.setResource("Flex",literal("2*"));
+    require(columns[1].size.unit==grid_layout::Unit::star && columns[1].size.value==2,"Dynamic star sizing");
+    grid.setColumnHeader(0,"Manual");
+    grid.setColumnWidth(0,200);
+    scope.clearResource("Caption");
+    scope.setResource("Size",number(180));
+    require(columns[0].header==L"Manual" && grid.columnWidth(0)==200 && label.text()=="Local","Explicit column edit detaches only its own reference");
+    app.setResource("Disabled",literal("Wait"));
+    app.setResource("Ready",literal("false"));
+    require(button.text()=="Wait","Dynamic trigger");
+    app.clearResource("Ready");
+    require(button.text()=="Local","Style revealed after trigger clears");
+    app.setResource("Percent",number(60));
+    app.setResource("Gap",number(3));
+    app.setResource("Insets",literal("1,2,3,4"));
+    app.setResource("CanCopy",literal("true"));
+    app.setResource("Show",literal("Hidden"));
+    require(app.findFleckNode("progress").value()==60 && scope.nativeHandle()->spacing==3 &&
+            label.nativeHandle()->layout.margin[3]==4 && label.nativeHandle()->visibility==UI_HIDDEN &&
+            app.findFleckNode("toggle").value()==1 && label.nativeHandle()->text_selectable && input.nativeHandle()->is_clear_button_enabled,"Numeric, layout and input resources");
+    auto line=app.findFleckNode("line"), path=app.findFleckNode("path");
+    require(app.findFleckNode("notice").nativeHandle()->severity==UI_INFO_WARNING && line.nativeHandle()->stroke_thickness==3 &&
+            path.nativeHandle()->geometry && path.nativeHandle()->brushes[UI_BRUSH_BACKGROUND]->color==0xff123456,"Drawing resources");
+    app.setResource("End",number(0));
+    require(line.nativeHandle()->line_coordinates[2]==0,"Explicit zero endpoint");
+    app.clearResource("End");
+    require(!line.nativeHandle()->line_coordinates[2],"Unset endpoint restores automatic extent");
+    auto wrong=literal("not a path");
+    require(ui_node_set_resource(scope.nativeHandle(),"PathData",&wrong)==UI_ERROR_INVALID_ARGUMENT,"Invalid resource geometry");
+    label.setText("Fixed");
+    scope.setResource("Caption",literal("New"));
+    require(label.text()=="Fixed" && button.text()=="New","Direct setter detaches local expression");
+    for (auto name : {UI_PROPERTY_COMMAND,UI_PROPERTY_DATA_CONTEXT,UI_PROPERTY_ITEMS_SOURCE,UI_PROPERTY_SELECTED_ITEMS}) {
+        require(ui_node_set_resource_reference(grid.nativeHandle(),name,UI_PRECEDENCE_LOCAL,"Value")==UI_ERROR_INVALID_ARGUMENT,"No dynamic model or command");
+    }
+}
+
 int main() {
     try {
+        dynamic_resource_tests(false);
+        dynamic_resource_tests(true);
         dictionary_source_tests();
         {
             sunfleck::App app(UI_SOFTWARE,true);

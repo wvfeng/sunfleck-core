@@ -1400,6 +1400,110 @@ static void item_panel_layout()
     REQUIRE(box(list,count-1).left==box(list,count-4).left);
 }
 
+static void bound_grid_columns(bool compiled)
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel page(app), first(app), second(app), third(app), rows(app), selected(app);
+    sunfleck::PropertyModel captions(app);
+    std::string title = "Name";
+    double width = 120;
+    first.property("Name",[]{return std::string("Parent");});
+    second.property("Name",[]{return std::string("Child");});
+    third.property("Name",[]{return std::string("Another");});
+    first.property("Level",[]{return 0;});
+    second.property("Level",[]{return 1;});
+    third.property("Level",[]{return 0;});
+    rows.enableTextCollection();
+    selected.enableTextCollection();
+    const char* labels[] = {"parent","child","another"};
+    ui_model* models[] = {first.nativeHandle(),second.nativeHandle(),third.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    captions.property("Title",[&]{return title;});
+    page.property("View",[&]{return captions.nativeHandle();});
+    page.property("Size",[&]{return width;},[&](double value){width=value;});
+    page.property("Rows",[&]{return rows.nativeHandle();});
+    page.property("Chosen",[&]{return selected.nativeHandle();});
+    const std::string markup=R"xml(<Window xmlns="urn:sunfleck:v1">
+      <DataGrid Id="grid" ItemsSource="{Binding Rows}" SelectionMode="Multiple"
+                SelectedItems="{Binding Chosen, Mode=TwoWay}" RowDepthPath="Level">
+        <DataGrid.Columns>
+          <DataGridTemplateColumn Header="{Binding View.Title}" Width="{Binding Size, Mode=TwoWay}" Binding="{Binding Name}">
+            <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Binding="{Binding Name}" Width="Auto"/>
+          <DataGridTextColumn Binding="{Binding Name}" Width="*"/>
+          <DataGridTextColumn Binding="{Binding Name}" Width="2*"/>
+        </DataGrid.Columns>
+      </DataGrid></Window>)xml";
+    ui_fleck_diagnostic diag{};
+    if (compiled) {
+        fleck::Page document;
+        REQUIRE(fleck::parse(markup,document,diag));
+        const auto bytes=fleck::compile_resource(document);
+        REQUIRE(ui_app_load_fleck_resource_with_model(app.nativeHandle(),bytes.data(),bytes.size(),page.nativeHandle(),nullptr,&diag)==UI_OK);
+    } else {
+        REQUIRE(ui_app_load_fleck_with_model(app.nativeHandle(),markup.data(),markup.size(),page.nativeHandle(),nullptr,&diag)==UI_OK);
+    }
+    auto grid = app.findFleckNode("grid");
+    grid.setDataContext(page.nativeHandle());
+    app.openWindow();
+    app.poll(0);
+    auto& table = *grid.nativeHandle()->table;
+    auto cell = [&]{return grid.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0);};
+    REQUIRE(cell().text()=="Parent");
+    const auto original = cell().nativeHandle();
+    title="Updated";
+    captions.notify("Title");
+    app.poll(0);
+    REQUIRE(table.columns[0].header==L"Updated" && cell().nativeHandle()==original);
+    grid.setColumnHeader(0,"Runtime");
+    REQUIRE(table.columns[0].header==L"Runtime" && table.columns[0].cell_template);
+    REQUIRE(grid.columnWidth(1)>=16 && grid.columnWidth(1)<120);
+    REQUIRE(grid.columnWidth(2)>16 && std::abs(grid.columnWidth(3)-2*grid.columnWidth(2))<1);
+    unsigned changes[3]{};
+    grid.onGridChanged([](void* context,ui_node*,ui_grid_change event,uint32_t,double,uint32_t){
+        ++static_cast<unsigned*>(context)[event];
+    },changes);
+    width=160;
+    page.notify("Size");
+    REQUIRE(grid.columnWidth(0)==160);
+    grid.setColumnWidth(0,135);
+    REQUIRE(width==135 && changes[UI_GRID_COLUMN_WIDTH_CHANGED]==2);
+    REQUIRE(ui_data_grid_set_column_size(grid.nativeHandle(),0,"0*")==UI_ERROR_INVALID_ARGUMENT);
+    grid.setColumnSize(1,"98");
+    app.poll(0);
+    REQUIRE(grid.columnWidth(1)==98 && cell().text()=="Parent");
+    const auto parent = rows.item(0).first, child = rows.item(1).first;
+    grid.setSelectedItems({child});
+    ui_model* chosen = nullptr;
+    REQUIRE(ui_collection_item_model(selected.nativeHandle(),0,&chosen)==UI_OK && chosen==second.nativeHandle());
+    grid.sortColumn(0);
+    app.poll(0);
+    REQUIRE(changes[UI_GRID_SORT_CHANGED]==1 && cell().text()=="Another");
+    REQUIRE(grid.child(UI_VISUAL_TREE,2).itemIdentity()==child);
+    grid.setRowExpanded(parent,false);
+    app.poll(0);
+    REQUIRE(grid.childCount(UI_VISUAL_TREE)==2 && grid.selectedItems()==std::vector<uint64_t>{child});
+    grid.setRowExpanded(parent,true);
+    selected.spliceModels(0,1,labels,models);
+    app.poll(0);
+    REQUIRE(grid.childCount(UI_VISUAL_TREE)==3 && grid.selectedItems().size()==3);
+    REQUIRE(changes[UI_GRID_SELECTION_CHANGED]>=2 && !table.expanders.empty());
+    const auto arrow = table.expanders.front().first;
+    const auto x = (arrow.left+arrow.right)/2, y = (arrow.top+arrow.bottom)/2;
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(grid.childCount(UI_VISUAL_TREE)==2);
+    grid.setRowExpanded(parent,true);
+    app.poll(0);
+    REQUIRE(ui_collection_splice_models(rows.nativeHandle(),1,1,nullptr,nullptr,0)==UI_OK);
+    app.poll(0);
+    uint32_t count = 0;
+    REQUIRE(grid.selectedItems().size()==2 && ui_collection_size(selected.nativeHandle(),&count)==UI_OK && count==2);
+    grid.onGridChanged(nullptr);
+}
+
 static void multiple_grid_selection()
 {
     sunfleck::App app(UI_SOFTWARE,true);
@@ -1536,9 +1640,26 @@ static void row_template_states()
     REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_ESCAPE,0)==UI_OK);
     app.poll(0);
     REQUIRE(part(1,2)->visibility==UI_HIDDEN);
+    // CellEditingTemplate replaces the visual subtree. Attach to the current
+    // display template and verify that changes of selection and order reuse it.
+    grid.setSelectedItems({grid.child(UI_VISUAL_TREE,0).itemIdentity()});
+    app.poll(0);
+    auto indicator = row.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0);
+    auto selected = indicator.setBinding(UI_PROPERTY_OPACITY,
+        sunfleck::Binding("IsSelected").relativeSource(sunfleck::RelativeSource::TemplatedParent));
+    REQUIRE(selected.isAttached() && indicator.nativeHandle()->opacity == 0);
+    grid.setSelectedItems({row.itemIdentity()});
+    app.poll(0);
+    REQUIRE(part(1,0) == indicator.nativeHandle() && selected.isAttached());
+    REQUIRE(part(1,0)->opacity == 1 && part(1,0)->visibility == UI_VISIBLE);
     grid.sortColumn(0,true);
     app.poll(0);
     REQUIRE(grid.child(UI_VISUAL_TREE,0).itemIdentity()==row.itemIdentity());
+    REQUIRE(part(0,0) == indicator.nativeHandle() && selected.isAttached());
+    selected.updateTarget();
+    REQUIRE(part(0,0)->opacity == 1);
+    selected.clear();
+    REQUIRE(!selected.isAttached());
     REQUIRE(part(0,4)->opacity==1);
     grid.setEnabled(false);
     app.poll(0);
@@ -1700,6 +1821,8 @@ int main(int argc, char** argv)
         items_presenter();
         compiled_items_presenter();
         item_panel_layout();
+        bound_grid_columns(false);
+        bound_grid_columns(true);
         multiple_grid_selection();
         std::ifstream xml_file(argv[1], std::ios::binary), binary_file(argv[2], std::ios::binary);
         xml.assign(std::istreambuf_iterator<char>(xml_file), {});

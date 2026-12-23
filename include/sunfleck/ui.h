@@ -314,6 +314,20 @@ ui_result ui_data_grid_is_selected(ui_node* grid, uint64_t identity, uint32_t* s
 ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input);
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit);
 ui_result ui_data_grid_set_column_width(ui_node* grid, uint32_t column, double width);
+/* Update one column without replacing its display/edit templates or selectors.
+   Width accepts 0 (hidden), pixels >= 16, Auto, * and positive star weights. */
+ui_result ui_data_grid_set_column_header(ui_node* grid, uint32_t column, const char* header);
+ui_result ui_data_grid_set_column_size(ui_node* grid, uint32_t column, const char* width);
+ui_result ui_data_grid_column_width(ui_node* grid, uint32_t column, double* width);
+typedef enum ui_grid_change { UI_GRID_COLUMN_WIDTH_CHANGED, UI_GRID_SORT_CHANGED, UI_GRID_SELECTION_CHANGED } ui_grid_change;
+/* Synchronous observation only. Selection uses UINT32_MAX as column. */
+typedef void (*ui_grid_changed_handler)(void* context, ui_node* grid, ui_grid_change change,
+                                       uint32_t column, double width, uint32_t descending);
+ui_result ui_data_grid_set_changed_handler(ui_node* grid, ui_grid_changed_handler handler, void* context);
+/* Stable source identities, independent of the display order. Pass NULL to query count. */
+ui_result ui_data_grid_selected_items(ui_node* grid, uint64_t* items, uint32_t* count);
+ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, uint32_t count);
+ui_result ui_data_grid_set_row_expanded(ui_node* grid, uint64_t identity, uint32_t expanded);
 ui_result ui_node_get_item_identity(ui_node* node, uint64_t* identity);
 ui_result ui_app_set_root(ui_app* app, ui_node* root);
 ui_result ui_node_set_text(ui_node* node, const char* utf8);
@@ -401,6 +415,13 @@ typedef enum ui_effect_kind { UI_EFFECT_NONE, UI_EFFECT_BLUR, UI_EFFECT_DROP_SHA
 typedef struct ui_effect_desc { ui_effect_kind kind; double radius; ui_point offset; ui_color color; } ui_effect_desc;
 /* Brush inputs are copied. A null descriptor clears the brush override. */
 ui_result ui_node_set_brush(ui_node* node, ui_brush_target target, const ui_brush_desc* brush);
+/* OverlayOpacity scales only the theme scrim alpha. Zero still blocks background input. */
+ui_result ui_dialog_set_overlay_opacity(ui_node* node, double opacity);
+typedef enum ui_info_severity { UI_INFO_INFORMATION, UI_INFO_SUCCESS, UI_INFO_WARNING, UI_INFO_ERROR } ui_info_severity;
+ui_result ui_info_bar_set_severity(ui_node* node, ui_info_severity severity);
+/* Local coordinates in logical pixels. Unset endpoints default to (0,0) and (Width,Height). */
+typedef enum ui_line_coordinate { UI_LINE_X1, UI_LINE_Y1, UI_LINE_X2, UI_LINE_Y2 } ui_line_coordinate;
+ui_result ui_line_set_coordinate(ui_node* node, ui_line_coordinate coordinate, double value);
 ui_result ui_path_set_data(ui_node* node,const char* data);
 ui_result ui_shape_set_stroke_thickness(ui_node* node,double thickness);
 ui_result ui_node_set_effect(ui_node* node, const ui_effect_desc* effect);
@@ -441,7 +462,9 @@ typedef enum ui_flow_direction { UI_FLOW_LEFT_TO_RIGHT, UI_FLOW_RIGHT_TO_LEFT } 
 
 typedef enum ui_expand_direction { UI_EXPAND_DOWN, UI_EXPAND_UP, UI_EXPAND_LEFT, UI_EXPAND_RIGHT } ui_expand_direction;
 
-typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS_ENABLED, UI_PROPERTY_VALUE, UI_PROPERTY_COMMAND, UI_PROPERTY_HEIGHT, UI_PROPERTY_WIDTH, UI_PROPERTY_MIN_WIDTH, UI_PROPERTY_MAX_WIDTH, UI_PROPERTY_MIN_HEIGHT, UI_PROPERTY_MAX_HEIGHT, UI_PROPERTY_MARGIN, UI_PROPERTY_HORIZONTAL_ALIGNMENT, UI_PROPERTY_VERTICAL_ALIGNMENT, UI_PROPERTY_SPACING, UI_PROPERTY_PADDING, UI_PROPERTY_WEIGHT, UI_PROPERTY_DATA_CONTEXT, UI_PROPERTY_BACKGROUND, UI_PROPERTY_BORDER_BRUSH, UI_PROPERTY_BORDER_THICKNESS, UI_PROPERTY_CORNER_RADIUS, UI_PROPERTY_VISIBILITY, UI_PROPERTY_IS_HIT_TEST_VISIBLE, UI_PROPERTY_FONT_FAMILY, UI_PROPERTY_FONT_SIZE, UI_PROPERTY_FONT_WEIGHT, UI_PROPERTY_FONT_STYLE, UI_PROPERTY_FONT_STRETCH, UI_PROPERTY_FOREGROUND, UI_PROPERTY_TEXT_ALIGNMENT, UI_PROPERTY_TEXT_WRAPPING, UI_PROPERTY_TEXT_TRIMMING, UI_PROPERTY_LINE_HEIGHT, UI_PROPERTY_TEXT_DECORATIONS, UI_PROPERTY_FLOW_DIRECTION, UI_PROPERTY_CLIP_TO_BOUNDS, UI_PROPERTY_OPACITY, UI_PROPERTY_RENDER_TRANSFORM, UI_PROPERTY_RENDER_TRANSFORM_ORIGIN, UI_PROPERTY_LAYOUT_TRANSFORM, UI_PROPERTY_IS_TAB_STOP, UI_PROPERTY_TAB_INDEX, UI_PROPERTY_IS_FOCUS_SCOPE, UI_PROPERTY_ITEMS_SOURCE, UI_PROPERTY_SOURCE, UI_PROPERTY_CORNER_MODE, UI_PROPERTY_CHILD_CORNER_MODE, UI_PROPERTY_HEADER, UI_PROPERTY_IS_EXPANDED, UI_PROPERTY_EXPAND_DIRECTION, UI_PROPERTY_ACCEPTS_RETURN, UI_PROPERTY_PLACEHOLDER_TEXT, UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED } ui_property;
+typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS_ENABLED, UI_PROPERTY_VALUE, UI_PROPERTY_COMMAND, UI_PROPERTY_HEIGHT, UI_PROPERTY_WIDTH, UI_PROPERTY_MIN_WIDTH, UI_PROPERTY_MAX_WIDTH, UI_PROPERTY_MIN_HEIGHT, UI_PROPERTY_MAX_HEIGHT, UI_PROPERTY_MARGIN, UI_PROPERTY_HORIZONTAL_ALIGNMENT, UI_PROPERTY_VERTICAL_ALIGNMENT, UI_PROPERTY_SPACING, UI_PROPERTY_PADDING, UI_PROPERTY_WEIGHT, UI_PROPERTY_DATA_CONTEXT, UI_PROPERTY_BACKGROUND, UI_PROPERTY_BORDER_BRUSH, UI_PROPERTY_BORDER_THICKNESS, UI_PROPERTY_CORNER_RADIUS, UI_PROPERTY_VISIBILITY, UI_PROPERTY_IS_HIT_TEST_VISIBLE, UI_PROPERTY_FONT_FAMILY, UI_PROPERTY_FONT_SIZE, UI_PROPERTY_FONT_WEIGHT, UI_PROPERTY_FONT_STYLE, UI_PROPERTY_FONT_STRETCH, UI_PROPERTY_FOREGROUND, UI_PROPERTY_TEXT_ALIGNMENT, UI_PROPERTY_TEXT_WRAPPING, UI_PROPERTY_TEXT_TRIMMING, UI_PROPERTY_LINE_HEIGHT, UI_PROPERTY_TEXT_DECORATIONS, UI_PROPERTY_FLOW_DIRECTION, UI_PROPERTY_CLIP_TO_BOUNDS, UI_PROPERTY_OPACITY, UI_PROPERTY_RENDER_TRANSFORM, UI_PROPERTY_RENDER_TRANSFORM_ORIGIN, UI_PROPERTY_LAYOUT_TRANSFORM, UI_PROPERTY_IS_TAB_STOP, UI_PROPERTY_TAB_INDEX, UI_PROPERTY_IS_FOCUS_SCOPE, UI_PROPERTY_ITEMS_SOURCE, UI_PROPERTY_SOURCE, UI_PROPERTY_CORNER_MODE, UI_PROPERTY_CHILD_CORNER_MODE, UI_PROPERTY_HEADER, UI_PROPERTY_IS_EXPANDED, UI_PROPERTY_EXPAND_DIRECTION, UI_PROPERTY_ACCEPTS_RETURN, UI_PROPERTY_PLACEHOLDER_TEXT, UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED, UI_PROPERTY_SELECTED_ITEMS,
+    UI_PROPERTY_OVERLAY_OPACITY, UI_PROPERTY_SEVERITY, UI_PROPERTY_IS_TEXT_SELECTION_ENABLED, UI_PROPERTY_X1, UI_PROPERTY_Y1, UI_PROPERTY_X2, UI_PROPERTY_Y2, UI_PROPERTY_STROKE_THICKNESS, UI_PROPERTY_FILL, UI_PROPERTY_STROKE, UI_PROPERTY_DATA,
+    UI_PROPERTY_COMMAND_PARAMETER, UI_PROPERTY_SELECTED_ITEM } ui_property;
 /* Property descriptor v1 covers existing built-in mutable properties. Querying
    an unsupported kind/property pair fails. String defaults have static lifetime.
    Effects describe dependencies; they do not promise incremental rendering. */
@@ -721,8 +744,23 @@ ui_result ui_collection_splice_models(ui_model* model, uint32_t index, uint32_t 
 ui_result ui_collection_item_model(ui_model* model, uint32_t index, ui_model** context);
 /* Destination is the starting index in the final sequence. */
 ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, uint32_t destination);
+/* Reuse a source index at most once, or use UINT32_MAX to allocate a new identity.
+   Labels and models are read only for new entries. Indices refer to the old order. */
+typedef struct ui_collection_entry {
+    uint32_t previous_index;
+    const char* label;
+    ui_model* model;
+} ui_collection_entry;
+ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* entries, uint32_t count);
+/* Called on the UI thread after a DataGrid writes a TwoWay SelectedItems
+   collection. The callback may read this collection but must not edit it. */
+ui_result ui_collection_set_selection_handler(ui_model* model, void (*changed)(void*), void* context);
 ui_result ui_model_create(ui_app* app, ui_model** out_model);
 ui_result ui_model_destroy(ui_model* model);
+/* Transfer the owner of a registered model to the UI thread for disposal.
+   release must destroy the model and its callback state. Runs inline when safe,
+   otherwise at the end of a poll or during app shutdown. */
+ui_result ui_model_release_when_idle(ui_model* model, void (*release)(void*), void* context);
 /* Set a stable type key for implicit DataTemplate lookup. May be set once. */
 ui_result ui_model_set_data_type(ui_model* model, const char* type);
 ui_result ui_model_add_property(ui_model* model, const ui_model_property* property);
@@ -736,6 +774,8 @@ ui_result ui_model_add_command(ui_model* model, const char* path, ui_command* co
 /* UI-thread notification. Workers must post model changes and notifications
    to the UI thread; other threads return WRONG_THREAD. */
 ui_result ui_model_notify_property_changed(ui_model* model, const char* path);
+/* UI thread. Copies the error message. NULL or empty clears the property error. */
+ui_result ui_model_set_validation_error(ui_model* model, const char* path, const char* message);
 ui_result ui_model_begin_update(ui_model* model);
 ui_result ui_model_end_update(ui_model* model);
 /* UI thread. Initialize struct_size before querying. Zero model_capacity means
@@ -764,6 +804,10 @@ ui_result ui_app_post(ui_app* app, ui_post_callback work, void* context, ui_post
 ui_result ui_app_post_cancellable(ui_app* app, const ui_cancellation_token* token,
     ui_post_callback work, void* context, ui_post_callback release);
 ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding_options* options);
+/* A private model scoped to this binding. release consumes context even on failure.
+   initialize registers properties on the borrowed model and must not destroy it. */
+ui_result ui_node_bind_adapter(ui_node* node, const ui_binding_options* options,
+    ui_result (*initialize)(void*, ui_model*), void* context, void (*release)(void*));
 /* DataContext is inherited through ordinary parents. Setting nullptr is a local
    empty value; clear restores inheritance. Invalid context/binding changes keep
    existing values and subscriptions. A context binding may be attached before
@@ -775,6 +819,28 @@ ui_result ui_node_get_data_context_source(const ui_node* node, ui_property_sourc
 ui_result ui_node_bind_context_property(ui_node* node, const ui_binding_options* options);
 ui_result ui_node_clear_binding(ui_node* node, ui_property property);
 ui_result ui_node_update_source(ui_node* node, ui_property property);
+/* The expression ID changes on replacement, but survives a DataContext switch.
+   path is borrowed until the next binding change. Zero ID means detached. */
+typedef struct ui_binding_state {
+    uint64_t id, model_id;
+    const char* path;
+    ui_binding_mode mode;
+    int pending, invalid;
+} ui_binding_state;
+ui_result ui_node_binding_state(ui_node* node, ui_property property, ui_binding_state* state);
+ui_result ui_node_update_target(ui_node* node, ui_property property);
+ui_result ui_node_bind_reference(ui_node* node, const ui_binding_options* options,
+                                 const char* element_name, const char* ancestor_type);
+typedef enum ui_relative_source {
+    UI_RELATIVE_SELF = 1,
+    UI_RELATIVE_TEMPLATED_PARENT = 2,
+    UI_RELATIVE_FIND_ANCESTOR = 3
+} ui_relative_source;
+/* Resolve against the target's current template or tree. Only FindAncestor takes a type. */
+ui_result ui_node_bind_relative_source(ui_node* node, const ui_binding_options* options,
+                                       ui_relative_source source, const char* ancestor_type);
+ui_result ui_node_bind_converter(ui_node* node, ui_model* model, const ui_binding_options* options,
+                                 const char* converter);
 ui_result ui_node_set_enabled(ui_node* node, uint32_t enabled);
 ui_result ui_node_get_enabled(ui_node* node, uint32_t* enabled);
 /* Explicit model is exclusive for new {Binding} expressions; legacy context is optional. */
@@ -906,6 +972,13 @@ ui_result ui_command_is_running(ui_command* command, uint32_t* running);
 ui_result ui_model_is_running(ui_model* model, uint32_t* running);
 ui_result ui_node_set_command_mode(ui_node* node, ui_command_mode mode);
 ui_result ui_fleck_set_command_mode(ui_fleck_builder* builder, uint32_t index, ui_command_mode mode);
+/* Query on the UI thread, once per target parameter and again before execution.
+   The parameter is borrowed. NULL denotes an absent parameter. */
+typedef uint32_t (*ui_can_execute)(void* context, const ui_binding_value* parameter);
+ui_result ui_command_set_can_execute(ui_command* command, ui_can_execute query, void* context);
+ui_result ui_command_notify_can_execute_changed(ui_command* command);
+/* The UI callback starts and observes its own Task. Do not launch a second worker. */
+ui_result ui_command_set_task_adapter(ui_command* command, uint32_t enabled);
 ui_result ui_command_destroy(ui_command* command);
 ui_result ui_node_bind_command(ui_node* node, ui_command* command);
 ui_result ui_app_set_style(ui_app* app, uint32_t dark, uint32_t compact);

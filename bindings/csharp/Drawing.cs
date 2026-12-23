@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace Sunfleck;
 
+public enum InfoSeverity { Information, Success, Warning, Error }
+public enum LineCoordinate { X1, Y1, X2, Y2 }
 public enum BrushTarget { Background, Outline, OpacityMask }
 public enum BrushKind { Solid, Linear, Radial, Image }
 public enum EffectKind { None, Blur, DropShadow }
@@ -35,6 +37,15 @@ internal static unsafe partial class Native
         internal Stretch Stretch;
     }
 
+    [DllImport(Library, EntryPoint = "ui_dialog_set_overlay_opacity", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetOverlayOpacity(nint node, double opacity);
+
+    [DllImport(Library, EntryPoint = "ui_info_bar_set_severity", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetSeverity(nint node, InfoSeverity severity);
+
+    [DllImport(Library, EntryPoint = "ui_line_set_coordinate", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetLineCoordinate(nint node, LineCoordinate coordinate, double value);
+
     [DllImport(Library, EntryPoint = "ui_path_set_data", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result SetPathData(nint node, [MarshalAs(UnmanagedType.LPUTF8Str)] string data);
 
@@ -50,6 +61,9 @@ internal static unsafe partial class Native
 
 public sealed partial class Node
 {
+    public void SetOverlayOpacity(double opacity) => SunfleckException.Check(Native.SetOverlayOpacity(Handle, opacity));
+    public void SetSeverity(InfoSeverity severity) => SunfleckException.Check(Native.SetSeverity(Handle, severity));
+    public void SetLineCoordinate(LineCoordinate coordinate, double value) => SunfleckException.Check(Native.SetLineCoordinate(Handle, coordinate, value));
     public void SetPathData(string data) => SunfleckException.Check(Native.SetPathData(Handle, data));
     public void SetStrokeThickness(double width) => SunfleckException.Check(Native.SetStrokeThickness(Handle, width));
     public void SetEffect(Effect effect) => SunfleckException.Check(Native.SetEffect(Handle, in effect));

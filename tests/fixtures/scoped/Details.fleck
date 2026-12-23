@@ -1,0 +1,4 @@
+<UserControl xmlns="urn:sunfleck:v1" Class="Details" Namespace="urn:scopes"
+             xmlns:vm="cpp-namespace:Tests::Models" Model="vm:Detail">
+  <TextBlock Text="{Binding detail}"/>
+</UserControl>

@@ -18,7 +18,8 @@ struct PropertyBinding {
     uint64_t model_id = 0;
     bool uses_data_context = false;
     bool invalid = false;
-    std::shared_ptr<ui_model> element_source;
+    uint64_t expression_id = 0;
+    std::shared_ptr<ui_model> element_source, adapter_source;
 };
 struct ElementPropertySource {
     ui_node* node = nullptr;
@@ -30,6 +31,8 @@ struct CollectionItem { uint64_t identity; std::string text; ui_model* model = n
 struct TextCollection {
     std::vector<CollectionItem> items;
     ui_model* source = nullptr;
+    void (*selection_changed)(void*) = nullptr;
+    void* selection_context = nullptr;
     std::shared_ptr<ModelObserver> subscription;
     ui_collection_sort sort = UI_COLLECTION_SOURCE_ORDER;
     std::string filter;
@@ -42,6 +45,9 @@ struct TextCollection {
 };
 struct ui_model {
     size_t registry_index = 0;
+    ui_model* next_release = nullptr;
+    void (*release_owner)(void*) = nullptr;
+    void* release_context = nullptr;
     std::weak_ptr<ElementPropertySource> element_owner;
     std::unique_ptr<TextCollection> collection;
     std::vector<std::weak_ptr<ModelObserver>> observers;
@@ -55,6 +61,7 @@ struct ui_model {
     };
     ui_app* owner;
     std::map<std::string, Property> properties;
+    std::map<std::string, std::string> errors;
     std::set<std::string> pending;
     unsigned batch = 0, callbacks = 0;
     bool notifying = false;
@@ -64,9 +71,11 @@ struct ui_model {
     struct Converter { ui_value_kind output; ui_binding_convert convert; void* context; };
     std::map<std::string,Converter,std::less<>> converters;
     std::map<std::string,std::vector<std::string>,std::less<>> conversion_inputs;
+    std::weak_ptr<ui_model> adapter_owner;
     std::vector<std::shared_ptr<void>> derived_properties;
     std::map<std::string,std::vector<std::string>,std::less<>> dependents;
 };
+const std::string* binding_validation_error(const PropertyBinding& binding);
 ui_result binding_app_check(ui_app* app);
 std::set<ui_model*>& binding_collections(ui_app* app);
 std::vector<std::unique_ptr<ui_node>>& binding_app_nodes(ui_app* app);

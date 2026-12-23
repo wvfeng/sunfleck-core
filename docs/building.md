@@ -22,6 +22,19 @@ cmake --fresh --preset debug -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
 
 MSVC/Ninja 使用 `build/Sunfleck.MsvcDependencies.cmake` 按原始字节探测 `/showIncludes` 前缀，避免中文编译器输出被 CMake 按错误代码页解码，导致头文件改动未触发重编译。更新旧构建目录后重新运行配置及所需目标构建。可用 `ninja -C out/devtools -t deps CMakeFiles/sunfleck.dir/src/app.cpp.obj` 核对依赖列表应包含 `src/ui_tree.h` 等项目头文件；`#deps 0` 不能作为正常增量构建使用。旧测试对象也需检查，例如 `CMakeFiles/headless_png.dir/tests/headless_png.cpp.obj` 和 `CMakeFiles/dock_window_test.dir/tests/dock_window.cpp.obj`。修复前缀不会自动重编所有旧对象；发现依赖缺失时，配置后执行一次 `cmake --build out/devtools --clean-first`，再确认依赖和测试结果，避免新核心与旧测试对象的结构布局不一致。日常运行与改动对应的定向检查，完整回归按需要单独执行。
 
+## Windows 文字渲染回归
+
+配置好 `debug` 预设后，在仓库根目录运行以下测试，无需打开桌面窗口。
+
+```powershell
+cmake --build --preset debug --target dwrite_text_test text_rendering_test
+ctest --preset debug -R '^(dwrite_text|text_rendering)$' --output-on-failure
+```
+
+`dwrite_text` 检查 14 物理像素下“容”字宝盖头两端的短竖。`text_rendering` 对比 ToggleButton 和 TextBlock 的实际文字像素，覆盖默认字号、12–17 DIP 和 100%、125%、150%、200% 缩放。测试在构建目录中生成 `text-rendering-{96,120,144,192}.png`，便于按报错的行和坐标复查。
+
+安装了 Microsoft YaHei UI 时，测试还会从系统字体独立获取中文字形和纯英文行的参考覆盖率。中英混排时 DirectWrite 可能合并字形段，因此单独用纯英文行验证默认网格拟合。未安装该字体时，测试保留系统回退字体下的控件间比对和抗锯齿检查。
+
 ## 本机滚动与外部输入复验
 
 桌面、4096 节点及真实计数器的夹具、交互步骤和审计入口集中在 [桌面与滚动复验](../../devtools/tests/development/README.md#桌面与滚动复验)。
@@ -44,6 +57,13 @@ ctest --preset debug
 FreeType 由 CMake 自动探测；需要文本绘制和编辑时应安装其开发包。Xvfb、xauth 和 libXtst 用于 X11 自动化测试，不是普通应用的全部运行依赖。桌面应用运行需要 X11 或 XWayland 会话；X11 使用会话启动时的屏幕 DPI。
 
 HarfBuzz 由 CMake 自动探测。启用后使用塑形结果的字形索引、advance 和偏移，再由 FreeType 栅格化。检测到 FriBidi 时解析混排方向。缺少 HarfBuzz 开发包时保留 FreeType 字符路径。
+
+检测到 FreeType 后，Linux 也会注册 `text_rendering` 回归测试。它用 Noto Sans CJK SC 和 DejaVu Sans 生成参考字形，检查与 Windows 相同的字号、控件和四档缩放，截图保存在构建目录。缺少 `fonts-noto-cjk` 或 `fonts-dejavu-core` 时 CTest 将该项标为跳过。只验证文字像素时可用 `-DUI_PLATFORM_X11=OFF` 构建，无需桌面会话。
+
+```sh
+cmake --build --preset debug --target text_rendering_test
+ctest --preset debug -R '^text_rendering$' --output-on-failure
+```
 
 X11 构建默认探测 ATK 和 AT-SPI bridge。具备开发包时，桌面窗口向会话的 AT-SPI 总线导出基础语义。运行独立验收客户端还需要 Python GObject 的 Atspi typelib（Ubuntu 上的 `python3-gi` 和 `gir1.2-atspi-2.0`）。
 

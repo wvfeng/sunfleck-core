@@ -85,6 +85,8 @@ struct RegisteredProperty {
     bool operator==(const RegisteredProperty&) const = default;
 };
 
+class Binding;
+class BindingExpression;
 class Node {
 public:
     using Action = void (*)(ui_node*, void*) noexcept;
@@ -314,10 +316,34 @@ public:
     void setAcceptsReturn(bool enabled) const { detail::check(ui_node_set_accepts_return(node_, enabled)); }
     void setEnabled(bool enabled) const { detail::check(ui_node_set_enabled(node_, enabled)); }
     bool enabled() const { uint32_t value = 0; detail::check(ui_node_get_enabled(node_, &value)); return value != 0; }
+    BindingExpression setBinding(ui_property property, const Binding& binding) const;
     void clearBinding(ui_property property) const { detail::check(ui_node_clear_binding(node_, property)); }
     void updateSource(ui_property property) const { detail::check(ui_node_update_source(node_, property)); }
 
     void setGridColumns(const ui_data_grid_column* columns,uint32_t count) const { detail::check(ui_data_grid_set_columns(node_,columns,count)); }
+    void setColumnHeader(uint32_t column, const char* header) const { detail::check(ui_data_grid_set_column_header(node_, column, header)); }
+    void setColumnSize(uint32_t column, const char* width) const { detail::check(ui_data_grid_set_column_size(node_, column, width)); }
+    double columnWidth(uint32_t column) const {
+        double width{};
+        detail::check(ui_data_grid_column_width(node_, column, &width));
+        return width;
+    }
+    void onGridChanged(ui_grid_changed_handler handler, void* context = nullptr) const {
+        detail::check(ui_data_grid_set_changed_handler(node_, handler, context));
+    }
+    std::vector<uint64_t> selectedItems() const {
+        uint32_t count = 0;
+        detail::check(ui_data_grid_selected_items(node_, nullptr, &count));
+        std::vector<uint64_t> items(count);
+        detail::check(ui_data_grid_selected_items(node_, items.data(), &count));
+        return items;
+    }
+    void setSelectedItems(const std::vector<uint64_t>& items) const {
+        detail::check(ui_data_grid_set_selected_items(node_, items.data(), static_cast<uint32_t>(items.size())));
+    }
+    void setRowExpanded(uint64_t identity, bool expanded) const {
+        detail::check(ui_data_grid_set_row_expanded(node_, identity, expanded));
+    }
     void setColumnWidth(uint32_t column,double width) const { detail::check(ui_data_grid_set_column_width(node_,column,width)); }
     void sortColumn(uint32_t column,bool descending=false) const { detail::check(ui_data_grid_sort_column(node_,column,descending)); }
     bool isRowSelected(uint64_t identity) const {
@@ -372,6 +398,9 @@ public:
         detail::check(ui_node_set_items(node_, items, count));
     }
 
+    void setOverlayOpacity(double opacity) const { detail::check(ui_dialog_set_overlay_opacity(node_,opacity)); }
+    void setSeverity(ui_info_severity severity) const { detail::check(ui_info_bar_set_severity(node_,severity)); }
+    void setLineCoordinate(ui_line_coordinate coordinate, double value) const { detail::check(ui_line_set_coordinate(node_,coordinate,value)); }
     void setPathData(const char* data) const { detail::check(ui_path_set_data(node_,data)); }
     void setStrokeThickness(double width) const { detail::check(ui_shape_set_stroke_thickness(node_,width)); }
     void setBrush(ui_brush_target target,const ui_brush_desc* brush) const { detail::check(ui_node_set_brush(node_,target,brush)); }

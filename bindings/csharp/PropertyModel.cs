@@ -16,17 +16,26 @@ public sealed partial class PropertyModel : IDisposable
         internal Native.PropertySet? Set;
         internal nint Text;
         internal ComponentValues? TypedValue;
+        internal CommandAdapter? Adapter;
         internal object? ChildObject;
         internal PropertyModel? ChildModel;
         internal GCHandle BrowserState;
         public void Dispose()
         {
             TypedValue?.Dispose(); TypedValue = null;
-            ChildModel?.Dispose(); ChildModel = null; ChildObject = null;
+            Adapter?.Dispose();
+            ReleaseChild(ChildModel);
+            ChildModel = null;
+            ChildObject = null;
             Marshal.FreeCoTaskMem(Text);
             Text = 0;
             if (BrowserState.IsAllocated) { BrowserState.Free(); }
         }
+    }
+    private static void ReleaseChild(PropertyModel? child)
+    {
+        if (child?.RowObject is not null) { child.App.ReleaseRow(child); }
+        else { child?.ReleaseOwned(); }
     }
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private sealed class ConverterEntry
@@ -102,7 +111,7 @@ public sealed partial class PropertyModel : IDisposable
         }
     }
 
-    internal PropertyModel(App app, object? model, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType)
+    internal PropertyModel(App app, object? model, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType, Type? itemType)
     {
         App = app;
         SunfleckException.Check(Native.CreateModel(app.Handle, out handle));
@@ -110,19 +119,23 @@ public sealed partial class PropertyModel : IDisposable
         {
             if (model is not null)
             {
-                foreach (var property in modelType!.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                var actual = modelType ?? model.GetType();
+                if (model is System.Collections.IEnumerable source &&
+                    (itemType ?? app.CollectionItems.GetValueOrDefault(actual) ?? ItemType(actual)) is { } element)
                 {
-                    if (property.GetIndexParameters().Length != 0 || property.GetMethod?.IsPublic != true || !Supported(property.PropertyType))
-                    {
-                        continue;
-                    }
-                    AddCore(property.Name, property.PropertyType, () => property.GetValue(model)!,
-                        property.SetMethod?.IsPublic == true ? value => property.SetValue(model, value) : null);
-                    if (property.PropertyType == typeof(Command) && property.GetCustomAttribute<CommandModesAttribute>() is { } commandModes)
-                    {
-                        SetCommandModes(property.Name, commandModes.Modes);
-                    }
+                    ObserveRows(source, element, null);
+                    return;
                 }
+                if (!app.TryBindCompiled(this, model, actual))
+                {
+                    if (!App.BindingReflectionEnabled || modelType is null)
+                    {
+                        throw new InvalidOperationException($"Missing compiled Fleck bindings for {actual}. Call RegisterFleckBindings before loading the model.");
+                    }
+                    ++app.ReflectedModels;
+                    AddReflectedProperties(model, modelType);
+                }
+                AttachValidation(model as INotifyDataErrorInfo);
                 observable = model as INotifyPropertyChanged;
                 if (observable is not null)
                 {
@@ -134,6 +147,24 @@ public sealed partial class PropertyModel : IDisposable
         {
             Dispose();
             throw;
+        }
+    }
+
+    private void AddReflectedProperties(object model,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type modelType)
+    {
+        foreach (var property in modelType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (property.GetIndexParameters().Length != 0 || property.GetMethod?.IsPublic != true || !Supported(property.PropertyType))
+            {
+                continue;
+            }
+            AddCore(property.Name, property.PropertyType, () => property.GetValue(model)!,
+                property.SetMethod?.IsPublic == true ? value => property.SetValue(model, value) : null);
+            if (property.PropertyType == typeof(Command) && property.GetCustomAttribute<CommandModesAttribute>() is { } commandModes)
+            {
+                SetCommandModes(property.Name, commandModes.Modes);
+            }
         }
     }
 
@@ -175,6 +206,7 @@ public sealed partial class PropertyModel : IDisposable
             Path = Sunfleck.App.Utf8(path), Mode = mode, Trigger = trigger, Format = Sunfleck.App.Utf8(stringFormat)
         };
         App.CheckBindingResult(Native.BindProperty(node.Handle, Handle, in binding));
+        App.ReplaceBindingSource(node.DebugId, property);
     }
 
     private void Changed(object? sender, PropertyChangedEventArgs args)
@@ -185,14 +217,17 @@ public sealed partial class PropertyModel : IDisposable
             return;
         }
         // INotifyPropertyChanged may announce properties not exported by this adapter.
-        if (handle != 0 && (string.IsNullOrEmpty(args.PropertyName) || entries.ContainsKey(args.PropertyName)))
+        if (handle != 0 && !pendingRelease && (string.IsNullOrEmpty(args.PropertyName) || entries.ContainsKey(args.PropertyName)))
         {
             NotifyPropertyChanged(args.PropertyName);
         }
     }
 
+    private static bool IsModel(Type type) => type == typeof(PropertyModel) ||
+        typeof(INotifyPropertyChanged).IsAssignableFrom(type) || ItemType(type) is not null;
+
     private static bool Supported(Type type)
-        => ComponentValues.TypedKind(type) is not null || type == typeof(string) || type == typeof(bool) || type == typeof(Command) || type == typeof(PropertyModel) || typeof(INotifyPropertyChanged).IsAssignableFrom(type) ||
+        => ComponentValues.TypedKind(type) is not null || type == typeof(string) || type == typeof(bool) || type == typeof(Command) || StandardCommand(type) || IsModel(type) ||
            type == typeof(byte) || type == typeof(short) || type == typeof(int) || type == typeof(long) ||
            type == typeof(ushort) || type == typeof(uint) || type == typeof(sbyte) ||
            type == typeof(float) || type == typeof(double);
@@ -201,12 +236,13 @@ public sealed partial class PropertyModel : IDisposable
     {
         var model = Handle;
         path = Sunfleck.App.Utf8(path);
-        if (!Supported(type) || entries.ContainsKey(path))
+        var itemType = App.CollectionItems.GetValueOrDefault(type) ?? ItemType(type);
+        if ((itemType is null && !Supported(type)) || entries.ContainsKey(path))
         {
             throw new ArgumentException("Unsupported property type or duplicate path.", nameof(path));
         }
         var kind = ComponentValues.TypedKind(type) ?? (type == typeof(string) ? Native.ValueKind.String : type == typeof(bool) ? Native.ValueKind.Bool :
-            type == typeof(Command) ? Native.ValueKind.Command : type == typeof(PropertyModel) || typeof(INotifyPropertyChanged).IsAssignableFrom(type) ? Native.ValueKind.Model : type == typeof(float) || type == typeof(double)
+            type == typeof(Command) || StandardCommand(type) ? Native.ValueKind.Command : itemType is not null || IsModel(type) ? Native.ValueKind.Model : type == typeof(float) || type == typeof(double)
                 ? Native.ValueKind.Double : Native.ValueKind.Int);
         Entry? entry = null;
         entry = new Entry
@@ -217,6 +253,7 @@ public sealed partial class PropertyModel : IDisposable
                 App.EnterBindingCallback();
                 try
                 {
+                    ++App.BindingReads;
                     var result = read();
                     if (ComponentValues.TypedKind(type) is not null) {
                         var next = new ComponentValues(result, type);
@@ -235,6 +272,12 @@ public sealed partial class PropertyModel : IDisposable
                             value.Integer = (bool)result ? 1 : 0;
                             break;
                         case Native.ValueKind.Command:
+                            if (StandardCommand(type))
+                            {
+                                entry!.Adapter ??= new CommandAdapter(App);
+                                value.Command = entry.Adapter.Bind((System.Windows.Input.ICommand?)result);
+                                break;
+                            }
                             var command = (Command)result;
                             App.CheckOwner(command.App);
                             value.Command = command.Handle;
@@ -244,10 +287,11 @@ public sealed partial class PropertyModel : IDisposable
                             else {
                                 if (!ReferenceEquals(entry!.ChildObject, result)) {
                                     var previous = entry.ChildModel;
-                                    var next = result is null ? null : App.CreatePropertyModel(result);
+                                    var next = result is null ? null : result is INotifyPropertyChanged && itemType is null
+                                        ? App.AcquireRow(result) : App.CreateChild(result, itemType);
                                     entry.ChildObject = result;
                                     entry.ChildModel = next;
-                                    if (previous is not null) { App.Post(previous.Dispose); }
+                                    ReleaseChild(previous);
                                 }
                                 value.Command = entry!.ChildModel?.Handle ?? 0;
                             }
@@ -271,19 +315,22 @@ public sealed partial class PropertyModel : IDisposable
                     App.ExitBindingCallback();
                 }
             },
-            Set = write is null || kind == Native.ValueKind.Model ? null : (nint _, in Native.PropertyValue value) =>
+            Set = write is null || kind == Native.ValueKind.Command || itemType is not null ? null : (nint _, in Native.PropertyValue value) =>
             {
                 App.EnterBindingCallback();
                 try
                 {
                     object converted = ComponentValues.TypedKind(type) is not null ? ComponentValues.Decode(value, type, App)! : kind switch
                     {
+                        Native.ValueKind.Model => value.Command == 0 ? null! : type == typeof(PropertyModel)
+                            ? App.ResolveComponentModel(value.Command) : App.ResolveComponentModel(value.Command).RowObject!,
                         Native.ValueKind.String => Marshal.PtrToStringUTF8(value.Text)!,
                         Native.ValueKind.Bool => value.Integer != 0,
                         Native.ValueKind.Double => Convert.ChangeType(value.Number, type, CultureInfo.InvariantCulture),
                         _ => Convert.ChangeType(value.Integer, type, CultureInfo.InvariantCulture)
                     };
                     write(converted);
+                    ++App.BindingWrites;
                     return Result.Ok;
                 }
                 catch (Exception error)
@@ -318,7 +365,7 @@ public sealed partial class PropertyModel : IDisposable
 
     public void Dispose()
     {
-        if (handle == 0)
+        if (handle == 0 || pendingRelease || RowReferences != 0)
         {
             return;
         }
@@ -328,7 +375,11 @@ public sealed partial class PropertyModel : IDisposable
         }
         App.RemovePropertyModel(handle);
         handle = 0;
+        DetachValidation();
         DetachTextCollection();
+        observedRows?.Dispose();
+        observedRows = null;
+        RowObject = null;
         if (observable is not null)
         {
             observable.PropertyChanged -= Changed;

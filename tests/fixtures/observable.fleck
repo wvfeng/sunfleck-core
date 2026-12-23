@@ -1,0 +1,34 @@
+<Window xmlns="urn:sunfleck:v1" xmlns:vm="cpp-namespace:Inventory" Model="vm:Page">
+  <StackPanel>
+    <Button Id="save" Command="{Binding save}" CommandParameter="{Binding argument}" Content="Save"/>
+    <DataGrid Id="single" ItemsSource="{Binding rows}" ItemModel="vm:Row" SelectedItem="{Binding selected}">
+      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding name}"/></DataGrid.Columns>
+    </DataGrid>
+    <DataGrid Id="grid" ItemsSource="{Binding rows}" ItemModel="vm:Row"
+              SelectedItems="{Binding chosen}" SelectionMode="Multiple">
+      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding name}"/></DataGrid.Columns>
+    </DataGrid>
+    <ItemsControl ItemsSource="{Binding group.leaves}" ItemModel="vm:Leaf"/>
+    <ItemsControl ItemsSource="{Binding rows}" ItemModel="vm:Row">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <StackPanel>
+            <TextBox Text="{Binding name, Mode=TwoWay}"/>
+            <Button Content="Remove" Command="{Binding remove}"/>
+            <Button Content="Run" Command="{Binding run}" CommandMode="Async"/>
+            <ListView ItemsSource="{Binding children}" ItemModel="vm:Leaf">
+              <ListView.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel>
+                    <TextBlock Text="{Binding title}"/>
+                    <ItemsControl ItemsSource="{Binding related}" ItemModel="vm:Leaf"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ListView.ItemTemplate>
+            </ListView>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</Window>

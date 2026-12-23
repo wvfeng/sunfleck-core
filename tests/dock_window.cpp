@@ -18,14 +18,102 @@
 #include <dlfcn.h>
 #endif
 
-#define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "Dock desktop check failed at line %d: %s\n", __LINE__, #value); return 1; } } while (false)
+// The Win32 tests require an input desktop for real capture, focus and hit testing.
+// Never switch desktops or move the user's cursor. Only a confirmed inactive
+// desktop is a skip. A failed query must not mask a test failure.
+static int desktop_status()
+{
+#ifdef _WIN32
+    BOOL receiving_input = FALSE;
+    if (!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_IO,
+                                   &receiving_input, sizeof(receiving_input), nullptr)) {
+        std::fprintf(stderr, "Cannot query input desktop (error %lu)\n", GetLastError());
+        return 1;
+    }
+    if (!receiving_input) {
+        std::fprintf(stderr, "Dock test skipped: thread desktop is not the input desktop (locked or switched).\n");
+        return 77;
+    }
+#endif
+    return 0;
+}
+
+#define CHECK(value) do { if (!(value)) { if (int status = desktop_status()) return status; \
+    std::fprintf(stderr, "Dock desktop check failed at line %d: %s\n", __LINE__, #value); return 1; } } while (false)
 
 namespace {
 #ifdef _WIN32
 using NativeWindow = HWND;
-HWND named(const char* title)
+
+// Only instrument our own floating HWND, and only during the synthetic gesture.
+struct CaptionTrace {
+    HWND window;
+    WNDPROC previous;
+    static inline CaptionTrace* current = nullptr;
+    struct Event { UINT message; HWND capture, foreground; LPARAM detail; };
+    Event events[32]{};
+    unsigned count = 0;
+    bool passed = false;
+    unsigned hover_messages = 0;
+    explicit CaptionTrace(HWND hwnd) : window(hwnd), previous(reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&dispatch)))) { current = this; }
+    static LRESULT CALLBACK dispatch(HWND hwnd, UINT message, WPARAM w, LPARAM l)
+    {
+        auto& self = *current;
+        switch (message) {
+        case WM_NCLBUTTONDOWN: case WM_MOUSEMOVE: case WM_LBUTTONUP: case WM_CANCELMODE:
+        case WM_CAPTURECHANGED: case WM_KILLFOCUS: case WM_ACTIVATE: case WM_KEYDOWN:
+            self.events[self.count++ % 32] = {message, GetCapture(), GetForegroundWindow(), l};
+        }
+        // SetWindowPos can enqueue a hover at the physical cursor. It is not
+        // part of this synthetic, left-button-held gesture. Keep capture loss,
+        // cancellation, button releases and every actual drag event observable.
+        if (message == WM_MOUSEMOVE && !(w & MK_LBUTTON)) {
+            ++self.hover_messages;
+            return 0;
+        }
+        return CallWindowProcW(self.previous, hwnd, message, w, l);
+    }
+    ~CaptionTrace() { detach(); }
+    void detach()
+    {
+        if (!current) return;
+        if (previous && IsWindow(window)) SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(previous));
+        current = nullptr;
+        if (passed && !std::getenv("SUNFLECK_DOCK_TRACE")) return;
+        for (unsigned i = count > 32 ? count - 32 : 0; i < count; ++i) {
+            const auto& event = events[i % 32];
+            std::fprintf(stderr, "Caption hwnd=%p msg=%04x capture=%p foreground=%p detail=%p\n",
+                window, event.message, event.capture, event.foreground, reinterpret_cast<void*>(event.detail));
+        }
+    }
+};
+HWND named(const char* title, const char* window_class = "SunfleckPreview")
 {
-    return FindWindowA("SunfleckPreview", title);
+    HWND window = nullptr;
+    while ((window = FindWindowExA(nullptr, window, window_class, title))) {
+        if (GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId()) return window;
+    }
+    return nullptr;
+}
+
+// Native docking rejects covered targets. Probe the center zone before the move,
+// while the floating HWND still exists. Never move a window owned by another app.
+bool visible_drop(HWND main, const layout::Rect& target, POINT& point)
+{
+    const int width = target.right - target.left, height = target.bottom - target.top;
+    for (int dy : {0, -1, 1}) {
+        for (int dx : {0, -1, 1}) {
+            point = {(target.left + target.right) / 2 + dx * width / 6,
+                     (target.top + target.bottom) / 2 + dy * height / 6};
+            if (!ClientToScreen(main, &point)) return false;
+            const auto hit = WindowFromPoint(point);
+            if (hit == main || IsChild(main, hit)) return true;
+        }
+    }
+    std::fprintf(stderr, "No visible drop point: main=%p hit=%p foreground=%p capture=%p\n",
+                 main, WindowFromPoint(point), GetForegroundWindow(), GetCapture());
+    return false;
 }
 void close_window(NativeWindow window) { SendMessageW(window, WM_CLOSE, 0, 0); }
 void click_editor(NativeWindow window)
@@ -108,6 +196,7 @@ int main(int argc, char** argv)
     if (setenv("XMODIFIERS", "@im=none", 1) != 0) { return 1; }
     driver = XOpenDisplay(nullptr); CHECK(driver);
 #endif
+    if (int status = desktop_status()) return status;
     try {
         sunfleck::App app(renderer);
         app.setWindowOptions("Dock desktop test", 900, 640);
@@ -253,8 +342,15 @@ int main(int argc, char** argv)
         const auto target = dock.nativeHandle()->views.at(0).groups.at(docking::group_of(dock.nativeHandle()->layout, "peer"));
         int x = (target.left + target.right) / 2, y = (target.top + target.bottom) / 2;
 #ifdef _WIN32
-        SetWindowPos(main, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        POINT point{x, y}; ClientToScreen(main, &point); ScreenToClient(floating, &point); x = point.x; y = point.y;
+        CHECK(SetWindowPos(main, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
+        POINT point{};
+        CHECK(visible_drop(main, target, point));
+        CHECK(GetCapture() == floating);
+        const auto hit_window = WindowFromPoint(point);
+        const auto captured = GetCapture();
+        RECT main_rect{}, float_rect{};
+        CHECK(GetWindowRect(main, &main_rect)); CHECK(GetWindowRect(floating, &float_rect));
+        CHECK(ScreenToClient(floating, &point)); x = point.x; y = point.y;
 #else
         Window child = 0; XTranslateCoordinates(driver, main, floating, x, y, &x, &y, &child);
 #endif
@@ -266,12 +362,9 @@ int main(int argc, char** argv)
                 x, y, drag_diagnostic.active, drag_diagnostic.prepared, drag_diagnostic.target_window, drag_diagnostic.group, drag_diagnostic.target.c_str(),
                 drag_diagnostic.preview.left, drag_diagnostic.preview.top, drag_diagnostic.preview.right, drag_diagnostic.preview.bottom);
 #ifdef _WIN32
-            RECT main_rect{}, float_rect{}; GetWindowRect(main, &main_rect); GetWindowRect(floating, &float_rect);
-            POINT probe{x, y}; ClientToScreen(floating, &probe);
-            const auto hit_window = WindowFromPoint(probe);
             std::fprintf(stderr, "WindowFromPoint=%p main=%p float=%p\n", hit_window, main, floating);
             std::fprintf(stderr, "Main=(%ld,%ld,%ld,%ld), Float=(%ld,%ld,%ld,%ld), captured=%p\n", main_rect.left, main_rect.top, main_rect.right, main_rect.bottom,
-                float_rect.left, float_rect.top, float_rect.right, float_rect.bottom, GetCapture());
+                float_rect.left, float_rect.top, float_rect.right, float_rect.bottom, captured);
 #endif
         }
         CHECK(editor.state() == UI_DOCK_DOCKED); CHECK(content.text() == "Changed through binding");
@@ -283,15 +376,30 @@ int main(int argc, char** argv)
         editor.floatWindow({180, 160, 420, 320}); pump();
         const auto caption_window = named("Sunfleck Dock"); CHECK(caption_window);
         RECT floating_rect{}; CHECK(GetWindowRect(caption_window, &floating_rect));
-        SendMessageW(caption_window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(floating_rect.left + 100, floating_rect.top + 12));
-        CHECK(GetCapture() == caption_window);
+        CaptionTrace trace(caption_window); CHECK(trace.previous);
+        const auto begin_caption = [&] {
+            SendMessageW(caption_window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(floating_rect.left + 100, floating_rect.top + 12));
+        };
+        begin_caption();
+        CHECK(GetCapture() == caption_window && dock.nativeHandle()->drag.window_move);
+        SetCapture(main); // A lost capture cancels even if there is no button-up.
+        CHECK(GetCapture() == main && !dock.nativeHandle()->drag.window_move);
+        ReleaseCapture();
+        begin_caption();
+        CHECK(GetCapture() == caption_window && dock.nativeHandle()->drag.window_move);
         const auto destination = dock.nativeHandle()->views.at(0).groups.at(docking::group_of(dock.nativeHandle()->layout, "peer"));
         const auto move_to = [&](int main_x, int main_y) {
             POINT position{main_x, main_y}; ClientToScreen(main, &position); ScreenToClient(caption_window, &position);
             pointer(caption_window, UI_POINTER_MOVE, position.x, position.y);
         };
-        move_to((destination.left + destination.right) / 2, (destination.top + destination.bottom) / 2); pump();
-        if (dock.nativeHandle()->drag.target_window != 0) {
+        move_to((destination.left + destination.right) / 2, (destination.top + destination.bottom) / 2);
+        // Overlay synchronization runs at the end of poll. A second SendMessage
+        // alone can restore the target but cannot recreate a dismissed overlay.
+        CHECK(PostMessageW(caption_window, WM_MOUSEMOVE, 0, MAKELPARAM(-800, -800)));
+        (void)app.poll(0);
+        CHECK(trace.hover_messages > 0);
+        if (dock.nativeHandle()->drag.target_window != 0 || !dock.nativeHandle()->drag.window_move ||
+            !dock.nativeHandle()->drag.allowed || !IsWindowVisible(named(nullptr, "SunfleckDockOverlay"))) {
             POINT probe{(destination.left + destination.right) / 2, (destination.top + destination.bottom) / 2};
             ClientToScreen(main, &probe);
             const auto& drag = dock.nativeHandle()->drag;
@@ -300,7 +408,8 @@ int main(int argc, char** argv)
         }
         CHECK(dock.nativeHandle()->drag.target_window == 0);
         CHECK(dock.nativeHandle()->drag.window_move); CHECK(dock.nativeHandle()->drag.allowed);
-        const auto overlay = FindWindowW(L"SunfleckDockOverlay", nullptr); CHECK(overlay); CHECK(IsWindowVisible(overlay));
+        CHECK(GetCapture() == caption_window);
+        const auto overlay = named(nullptr, "SunfleckDockOverlay"); CHECK(overlay); CHECK(IsWindowVisible(overlay));
         const auto directions = dock.nativeHandle()->views.at(0).targets; CHECK(directions.size() == 5);
         for (const auto& direction : directions) {
             // SendMessage updates the hit synchronously. Pumping first can
@@ -317,15 +426,29 @@ int main(int argc, char** argv)
             CHECK(dock.nativeHandle()->drag.position == direction.position); CHECK(dock.nativeHandle()->drag.allowed);
         }
         move_to((destination.left + destination.right) / 2, (destination.top + destination.bottom) / 2);
+        trace.passed = true;
+        trace.detach();
         pointer(caption_window, UI_POINTER_UP, 100, -12); pump();
         CHECK(editor.state() == UI_DOCK_DOCKED); CHECK(!IsWindow(caption_window)); CHECK(!IsWindow(overlay));
         editor.floatWindow({180, 160, 420, 320}); pump();
         const auto cancelled_window = named("Sunfleck Dock"); CHECK(cancelled_window);
         RECT before_cancel{}; CHECK(GetWindowRect(cancelled_window, &before_cancel));
         SendMessageW(cancelled_window, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(before_cancel.left + 100, before_cancel.top + 12));
-        pointer(cancelled_window, UI_POINTER_MOVE, 240, 120); pump();
+        // Keep synthetic move and Escape together. Pumping a captured moving
+        // window here can interleave unrelated OS cursor and focus messages.
+        CHECK(GetCapture() == cancelled_window && GetFocus() == cancelled_window);
+        pointer(cancelled_window, UI_POINTER_MOVE, 240, 120);
+        const auto cancel_focus = GetFocus();
+        const auto cancel_capture = GetCapture();
+        RECT moved{}; CHECK(GetWindowRect(cancelled_window, &moved));
+        CHECK(moved.left != before_cancel.left || moved.top != before_cancel.top);
         SendMessageW(cancelled_window, WM_KEYUP, VK_ESCAPE, 0); pump();
         RECT after_cancel{}; CHECK(GetWindowRect(cancelled_window, &after_cancel));
+        if (before_cancel.left != after_cancel.left || before_cancel.top != after_cancel.top) {
+            std::fprintf(stderr, "Cancel window=%p focus=%p capture=%p before=(%ld,%ld) moved=(%ld,%ld) after=(%ld,%ld) prepared=%d\n",
+                cancelled_window, cancel_focus, cancel_capture, before_cancel.left, before_cancel.top, moved.left, moved.top,
+                after_cancel.left, after_cancel.top, dock.nativeHandle()->drag.prepared);
+        }
         CHECK(before_cancel.left == after_cancel.left && before_cancel.top == after_cancel.top);
         CHECK(editor.state() == UI_DOCK_FLOATING); CHECK(!dock.nativeHandle()->drag.prepared); CHECK(GetCapture() != cancelled_window);
         editor.move(&peer); pump();
@@ -478,7 +601,11 @@ int main(int argc, char** argv)
         CHECK(reload.findFleckNode("editor").nativeHandle() == live_editor.nativeHandle());
         CHECK(binding_node_focused(live_editor.nativeHandle()));
 #endif
-    } catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); return 1; }
+    } catch (const std::exception& error) {
+        if (int status = desktop_status()) return status;
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
 #ifndef _WIN32
     XCloseDisplay(driver);
     if (xtst) { dlclose(xtst); }

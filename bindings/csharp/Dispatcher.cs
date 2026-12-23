@@ -8,6 +8,9 @@ public sealed partial class App
     /// Cancellation before execution skips the action. Closing the app or
     /// cancelling its originating command also cancels pending callbacks.</summary>
     public Task InvokeAsync(Action action, CancellationToken cancellationToken = default)
+        => Dispatch(action, cancellationToken, true);
+
+    internal Task Dispatch(Action action, CancellationToken cancellationToken, bool allowInline)
     {
         ArgumentNullException.ThrowIfNull(action);
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
@@ -20,7 +23,7 @@ public sealed partial class App
                 invocation.Release();
                 return invocation.Completion.Task;
             }
-            if (IsUiThread)
+            if (allowInline && IsUiThread)
             {
                 invocation.Run();
                 invocation.Release();

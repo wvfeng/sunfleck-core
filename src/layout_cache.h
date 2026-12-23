@@ -37,6 +37,7 @@ struct LayoutCache {
     mutable bool natural_height_valid = false, natural_width_valid = false, arrange_valid = false;
     mutable double height = 0, width = 0, natural_height = 0, natural_width = 0;
     mutable double height_constraint = 0, natural_height_constraint = 0;
+    mutable double paragraph_height = 0;
     mutable layout::Box slot{}, arranged{};
     mutable uint64_t measures = 0, arranges = 0, measure_hits = 0, arrange_hits = 0;
     uint64_t invalidations = 0;

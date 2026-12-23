@@ -45,7 +45,7 @@ public abstract partial class FrameworkElement
             return (T)(object)(ExpandDirection)(long)Node.GetProperty(PropertyTarget.ExpandDirection)!;
         }
         object? value = property.Target switch {
-            PropertyTarget.ItemsSource => Node.GetProperty(PropertyTarget.ItemsSource),
+            PropertyTarget.CommandParameter or PropertyTarget.SelectedItem or PropertyTarget.ItemsSource or PropertyTarget.SelectedItems => Node.GetProperty(property.Target.Value),
             PropertyTarget.Source => Node.GetProperty(PropertyTarget.Source),
             PropertyTarget.Header => Node.GetProperty(PropertyTarget.Header),
             PropertyTarget.AcceptsReturn or PropertyTarget.PlaceholderText or PropertyTarget.IsClearButtonEnabled => Node.GetProperty(property.Target.Value),
@@ -67,6 +67,9 @@ public abstract partial class FrameworkElement
         switch (property.Target) {
             case PropertyTarget.CornerMode:
             case PropertyTarget.ChildCornerMode:
+            case PropertyTarget.CommandParameter:
+            case PropertyTarget.SelectedItem:
+            case PropertyTarget.SelectedItems:
             case PropertyTarget.ItemsSource:
             case PropertyTarget.Source:
             case PropertyTarget.Header:

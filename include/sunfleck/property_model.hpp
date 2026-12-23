@@ -1,5 +1,5 @@
 #pragma once
-#include <sunfleck/ui.hpp>
+#include <sunfleck/notifications.hpp>
 #include <exception>
 #include <functional>
 #include <limits>
@@ -12,64 +12,6 @@
 #include <cstring>
 
 namespace sunfleck {
-using PropertyChangedHandler = std::function<void(std::string_view)>;
-
-class PropertyChangedConnection {
-public:
-    PropertyChangedConnection() = default;
-    explicit PropertyChangedConnection(std::function<void()> disconnect) : disconnect_(std::move(disconnect)) {}
-    PropertyChangedConnection(PropertyChangedConnection&& other) noexcept : disconnect_(std::exchange(other.disconnect_, {})) {}
-    PropertyChangedConnection& operator=(PropertyChangedConnection&& other) noexcept
-    {
-        if (this != &other) { reset(); disconnect_ = std::exchange(other.disconnect_, {}); }
-        return *this;
-    }
-    PropertyChangedConnection(const PropertyChangedConnection&) = delete;
-    PropertyChangedConnection& operator=(const PropertyChangedConnection&) = delete;
-    ~PropertyChangedConnection() { reset(); }
-    void reset() noexcept { if (auto disconnect = std::exchange(disconnect_, {})) { disconnect(); } }
-private:
-    std::function<void()> disconnect_;
-};
-
-// Use each event on its model's thread. Copies/snapshots never copy observers; assignment preserves
-// the destination's subscriptions when an async model snapshot is committed.
-class PropertyChangedEvent {
-    struct State { size_t next = 0; std::map<size_t, PropertyChangedHandler> handlers; };
-public:
-    PropertyChangedEvent() = default;
-    PropertyChangedEvent(const PropertyChangedEvent&) {}
-    PropertyChangedEvent(PropertyChangedEvent&&) {}
-    PropertyChangedEvent& operator=(const PropertyChangedEvent&) noexcept { return *this; }
-    PropertyChangedEvent& operator=(PropertyChangedEvent&&) noexcept { return *this; }
-    PropertyChangedConnection subscribe(PropertyChangedHandler handler)
-    {
-        if (!handler) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
-        const auto key = state_->next++;
-        state_->handlers.emplace(key, std::move(handler));
-        return PropertyChangedConnection([weak = std::weak_ptr<State>(state_), key] {
-            if (auto state = weak.lock()) { state->handlers.erase(key); }
-        });
-    }
-    void notify(std::string_view path = {})
-    {
-        // Snapshot IDs, not callbacks: a preceding handler may unsubscribe another.
-        std::vector<size_t> ids;
-        for (const auto& [id, handler] : state_->handlers) { (void)handler; ids.push_back(id); }
-        for (auto id : ids) {
-            auto found = state_->handlers.find(id);
-            if (found != state_->handlers.end()) { auto handler = found->second; handler(path); }
-        }
-    }
-private:
-    std::shared_ptr<State> state_ = std::make_shared<State>();
-};
-
-template<class T>
-concept NotifiesPropertyChanged = requires(T& model, PropertyChangedHandler handler) {
-    { model.subscribePropertyChanged(std::move(handler)) } -> std::same_as<PropertyChangedConnection>;
-};
-
 class PropertyModel {
     struct Entry {
         PropertyModel& owner;
@@ -80,7 +22,7 @@ class PropertyModel {
     };
 public:
     explicit PropertyModel(App& app) { detail::check(ui_model_create(app.nativeHandle(), &model_)); }
-    ~PropertyModel() { if (model_) { (void)ui_model_destroy(model_); } }
+    ~PropertyModel() { connections_.clear(); if (owns_ && model_) { (void)ui_model_destroy(model_); } }
     PropertyModel(const PropertyModel&) = delete;
     PropertyModel& operator=(const PropertyModel&) = delete;
     ui_model* nativeHandle() const noexcept { return model_; }
@@ -202,10 +144,39 @@ public:
         detail::check(ui_model_add_command(model_, path, command));
         adapters_.push_back(std::move(name));
     }
+    template<bool Writable = true, class T>
+    void observable(const char* path, ObservableProperty<T>& field)
+    {
+        auto read = [&field]() -> const T& { return field.value(); };
+        if constexpr (Writable) {
+            property(path, read, [&field](T value) { field = std::move(value); });
+        } else {
+            property(path, read);
+        }
+        connections_.push_back(field.subscribePropertyChanged([this, name = std::string(path)](std::string_view) {
+            notify(name);
+        }));
+    }
+    template<class Model>
+    void updateErrors(Model& model, std::string_view path)
+    {
+        for (const auto& entry : entries_) {
+            if (path.empty() || path == entry->path) {
+                std::string message(model.error(entry->path));
+                detail::check(ui_model_set_validation_error(model_,entry->path.c_str(),message.c_str()));
+            }
+        }
+    }
     void notifyIfRegistered(std::string_view path)
     {
-        if (path.empty() || std::any_of(entries_.begin(), entries_.end(), [&](const auto& e) { return e->path == path; }) ||
-            std::find(adapters_.begin(), adapters_.end(), path) != adapters_.end()) { notify(path); }
+        if (path.empty()) { notify(); return; }
+        // A parent assignment can replace the owner of a flattened C++ path.
+        for (const auto& entry : entries_) {
+            if (entry->path == path || (entry->path.starts_with(path) && entry->path[path.size()] == '.')) {
+                notify(entry->path);
+            }
+        }
+        if (std::find(adapters_.begin(), adapters_.end(), path) != adapters_.end()) { notify(path); }
     }
 
     template<class Read>
@@ -279,7 +250,11 @@ private:
         detail::check(ui_model_add_property(model_, &descriptor));
         entries_.push_back(std::move(entry));
     }
+    std::vector<PropertyChangedConnection> connections_;
+    friend class Binding;
+    explicit PropertyModel(ui_model* borrowed) : model_(borrowed), owns_(false) {}
     ui_model* model_ = nullptr;
+    bool owns_ = true;
     std::vector<std::unique_ptr<Entry>> entries_;
     std::vector<std::string> adapters_;
     std::exception_ptr error_;

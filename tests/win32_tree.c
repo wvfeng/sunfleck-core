@@ -386,7 +386,10 @@ static int verify_extensions(ui_app* app)
         !PostMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(middle + 40, y)) ||
         !PostMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(middle + 40, y)) ||
         ui_app_poll(app, 0) != UI_OK || has_value(split, 50) ||
-        !click(app, window, 300, 75) || !has_value(spin, 1)) {
+        /* Click the right button, the inert value, then the left button. */
+        !click(app, window, MulDiv(bounds.right, 80, dpi), 75) || !has_value(spin, 1) ||
+        !click(app, window, MulDiv(bounds.right, 48, dpi), 75) || !has_value(spin, 1) ||
+        !click(app, window, MulDiv(bounds.right, 16, dpi), 75) || !has_value(spin, 0)) {
         return 33;
     }
     if (!click(app, window, 30, 120) || !PostMessageW(window, WM_CHAR, 'p', 0) ||

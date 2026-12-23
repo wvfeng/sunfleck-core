@@ -450,9 +450,14 @@ public sealed partial class PropertyModel
                 {
                     ["path"] = property.Name,
                     ["type"] = property.PropertyType == typeof(string) ? "string" : property.PropertyType == typeof(bool) ? "bool" :
-                        property.PropertyType == typeof(Command) ? "command" : property.PropertyType == typeof(PropertyModel) || typeof(System.ComponentModel.INotifyPropertyChanged).IsAssignableFrom(property.PropertyType) ? "model" : property.PropertyType == typeof(float) || property.PropertyType == typeof(double) ? "number" : "integer",
+                        property.PropertyType == typeof(Command) || StandardCommand(property.PropertyType) ? "command" : IsModel(property.PropertyType) ? "model" : property.PropertyType == typeof(float) || property.PropertyType == typeof(double) ? "number" : "integer",
                     ["writable"] = property.SetMethod?.IsPublic == true
                 };
+                if (ItemType(property.PropertyType) is { } element)
+                {
+                    entry["itemModel"] = FleckTypeName(element);
+                    entry["writable"] = false;
+                }
                 var modes = property.GetCustomAttribute<CommandModesAttribute>()?.Modes ?? CommandExecutionModes.None;
                 if (property.PropertyType == typeof(Command) && modes != CommandExecutionModes.None)
                 {

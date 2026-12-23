@@ -163,9 +163,17 @@ int main(int argc, char** argv) {
     CHECK(ui_component_apply_template(cr, "urn:test", "Compact", &diagnostic) ==
           UI_OK);
     CHECK(text(part(cr, "display")) == "42");
+    auto* editor = part(cr, "PART_Value");
+    ui_binding_options relative{sizeof(relative), 1, UI_PROPERTY_VALUE, "Value",
+                                UI_BIND_TWO_WAY, UI_UPDATE_PROPERTY_CHANGED, nullptr};
+    CHECK(ui_node_bind_relative_source(editor, &relative, UI_RELATIVE_TEMPLATED_PARENT, nullptr) == UI_OK);
+    editor->value = 57;
+    binding_user_changed(*editor, UI_PROPERTY_VALUE);
+    CHECK(ui_component_get_property(cr, "Value", &current) == UI_OK && current.integer == 57);
+    CHECK(text(part(cr, "display")) == "57");
     current.integer = 68;
     CHECK(ui_component_set_property(cr, "Value", &current) == UI_OK);
-    CHECK(text(part(cr, "display")) == "68");
+    CHECK(editor->value == 68 && text(part(cr, "display")) == "68");
     CHECK(ui_component_apply_template(cr, "urn:test", "Invalid", &diagnostic) !=
           UI_OK);
     CHECK(text(part(cr, "display")) == "68");

@@ -55,6 +55,7 @@ void finish(ui_command& command, ui_result result, bool discard)
     if (!run) { return; }
     --run->node.deferred_actions;
     command.run.reset();
+    if (command.query) ui_command_notify_can_execute_changed(&command);
     binding_app_dirty(command.owner);
     if (run->completion) { run->completion->owner = nullptr; }
     const auto completed = command.external.begin ? command.external.completed : command.async.completed;
@@ -100,8 +101,10 @@ ui_result ui_app_cancel_commands(ui_app* app)
     if (const auto status = binding_app_check(app); status != UI_OK) { return status; }
     const bool previous = async_app_set_dispatching(app, true);
     ui_result result = UI_OK;
-    for (auto& command : async_app_commands(app)) {
-        const auto status = ui_command_cancel(command.get());
+    // A cancellation callback can append a row and reallocate the registry.
+    auto& commands = async_app_commands(app);
+    for (size_t i = 0, count = commands.size(); i < count; ++i) {
+        const auto status = ui_command_cancel(commands[i].get());
         if (status != UI_OK) { result = status; }
     }
     async_app_set_dispatching(app, previous);
@@ -121,6 +124,7 @@ ui_result async_command_start(ui_node& node, ui_command& command, ui_model* sour
         auto run = std::make_shared<AsyncCommandRun>(command, node);
         run->source_model = source_model;
         command.run = run;
+        if (command.query) ui_command_notify_can_execute_changed(&command);
         ++node.deferred_actions;
         if (command.external.begin) {
             run->completion = new ui_completion;
@@ -141,7 +145,9 @@ ui_result async_command_start(ui_node& node, ui_command& command, ui_model* sour
 }
 void async_command_poll(ui_app* app)
 {
-    for (auto& command : async_app_commands(app)) {
+    auto& commands = async_app_commands(app);
+    for (size_t i = 0, count = commands.size(); i < count; ++i) {
+        auto* command = commands[i].get();
         auto run = command->run;
         if (run && ((run->completion && run->completion->ready) ||
             (run->future.valid() && run->future.wait_for(std::chrono::seconds(0)) == std::future_status::ready))) {

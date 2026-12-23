@@ -60,6 +60,16 @@ struct Failure {
     const char* message;
 };
 
+// Boolean controls store Value as 0/1, whether set inline or by a style.
+std::string_view value_literal(ui_node_kind kind, std::string_view text)
+{
+    if (devtools::boolean_target(kind)) {
+        if (text == "true") return "1";
+        if (text == "false") return "0";
+    }
+    return text;
+}
+
 bool space(char c)
 {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
@@ -216,6 +226,67 @@ public:
     size_t* imported_bytes = nullptr;
     const Parser* importer = nullptr;
 
+    bool collect_bindings = false;
+    Element* resource_owner = nullptr;
+
+    std::string model_name(std::string_view raw, size_t offset) const
+    {
+        std::string resolved;
+        const auto colon = raw.find(':');
+        if (colon == raw.npos) {
+            resolved = std::string(raw);
+        } else {
+            const auto prefix = raw.substr(0, colon);
+            const auto local = raw.substr(colon + 1);
+            const auto ns = namespaces_.find(std::string(prefix));
+            if (!valid_binding_name(prefix) || prefix.find_first_of(".:") != prefix.npos ||
+                ns == namespaces_.end() || local.find_first_of(".:") != local.npos) {
+                throw Failure{offset, UI_FLECK_VALUE, "Invalid or undeclared Model prefix"};
+            }
+            std::string_view value = ns->second;
+            const bool cpp = value.starts_with("cpp-namespace:");
+            if (!cpp && !value.starts_with("clr-namespace:")) {
+                throw Failure{offset, UI_FLECK_VALUE, "Expected cpp-namespace: or clr-namespace:"};
+            }
+            value.remove_prefix(14);
+            resolved = std::string(value) + (cpp ? "::" : ".") + std::string(local);
+        }
+        if (!valid_model_name(resolved)) {
+            throw Failure{offset, UI_FLECK_VALUE, "Invalid model name"};
+        }
+        return resolved;
+    }
+
+    // A template is parsed here and later serialized as an independent Window.
+    // Keep its own xmlns declarations active through both operations only.
+    struct TemplateDeclaration {
+        using Namespaces = std::map<std::string,std::string>;
+        Namespaces& current;
+        std::optional<Namespaces> previous;
+        std::string model;
+        TemplateDeclaration(Parser& parser, std::vector<Attribute>& attrs) : current(parser.namespaces_)
+        {
+            std::erase_if(attrs,[&](const auto& a) {
+                if (a.name != "xmlns" && !a.name.starts_with("xmlns:")) return false;
+                if (!previous) previous = current;
+                current[a.name == "xmlns" ? "" : std::string(a.name.substr(6))] = a.value;
+                return true;
+            });
+            auto it = std::find_if(attrs.begin(),attrs.end(),[](const auto& a){return a.name == "Model";});
+            if (it != attrs.end()) {
+                model = parser.model_name(it->value,it->value_offset);
+                attrs.erase(it);
+            }
+        }
+        ~TemplateDeclaration() { if (previous) current = std::move(*previous); }
+    };
+
+    void path(Element& owner, const Attribute& attr, const std::string& value, bool item = true, bool writable = false)
+    {
+        if (collect_bindings) owner.binding_scope().paths.push_back(
+            {value,item,writable,source_index_.span(attr.value_offset,attr.value_length)});
+    }
+
     Page document()
     {
         Page page;
@@ -224,6 +295,7 @@ public:
             page.document_kind = root_tag;
             std::map<std::string,std::string> declared;
             declared_literals_ = &declared;
+            resource_owner = &page.root;
             dictionary_document(1);
             return page;
         }
@@ -266,31 +338,7 @@ public:
                 throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Unknown Window attribute"};
             }
         }
-        if (page.model_offset) {
-            const std::string_view raw = page.model_text;
-            const auto colon = raw.find(':');
-            if (colon == raw.npos) {
-                page.model = raw;
-            } else {
-                const auto prefix = raw.substr(0, colon);
-                const auto local = raw.substr(colon + 1);
-                const auto ns = namespaces_.find(std::string(prefix));
-                if (!valid_binding_name(prefix) || prefix.find_first_of(".:") != prefix.npos ||
-                    ns == namespaces_.end() || local.find_first_of(".:") != local.npos) {
-                    throw Failure{page.model_offset, UI_FLECK_VALUE, "Invalid or undeclared Model prefix"};
-                }
-                std::string_view value = ns->second;
-                const bool cpp = value.starts_with("cpp-namespace:");
-                if (!cpp && !value.starts_with("clr-namespace:")) {
-                    throw Failure{page.model_offset, UI_FLECK_VALUE, "Expected cpp-namespace: or clr-namespace:"};
-                }
-                value.remove_prefix(14);
-                page.model = std::string(value) + (cpp ? "::" : ".") + std::string(local);
-            }
-            if (!valid_model_name(page.model)) {
-                throw Failure{page.model_offset, UI_FLECK_VALUE, "Invalid model name"};
-            }
-        }
+        if (page.model_offset) page.model = model_name(page.model_text, page.model_offset);
         if (!resource_limits::dimensions(page.width, page.height)) fail(UI_FLECK_LIMIT, "Window exceeds pixel budget");
         if (!has_namespace) {
             fail(UI_FLECK_ATTRIBUTE, "Window requires xmlns");
@@ -306,8 +354,13 @@ public:
             items_control_template_ = page.target_namespace == "urn:sunfleck:v1" && page.target_name == "ItemsControl";
         }
         std::map<std::string,std::string> page_literals;
-        resources_property(root_tag,page_literals);
+        Element page_resources;
+        resources_property(root_tag,page_literals,page_resources);
         page.root = element(2);
+        if (page_resources.scope) {
+            auto& target = page.root.binding_scope().templates;
+            for (auto& item : page_resources.scope->templates) target.push_back(std::move(item));
+        }
         if (items_control_template_ && !found_items_presenter_)
             fail(UI_FLECK_ELEMENT,"ItemsControl template requires exactly one ItemsPresenter");
         if (!window_corner_mode.empty()) page.root.properties[".WindowCornerMode"] = window_corner_mode;
@@ -967,11 +1020,12 @@ private:
 
     std::map<std::string,std::string>* declared_literals_ = nullptr;
 
-    void resources_property(std::string_view root_tag, std::map<std::string,std::string>& declared)
+    void resources_property(std::string_view root_tag, std::map<std::string,std::string>& declared, Element& owner)
     {
         trivia();
         const std::string resources_tag = std::string(root_tag) + ".Resources";
         if (input_.substr(offset_).starts_with(std::string("<") + resources_tag)) {
+            auto* previous_owner = std::exchange(resource_owner, &owner);
             auto* previous_literals = declared_literals_;
             declared_literals_ = &declared;
             open_tag();
@@ -985,6 +1039,7 @@ private:
                 close_tag(resources_tag);
             }
             declared_literals_ = previous_literals;
+            resource_owner = previous_owner;
             trivia();
         }
     }
@@ -1056,6 +1111,7 @@ private:
         *imported_bytes += found->second.size();
         Parser child(found->second);
         child.source = found->first; child.importer = this; child.dictionaries = dictionaries;
+        child.resource_owner = resource_owner; child.collect_bindings = collect_bindings;
         child.imported_bytes = imported_bytes; child.declared_literals_ = declared_literals_;
         try {
             if (child.document_root() != "ResourceDictionary") child.fail(UI_FLECK_ELEMENT,"Source requires a ResourceDictionary");
@@ -1133,7 +1189,7 @@ private:
                        std::string_view(value.value).substr(17,value.value.size()-18),target))
                     : !style_value(kind, property.value, value.value, target, parsed))
             throw Failure{value.offset, UI_FLECK_VALUE, "Invalid Style Setter property or value"};
-        if (!style && !dynamic_style_target(kind,property.value,"trigger",target))
+        if (!style && (!dynamic_style_target(kind,property.value,"trigger",target) || (target == UI_PROPERTY_VALUE && devtools::indexed(kind))))
             throw Failure{property.offset, UI_FLECK_ATTRIBUTE, "Trigger Setter requires an appearance property"};
         if (!setters.emplace(property.value,value.value).second)
             throw Failure{property.offset, UI_FLECK_ATTRIBUTE, "Duplicate Style Setter"};
@@ -1227,7 +1283,8 @@ private:
                 continue;
             }
             if (tag == "DataTemplate") {
-                const auto attrs = attributes();
+                auto attrs = attributes();
+                TemplateDeclaration declaration(*this,attrs);
                 if (attrs.size() != 1 || attrs[0].name != "DataType" || !binding_path(attrs[0].value))
                     fail(UI_FLECK_ATTRIBUTE, "Implicit DataTemplate requires a valid DataType");
                 const auto key = ".ItemType." + attrs[0].value;
@@ -1235,7 +1292,7 @@ private:
                 if (reading_type_template_) fail(UI_FLECK_LIMIT, "Nested implicit template definitions");
                 reading_type_template_ = true;
                 expect(">"); trivia();
-                auto xml = template_xml(1);
+                auto xml = template_xml(*resource_owner,1,declaration.model,nullptr,false,"Resource",attrs[0].value);
                 reading_type_template_ = false;
                 trivia(); close_tag(tag);
                 (*declared_literals_)[key] = std::move(xml);
@@ -1286,20 +1343,30 @@ private:
         resolve_styles(keys);
     }
 
-    std::string template_xml(unsigned depth, std::string* simple_label = nullptr, bool editing = false) {
+    std::string template_xml(Element& owner, unsigned depth, const std::string& model = {}, std::string* simple_label = nullptr, bool editing = false,
+                             std::string kind = "ItemTemplate", std::string data_type = {}) {
         const size_t begin = offset_;
         auto root = element(depth+1);
         if (editing && !prepare_cell_editor(root))
             throw Failure{begin,UI_FLECK_ELEMENT,cell_editor_error};
+        // Retain the parsed tree for code generation, including the optimized TreeView label.
+        const auto retain = [&]() {
+            if (collect_bindings) {
+                if (importer) root.source_uri = source;
+                owner.binding_scope().templates.push_back({model,std::move(root),kind,data_type});
+            }
+        };
         if (simple_label && root.kind == UI_TEXT_BLOCK && root.location.attributes.size() == 1 &&
             root.children.empty() && root.bindings.size() == 1 && root.properties.empty()) {
             const auto& label = root.bindings.front();
             if (label.property == UI_PROPERTY_TEXT && label.source == Binding::Context &&
                 label.format.empty() && label.mode != UI_BIND_TWO_WAY) {
                 *simple_label = label.path;
+                retain();
                 return {};
             }
         }
+        retain();
         std::string xml = "<Window";
         for (const auto& [prefix,uri] : namespaces_) {
             xml += prefix.empty() ? " xmlns='" : " xmlns:"+prefix+"='";
@@ -1331,26 +1398,31 @@ private:
                  property == "DataGridTemplateColumn.CellEditingTemplate") && attrs.empty() && !has_template) {
                 has_template = true;
                 expect(">"); trivia(); open_tag();
-                if (name() != "DataTemplate" || !attributes().empty()) fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
+                if (name() != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
+                auto options = attributes();
+                TemplateDeclaration declaration(*this,options);
+                if (!options.empty()) fail(UI_FLECK_ATTRIBUTE,"Unknown DataTemplate attribute");
                 expect(">"); trivia();
-                node.properties[(editing ? ".ColumnEditTemplate" : ".ColumnTemplate")+suffix] = template_xml(depth,nullptr,editing);
+                node.properties[(editing ? ".ColumnEditTemplate" : ".ColumnTemplate")+suffix] = template_xml(node,depth,declaration.model,nullptr,editing,std::string(property));
                 trivia(); close_tag("DataTemplate"); trivia();
             } else if ((property == "DataGridTemplateColumn.CellTemplateSelector" ||
                         property == "DataGridTemplateColumn.CellEditingTemplateSelector") && !has_selector) {
                 has_selector = true;
                 if (attrs.size() != 1 || attrs.front().name != "Path" || !binding_path(attrs.front().value))
                     fail(UI_FLECK_ATTRIBUTE,"CellTemplateSelector requires a valid Path");
+                path(node,attrs.front(),attrs.front().value);
                 node.properties[(editing ? ".ColumnEditSelector" : ".ColumnSelector")+suffix] = attrs.front().value;
                 expect(">"); trivia();
                 if (input_.substr(offset_).starts_with("</")) fail(UI_FLECK_ELEMENT,"Expected keyed DataTemplate");
                 while (!input_.substr(offset_).starts_with("</")) {
                     open_tag();
                     if (name() != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
-                    const auto key = attributes();
+                    auto key = attributes();
+                    TemplateDeclaration declaration(*this,key);
                     if (key.size() != 1 || key.front().name != "Key" || key.front().value.empty())
                         fail(UI_FLECK_ATTRIBUTE,"Expected nonempty cell template Key");
                     expect(">"); trivia();
-                    if (!node.properties.emplace((editing ? ".EditKey" : ".CellKey")+suffix+"."+key.front().value,template_xml(depth,nullptr,editing)).second)
+                    if (!node.properties.emplace((editing ? ".EditKey" : ".CellKey")+suffix+"."+key.front().value,template_xml(node,depth,declaration.model,nullptr,editing,std::string(property))).second)
                         fail(UI_FLECK_ATTRIBUTE,"Duplicate cell template Key");
                     trivia(); close_tag("DataTemplate"); trivia();
                 }
@@ -1377,7 +1449,7 @@ private:
                     fail(UI_FLECK_ELEMENT, "Expected exactly one empty DataGridCellsPresenter");
                 expect("/>");
             } else {
-                node.properties.emplace(".RowLayer."+std::to_string(layer++),template_xml(depth+1));
+                node.properties.emplace(".RowLayer."+std::to_string(layer++),template_xml(node,depth+1,{},nullptr,false,"RowTemplate"));
             }
             trivia();
         }
@@ -1439,6 +1511,7 @@ private:
         const auto attrs = attributes();
         if (!attrs.empty() && (attrs.size()!=1 || attrs.front().name!="Path" || !binding_path(attrs.front().value)))
             fail(UI_FLECK_ATTRIBUTE,"Expected a selector Path");
+        if (!attrs.empty()) path(node,attrs.front(),attrs.front().value);
         node.properties.emplace(".ContainerPath",attrs.empty() ? "" : attrs.front().value);
         expect(">"); trivia();
         if (input_.substr(offset_).starts_with("</")) fail(UI_FLECK_ELEMENT,"Expected StyleCase");
@@ -1497,7 +1570,7 @@ private:
                 outer_styles = styles_;
                 outer_literals = literals_;
                 std::map<std::string,std::string> declared;
-                resources_property(tag,declared);
+                resources_property(tag,declared,node);
                 for (const auto& [key,value] : declared) node.properties.emplace(key.starts_with(".ItemType.") ? key : ".Resource."+key,value);
             }
         }
@@ -1509,6 +1582,11 @@ private:
             if ((custom || fleck::supports_template(node.kind)) && a.name == "Template") {
                 auto qualified = qualify(a.value);
                 node.template_namespace = qualified.first; node.template_name = qualified.second; continue;
+            }
+            if (a.name == "ItemModel" && !custom && devtools::attribute_allowed(node.kind,"ItemsSource")) {
+                auto type = model_name(a.value,a.value_offset);
+                if (collect_bindings) node.binding_scope().item_model = std::move(type);
+                continue;
             }
             if (a.name == "ItemContainerStyle" && supports_container_style(node.kind)) {
                 container_style(node,"",a.value);
@@ -1525,6 +1603,8 @@ private:
                 const auto key = a.value.substr(17,a.value.size()-18);
                 if (!a.value.ends_with('}') || !dynamic_style_target(node.kind,a.name,key,property))
                     throw Failure{a.offset,UI_FLECK_VALUE,"Invalid DynamicResource key or property"};
+                if (!targets.insert(properties::canonical(property)).second)
+                    throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Duplicate target property"};
                 node.properties.emplace(".DynamicLocal." + std::string(a.name),key);
                 continue;
             }
@@ -1541,6 +1621,12 @@ private:
             if (a.name == "Text" || a.name == "Content" || a.name == "Value" || a.name == "IsEnabled" || a.name == "Command") {
                 const auto target = a.name == "Text" || a.name == "Content" ? UI_PROPERTY_TEXT : a.name == "Value" ? UI_PROPERTY_VALUE : a.name == "IsEnabled" ? UI_PROPERTY_IS_ENABLED : UI_PROPERTY_COMMAND;
                 if (!targets.insert(target).second) { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Duplicate target property"}; }
+            }
+            if (a.name == "RowDepthPath" && node.kind == UI_DATA_GRID) {
+                if (!binding_path(a.value)) fail(UI_FLECK_VALUE,"RowDepthPath requires a row property name");
+                path(node,a,a.value);
+                node.properties[".RowDepthPath"] = a.value;
+                continue;
             }
             if (a.name == "SelectionMode") {
                 if (a.value != "Single" && a.value != "Multiple")
@@ -1566,6 +1652,9 @@ private:
                 else if (visual_layout::property(visual_layout::find(a.name))) { property = visual_layout::find(a.name); }
                 else if (a.name == "Command") { property = UI_PROPERTY_COMMAND; }
                 else if (a.name == "ItemsSource") { property = UI_PROPERTY_ITEMS_SOURCE; }
+                else if (a.name == "CommandParameter") { property = UI_PROPERTY_COMMAND_PARAMETER; }
+                else if (a.name == "SelectedItem") { property = UI_PROPERTY_SELECTED_ITEM; }
+                else if (a.name == "SelectedItems") { property = UI_PROPERTY_SELECTED_ITEMS; }
                 else if (a.name == "Source") { property = UI_PROPERTY_SOURCE; }
                 else if (a.name == "DataContext") { property = UI_PROPERTY_DATA_CONTEXT; }
                 else if (properties::find(a.name, property) && (properties::text_box_property(property) || properties::expander_property(property) || property == UI_PROPERTY_LAYOUT_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN || property == UI_PROPERTY_OPACITY || properties::metric(property) || border::property(property) || visual_state::property(property) || text_format::property(property))) { }
@@ -1577,6 +1666,8 @@ private:
                 const char* message = nullptr;
                 if (binding_validate(probe, options, &message) != UI_OK) { throw Failure{a.offset, UI_FLECK_VALUE, message}; }
                 node.bindings.push_back(std::move(binding));
+            } else if (a.name == "CommandParameter") {
+                node.properties["CommandParameter"] = a.value;
             } else if (ui_property property; properties::find(a.name, property) && (properties::text_box_property(property) || properties::expander_property(property))) {
                 BindingValue value;
                 if (!style_value(node.kind, a.name, a.value, property, value))
@@ -1597,6 +1688,9 @@ private:
                 BindingValue parsed;
                 if (binding_parse_value(a.value, border::kind(appearance), parsed) != UI_OK ||
                     !border::valid(appearance, parsed.value)) throw Failure{a.offset, UI_FLECK_VALUE, "Invalid Border property"};
+                node.properties[std::string(a.name)] = a.value;
+            } else if (control_options::supports(node.kind, a.name)) {
+                if (!control_options::parse(a.name, a.value)) throw Failure{a.offset,UI_FLECK_VALUE,"Invalid control property"};
                 node.properties[std::string(a.name)] = a.value;
             } else if (drawing::shape_kind(node.kind) && (a.name=="Fill" || a.name=="Stroke" || a.name=="StrokeThickness" || a.name=="Data")) {
                 BindingValue color;
@@ -1698,8 +1792,10 @@ private:
                 node.async_command = a.value == "Async";
                 has_command_mode = true;
             } else if (a.name == "Value") {
-                const auto parsed = std::from_chars(a.value.data(), a.value.data() + a.value.size(), node.value);
-                if (parsed.ec != std::errc{} || parsed.ptr != a.value.data() + a.value.size()) {
+                const auto text_value = value_literal(node.kind, a.value);
+                const auto end = text_value.data() + text_value.size();
+                const auto parsed = std::from_chars(text_value.data(), end, node.value);
+                if (parsed.ec != std::errc{} || parsed.ptr != end) {
                     throw Failure{a.offset, UI_FLECK_VALUE, "Expected an unsigned integer"};
                 }
                 node.has_value = true;
@@ -1740,6 +1836,17 @@ private:
         }
         const bool new_command = std::any_of(node.bindings.begin(), node.bindings.end(), [](const auto& b) { return b.property == UI_PROPERTY_COMMAND; });
         if (!visual_layout::valid(node.layout)) { throw Failure{node.offset, UI_FLECK_VALUE, "Minimum size cannot exceed maximum size"}; }
+        if (node.kind == UI_DATA_GRID) {
+            const auto has = [&](ui_property key) {
+                return std::any_of(node.bindings.begin(),node.bindings.end(),[&](const auto& b) { return b.property == key; });
+            };
+            const auto mode = node.properties.find(".SelectionMode");
+            if (has(UI_PROPERTY_SELECTED_ITEM) && (has(UI_PROPERTY_SELECTED_ITEMS) ||
+                (mode != node.properties.end() && mode->second == "Multiple"))) {
+                throw Failure{node.offset,UI_FLECK_ATTRIBUTE,
+                    "SelectedItem requires single selection. Use SelectedItems for multiple selection."};
+            }
+        }
         if (has_command_mode && !new_command && !node.properties.contains(".RoutedCommand")) { fail(UI_FLECK_ATTRIBUTE, "CommandMode requires a Command Binding"); }
         return {empty_element, container, custom};
     }
@@ -1827,11 +1934,26 @@ private:
                             if (attr.name == "Binding") {
                                 const auto binding = parse_binding(attr,UI_PROPERTY_TEXT);
                                 if (binding.source!=Binding::Context || !binding.format.empty()) fail(UI_FLECK_VALUE,"Expected column model path");
+                                path(node,attr,binding.path,true,binding.mode == UI_BIND_TWO_WAY);
                                 node.properties[".ColumnPath"+suffix] = binding.path;
                                 if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
+                            } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{DynamicResource ")) {
+                                const auto key = attr.value.substr(17,attr.value.size()-18);
+                                if (!attr.value.ends_with('}') || !valid_binding_name(key))
+                                    throw Failure{attr.offset,UI_FLECK_VALUE,"Invalid column resource key"};
+                                node.properties[".Column"+std::string(attr.name)+"Resource"+suffix] = key;
+                            } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{Binding")) {
+                                const auto binding = parse_binding(attr, UI_PROPERTY_TEXT);
+                                if (binding.source != Binding::Context || !binding.format.empty() ||
+                                    binding.trigger != UI_UPDATE_PROPERTY_CHANGED || binding.mode == UI_BIND_ONE_TIME ||
+                                    (attr.name == "Header" && binding.mode == UI_BIND_TWO_WAY))
+                                    fail(UI_FLECK_VALUE,"Invalid column Binding mode or source");
+                                path(node,attr,binding.path,false,binding.mode == UI_BIND_TWO_WAY);
+                                node.properties[".Column"+std::string(attr.name)+"Path"+suffix] = binding.path;
+                                if (binding.mode == UI_BIND_TWO_WAY) node.properties[".ColumnWriteWidth"+suffix] = "true";
                             } else if (attr.name == "Width") {
-                                double width;
-                                if (!numeric_literal::real_literal(attr.value,width) || (width!=0 && width<16) || width>visual_layout::maximum_extent) fail(UI_FLECK_VALUE,"Invalid column width");
+                                grid_layout::Track size;
+                                if (!grid_column_size(attr.value,size)) fail(UI_FLECK_VALUE,"Invalid column width");
                                 node.properties[".ColumnWidth"+suffix] = attr.value;
                             } else if (attr.name == "Header") node.properties[".ColumnHeader"+suffix] = attr.value;
                             else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Unknown DataGrid column attribute"};
@@ -1906,6 +2028,7 @@ private:
                         if (selector.size() != 1 || selector.front().name != "Path" ||
                             !binding_path(selector.front().value))
                             fail(UI_FLECK_ATTRIBUTE, "Expected a valid selector Path");
+                        path(node,selector.front(),selector.front().value);
                         node.properties.emplace(prefix+"SelectorPath", selector.front().value);
                     }
                     expect(">"); trivia();
@@ -1913,11 +2036,12 @@ private:
                     while (!input_.substr(offset_).starts_with("</")) {
                         open_tag();
                         if (name() != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
-                        const auto attrs = attributes();
+                        auto attrs = attributes();
+                        TemplateDeclaration declaration(*this,attrs);
                         if (attrs.size() != 1 || attrs.front().name != "Key" || attrs.front().value.empty())
                             fail(UI_FLECK_ATTRIBUTE,"Selector templates require a nonempty Key");
                         expect(">"); trivia();
-                        if (!node.properties.emplace(prefix+"TemplateKey."+attrs.front().value,template_xml(depth)).second)
+                        if (!node.properties.emplace(prefix+"TemplateKey."+attrs.front().value,template_xml(node,depth,declaration.model)).second)
                             fail(UI_FLECK_ATTRIBUTE,"Duplicate template selector key");
                         trivia(); close_tag("DataTemplate"); trivia();
                         ++count;
@@ -1936,7 +2060,8 @@ private:
                     const auto template_type = name();
                     if (template_type == "HierarchicalDataTemplate") {
                         if (node.kind != UI_TREE_VIEW) fail(UI_FLECK_ELEMENT,"HierarchicalDataTemplate requires TreeView");
-                        const auto members = attributes();
+                        auto members = attributes();
+                        TemplateDeclaration declaration(*this,members);
                         if (members.size()!=1 || members.front().name!="ItemsSource") fail(UI_FLECK_ATTRIBUTE,"Expected children ItemsSource binding");
                         const auto children = parse_binding(members.front(),UI_PROPERTY_ITEMS_SOURCE);
                         if (children.source != Binding::Context || !children.format.empty() || children.mode == UI_BIND_TWO_WAY)
@@ -1944,14 +2069,20 @@ private:
                         node.properties[".ChildrenPath"] = children.path;
                         expect(">"); trivia();
                         std::string label;
-                        auto header = template_xml(depth, &label);
+                        auto header = template_xml(node,depth,declaration.model,&label);
+                        if (collect_bindings) {
+                            path(node.scope->templates.back().root,members.front(),children.path,false);
+                        }
                         if (label.empty()) node.properties.emplace(".ItemTemplate", std::move(header));
                         else node.properties.emplace(".TreeLabelPath", std::move(label));
                         trivia(); close_tag(template_type); trivia(); close_tag(full); trivia(); continue;
                     }
                     if (template_type != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
-                    whitespace(); expect(">"); trivia();
-                    node.properties.emplace(prefix+"Template",template_xml(depth));
+                    auto attrs = attributes();
+                    TemplateDeclaration declaration(*this,attrs);
+                    if (!attrs.empty()) fail(UI_FLECK_ATTRIBUTE,"Unknown DataTemplate attribute");
+                    expect(">"); trivia();
+                    node.properties.emplace(prefix+"Template",template_xml(node,depth,declaration.model));
                     trivia(); close_tag("DataTemplate"); trivia(); close_tag(full); trivia(); continue;
                 }
                 if (key == "CommandBindings") {
@@ -2132,7 +2263,8 @@ bool trigger_setter(ui_node_kind kind, std::string_view key, const std::string& 
         }
         if (!conditions.emplace(condition,expected).second) return false;
     }
-    if ((conditions.empty() && !data) || !dynamic_style_target(kind,key,"trigger",property)) return false;
+    if ((conditions.empty() && !data) || !dynamic_style_target(kind,key,"trigger",property) ||
+        (property == UI_PROPERTY_VALUE && devtools::indexed(kind)) || conditions.contains(property)) return false;
     if (literal.starts_with("{DynamicResource ") && literal.ends_with('}')) {
         resource_key = literal.substr(17,literal.size()-18);
         return valid_binding_name(resource_key);
@@ -2144,14 +2276,20 @@ bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_
     ui_property_descriptor descriptor{sizeof(descriptor),1};
     return valid_binding_name(key) && properties::find(name,property) &&
            ui_property_describe(kind,property,&descriptor) == UI_OK &&
-           (text_format::property(property) || corners::property(property) || border::property(property) || property == UI_PROPERTY_OPACITY ||
-            property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN ||
-            property == UI_PROPERTY_LAYOUT_TRANSFORM);
+           descriptor.kind != UI_VALUE_COMMAND && descriptor.kind != UI_VALUE_MODEL;
 }
 
 bool style_value(ui_node_kind kind, std::string_view name, const std::string& literal, ui_property& property, BindingValue& value) {
     ui_property_descriptor descriptor{sizeof(descriptor), 1};
     if (!properties::find(name, property) || ui_property_describe(kind, property, &descriptor) != UI_OK) return false;
+    if (property == UI_PROPERTY_SEVERITY) {
+        const auto severity = control_options::parse(name,literal);
+        if (!severity) return false;
+        ui_binding_value parsed{};
+        parsed.kind = UI_VALUE_ENUM;
+        parsed.integer = static_cast<int64_t>(*severity);
+        return binding_copy_value(parsed,value,descriptor.kind) == UI_OK;
+    }
     if (property == UI_PROPERTY_EXPAND_DIRECTION) {
         const auto direction = std::find(std::begin(expand_directions), std::end(expand_directions), literal);
         if (direction == std::end(expand_directions)) return false;
@@ -2166,7 +2304,11 @@ bool style_value(ui_node_kind kind, std::string_view name, const std::string& li
                                                       : visual_state::parse(property,literal,parsed);
         return valid && binding_copy_value(parsed,value,descriptor.kind) == UI_OK;
     }
-    return binding_parse_value(literal,descriptor.kind,value) == UI_OK;
+    // A bound parameter may be a model or scalar. A literal always denotes a string.
+    if (property == UI_PROPERTY_COMMAND_PARAMETER)
+        return binding_parse_value(literal, UI_VALUE_STRING, value) == UI_OK;
+    return binding_parse_value(property == UI_PROPERTY_VALUE ? value_literal(kind, literal) : std::string_view(literal),
+                               descriptor.kind, value) == UI_OK;
 }
 
 bool read_storyboard(std::string_view xml,ui_node_kind kind,std::vector<animation::Track>& tracks) {
@@ -2270,7 +2412,7 @@ bool is_dictionary(std::string_view input)
     catch (const Failure&) { return false; }
 }
 bool parse(std::string_view input, Page& page, ui_fleck_diagnostic& diagnostic,
-           const DictionarySources& dictionaries, std::string_view source)
+           const DictionarySources& dictionaries, std::string_view source, bool collect_bindings)
 {
     try {
         if (input.size() > 1024 * 1024) {
@@ -2292,6 +2434,7 @@ bool parse(std::string_view input, Page& page, ui_fleck_diagnostic& diagnostic,
         parser.dictionaries = &dictionaries;
         parser.imported_bytes = &imported;
         parser.source = source;
+        parser.collect_bindings = collect_bindings;
         page = parser.document();
         diagnostic = {};
         return true;

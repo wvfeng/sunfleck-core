@@ -104,11 +104,13 @@ double distance(ui_point p,ui_point a,ui_point b) {
 std::optional<Geometry> parse_path(std::string_view data) { return PathReader(data).read(); }
 
 void paint_shape(ui_node_kind kind,const Geometry* path,const Brush* fill,const Brush* stroke,double thickness,
-                 layout::Rect r,layout::Rect clip,double scale,std::vector<FillRectCommand>& out) {
+                 layout::Rect r,layout::Rect clip,double scale,std::vector<FillRectCommand>& out,const LineCoordinates& line) {
     if (!fill && !stroke) return;
     const auto first=out.size();
     const double w=(double(r.right)-r.left)/scale,h=(double(r.bottom)-r.top)/scale;
     if(w<=0 || h<=0) return;
+    const ui_point start{line[0].value_or(0),line[1].value_or(0)};
+    const ui_point end{line[2].value_or(w),line[3].value_or(h)};
     for(int y=std::max(r.top,clip.top);y<std::min(r.bottom,clip.bottom);++y)
         for(int x=std::max(r.left,clip.left);x<std::min(r.right,clip.right);++x) {
             unsigned fills=0,strokes=0;
@@ -121,7 +123,7 @@ void paint_shape(ui_node_kind kind,const Geometry* path,const Brush* fill,const 
                     inside=std::hypot(2*p.x/w-1,2*p.y/h-1)<=1;
                     const double rx=w/2-thickness,ry=h/2-thickness;
                     edge=inside && (rx<=0 || ry<=0 || std::hypot((p.x-w/2)/rx,(p.y-h/2)/ry)>=1);
-                } else if(kind==UI_LINE) edge=distance(p,{0,0},{w,h})<=thickness/2;
+                } else if(kind==UI_LINE) edge=distance(p,start,end)<=thickness/2;
                 else if(path) for(const auto& f:path->figures) {
                     for(size_t i=0,j=f.points.size()-1;i<f.points.size();j=i++) {
                         auto a=f.points[j],b=f.points[i];

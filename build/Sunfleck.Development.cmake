@@ -2,8 +2,9 @@ include_guard(GLOBAL)
 
 # Compile a page and its component dependencies with an optional source sidecar.
 # Usage: sunfleck_compile_page(page_resources INPUT page.fleck OUTPUT page.flkb FORMAT binary)
+#        sunfleck_compile_page(desktop INPUT main.fleck OUTPUT page.c FORMAT c BINDINGS models.hpp)
 function(sunfleck_compile_page name)
-  cmake_parse_arguments(PAGE "" "INPUT;OUTPUT;FORMAT;SYMBOL" "TYPES;RESOURCES;RESOURCE_DIRECTORIES;COMPONENT_LIBRARIES" ${ARGN})
+  cmake_parse_arguments(PAGE "" "INPUT;OUTPUT;FORMAT;SYMBOL;BINDINGS" "TYPES;RESOURCES;RESOURCE_DIRECTORIES;COMPONENT_LIBRARIES" ${ARGN})
   if(NOT PAGE_INPUT OR NOT PAGE_OUTPUT)
     message(FATAL_ERROR "sunfleck_compile_page requires INPUT and OUTPUT")
   endif()
@@ -29,6 +30,17 @@ function(sunfleck_compile_page name)
   endif()
   get_filename_component(page_source_directory "${page_input}" DIRECTORY)
   set(component_args)
+  set(binding_output)
+  set(output_directories "${page_directory}")
+  if(PAGE_BINDINGS)
+    if(NOT PAGE_FORMAT STREQUAL "c")
+      message(FATAL_ERROR "BINDINGS requires FORMAT c")
+    endif()
+    get_filename_component(binding_output "${PAGE_BINDINGS}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+    get_filename_component(binding_directory "${binding_output}" DIRECTORY)
+    list(APPEND output_directories "${binding_directory}")
+    list(APPEND component_args --bindings "${binding_output}")
+  endif()
   set(component_libraries ${PAGE_COMPONENT_LIBRARIES})
   set(visited_libraries)
   while(component_libraries)
@@ -65,13 +77,13 @@ function(sunfleck_compile_page name)
     list(APPEND component_args --types "${metadata}")
     list(APPEND component_dependencies "${metadata}")
   endforeach()
-  add_custom_command(OUTPUT "${page_output}" "${page_output}.fleckmap"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${page_directory}"
+  add_custom_command(OUTPUT "${page_output}" "${page_output}.fleckmap" ${binding_output}
+    COMMAND "${CMAKE_COMMAND}" -E make_directory ${output_directories}
     COMMAND $<TARGET_FILE:${page_compiler}> --format "${PAGE_FORMAT}" ${page_symbol_args}
       --source-map "${page_output}.fleckmap" --depfile "${page_output}.d" ${component_args} "${page_input}" "${page_output}"
     DEPFILE "${page_output}.d"
     DEPENDS ${page_compiler} "${page_input}" ${component_dependencies} VERBATIM)
-  add_custom_target(${name} DEPENDS "${page_output}" "${page_output}.fleckmap")
+  add_custom_target(${name} DEPENDS "${page_output}" "${page_output}.fleckmap" ${binding_output})
 endfunction()
 
 # The exporter is a dedicated executable that accepts its output path as the first argument.

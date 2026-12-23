@@ -1,6 +1,6 @@
 #pragma once
 #include <span>
-#include <sunfleck/property_model.hpp>
+#include <sunfleck/binding.hpp>
 
 namespace sunfleck {
 inline ui_component_property_metadata componentPropertyMetadata(uint32_t flags,
@@ -29,6 +29,14 @@ class FrameworkElement {
         ui_node *value = nullptr;
         detail::check(ui_component_get_node(component_, &value));
         return Node(value);
+    }
+    template<class Property> BindingExpression setBinding(const Property& property, const Binding& binding) const {
+        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
+        return binding.attach(node(), property.target, property.mode);
+    }
+    template<class Property> void clearBinding(const Property& property) const {
+        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
+        node().clearBinding(property.target);
     }
     Node findNode(const char *id) const {
         ui_node *value = nullptr;

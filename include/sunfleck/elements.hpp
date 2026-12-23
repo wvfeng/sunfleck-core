@@ -125,6 +125,7 @@ public:
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -138,6 +139,7 @@ public:
     using VisualElement::VisualElement;
     explicit TextBlock(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(7))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsTextSelectionEnabledProperty{"IsTextSelectionEnabled", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
 class Image : public VisualElement {
@@ -154,6 +156,7 @@ public:
     explicit CheckBox(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(9))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -165,6 +168,7 @@ public:
     explicit RadioButton(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(10))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -176,6 +180,7 @@ public:
     explicit Switch(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(11))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -186,6 +191,7 @@ public:
     using VisualElement::VisualElement;
     explicit Slider(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(12))) {}
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -223,10 +229,12 @@ public:
     explicit ComboBox(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(16))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -239,6 +247,7 @@ public:
     inline static constexpr ElementProperty<bool> AllowDropProperty{"AllowDrop", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, true, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
@@ -255,6 +264,7 @@ public:
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -265,6 +275,7 @@ public:
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -274,6 +285,7 @@ public:
     explicit ListItem(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(20))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
@@ -287,6 +299,7 @@ public:
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -296,6 +309,7 @@ public:
     explicit TabItem(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(22))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -322,6 +336,7 @@ public:
     using LayoutElement::LayoutElement;
     explicit SplitView(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(26))) {}
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -348,6 +363,7 @@ public:
     explicit ToggleButton(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(31))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -361,6 +377,7 @@ public:
     explicit Hyperlink(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(32))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -370,8 +387,8 @@ class SpinBox : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit SpinBox(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(33))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -384,6 +401,7 @@ public:
     inline static constexpr ElementProperty<bool> AllowDropProperty{"AllowDrop", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, true, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
@@ -396,6 +414,7 @@ public:
     explicit TreeView(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(37))) {}
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -405,7 +424,11 @@ public:
     explicit DataGrid(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(38))) {}
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> SelectionModeProperty{"SelectionMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_model *> SelectedItemProperty{"SelectedItem", "model", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<ui_model *> SelectedItemsProperty{"SelectedItems", "model", true, true, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<std::string> RowDepthPathProperty{"RowDepthPath", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -415,6 +438,7 @@ public:
     explicit MenuBar(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(39))) {}
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -424,6 +448,7 @@ public:
     explicit ToolBar(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(40))) {}
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -434,6 +459,7 @@ public:
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -446,6 +472,7 @@ public:
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> OverlayOpacityProperty{"OverlayOpacity", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
 class Tooltip : public LayoutElement {
@@ -474,7 +501,6 @@ class Spinner : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Spinner(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(45))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
@@ -483,6 +509,7 @@ public:
     using VisualElement::VisualElement;
     explicit InfoBar(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(46))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> SeverityProperty{"Severity", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
 class TreeItem : public LayoutElement {
@@ -491,9 +518,11 @@ public:
     explicit TreeItem(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(47))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -556,6 +585,7 @@ public:
     explicit DocumentView(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(53))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
@@ -623,7 +653,6 @@ class Rectangle : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Rectangle(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(61))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> FillProperty{"Fill", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> StrokeProperty{"Stroke", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<double> StrokeThicknessProperty{"StrokeThickness", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -633,7 +662,6 @@ class Ellipse : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Ellipse(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(62))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> FillProperty{"Fill", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> StrokeProperty{"Stroke", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<double> StrokeThicknessProperty{"StrokeThickness", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -643,17 +671,18 @@ class Line : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Line(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(63))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-    inline static constexpr ElementProperty<ui_color> FillProperty{"Fill", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> StrokeProperty{"Stroke", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<double> StrokeThicknessProperty{"StrokeThickness", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> X1Property{"X1", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> Y1Property{"Y1", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> X2Property{"X2", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> Y2Property{"Y2", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
 class Path : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Path(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(64))) {}
-    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> FillProperty{"Fill", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_color> StrokeProperty{"Stroke", "color", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<double> StrokeThicknessProperty{"StrokeThickness", "number", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -667,6 +696,7 @@ public:
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};

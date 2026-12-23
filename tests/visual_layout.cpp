@@ -33,6 +33,150 @@ static void retired_node_kinds() {
     require(app.findFleckNode("toggle").nativeHandle()->kind==UI_TOGGLE_BUTTON,"ToggleButton keeps its kind");
 }
 
+static void compact_text_ink() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Padding='0' Spacing='0'>"
+                  "<TextBlock Id='compact' Height='22' FontSize='14' Text='Agypq 68% 正在上传'/>"
+                  "<TextBlock Id='reference' Height='48' FontSize='14' Text='Agypq 68% 正在上传'/>"
+                  "<TextBlock Id='heading' Height='34' FontSize='21' FontWeight='SemiBold' Text='操作与输入 Agypq'/>"
+                  "<TextBlock Id='large' Height='64' FontSize='21' FontWeight='SemiBold' Text='操作与输入 Agypq'/>"
+                  "</StackPanel></Window>");
+    app.openWindow();
+    for (unsigned dpi : {96u,120u,144u,192u}) {
+        require(ui_host_resize(app.nativeHandle(),640,420,dpi)==UI_OK,"Resize compact text");
+        app.poll(0);
+        uint32_t width=0, height=0;
+        const auto* pixels=ui_host_pixels(app.nativeHandle(),&width,&height);
+        require(pixels && width==640 && height==420,"Compact text raster");
+        // Count occupied scanlines rather than comparing absolute positions or font-specific goldens.
+        const auto ink_rows=[&](const char* id) {
+            const auto box=app.findFleckNode(id).nativeHandle()->bounds;
+            int rows=0;
+            for (int y=box.top; y<box.bottom; ++y) {
+                const auto* row=pixels+4*size_t(y)*width;
+                const auto* blank=row+4*(box.right-1);
+                for (int x=box.left; x<box.right; ++x) {
+                    if (std::abs(int(row[4*x])-int(*blank))>8) {
+                        ++rows;
+                        break;
+                    }
+                }
+            }
+            return rows;
+        };
+        const auto reference=ink_rows("reference"), large=ink_rows("large");
+        require(reference>0 && ink_rows("compact")==reference,"Compact body preserves descenders");
+        require(large>0 && ink_rows("heading")==large,"Compact heading preserves descenders");
+    }
+}
+
+static void control_options_and_rendering() {
+    const char* document =
+        "<Window xmlns='urn:sunfleck:v1'><StackPanel Spacing='0' Padding='0'>"
+        "<Dialog Id='modal' OverlayOpacity='0.5'><Button Content='OK'/></Dialog>"
+        "<SpinBox Id='step' Value='12' Width='150' Height='36'/>"
+        "<InfoBar Id='notice' Severity='Success' Text='Done'/>"
+        "<TextBlock Id='copy' IsTextSelectionEnabled='true' Text='copy me'/>"
+        "<Line Id='segment' X1='8' Y1='40' X2='104' Y2='40' Stroke='#1277A1' Width='120' Height='48'/>"
+        "</StackPanel></Window>";
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    require(fleck::parse(document,page,diagnostic),diagnostic.message);
+    const auto binary=fleck::compile_resource(page);
+    sunfleck::App app(UI_SOFTWARE,true);
+    auto* host=app.nativeHandle();
+    require(ui_app_load_fleck_resource(host,binary.data(),binary.size(),&diagnostic)==UI_OK,diagnostic.message);
+    app.openWindow();
+    require(ui_host_resize(host,480,360,96)==UI_OK,"Resize control samples");
+    app.poll(0);
+    const auto find=[&](const char* id){ return app.findFleckNode(id).nativeHandle(); };
+    auto* modal=find("modal");
+    auto* notice=find("notice");
+    auto* line=find("segment");
+    auto* step=find("step");
+    require(modal->overlay_opacity==.5 && notice->severity==UI_INFO_SUCCESS && find("copy")->text_selectable,
+            "Compiled control properties");
+    require(line->line_coordinates[0]==8 && line->line_coordinates[3]==40,"Compiled endpoints");
+    require(ui_dialog_set_overlay_opacity(modal,1.1)==UI_ERROR_INVALID_ARGUMENT &&
+            ui_dialog_set_overlay_opacity(modal,-.1)==UI_ERROR_INVALID_ARGUMENT &&
+            ui_line_set_coordinate(line,UI_LINE_X2,std::numeric_limits<double>::infinity())==UI_ERROR_INVALID_ARGUMENT &&
+            ui_info_bar_set_severity(step,UI_INFO_ERROR)==UI_ERROR_INVALID_ARGUMENT,"Control validation");
+
+    const auto adjust=[&](int offset,int expected) {
+        const int x=step->bounds.left+offset, y=step->bounds.top+18;
+        require(ui_host_pointer(host,UI_POINTER_DOWN,x,y)==UI_OK,"Stepper pointer down");
+        require(ui_host_pointer(host,UI_POINTER_UP,x,y)==UI_OK,"Stepper pointer up");
+        app.poll(0);
+        require(step->value==unsigned(expected),"Stepper buttons and inert number");
+    };
+    adjust(20,11);
+    adjust(75,11);
+    adjust(130,12);
+    const auto sample=[&](int x,int y) {
+        app.poll(0);
+        uint32_t width=0,height=0;
+        const auto* rgba=ui_host_pixels(host,&width,&height);
+        require(rgba && unsigned(x)<width && unsigned(y)<height,"Read rendered sample");
+        return int(rgba[4*(width*y+x)]);
+    };
+    const int x=line->bounds.left+56, y=line->bounds.top+40;
+    const int on_line=sample(x,y);
+    require(ui_line_set_coordinate(line,UI_LINE_Y2,8)==UI_OK && sample(x,y)!=on_line,"Endpoint moves stroke");
+    require(ui_node_set_value(modal,1)==UI_OK,"Show dialog");
+    const int half=sample(60,280);
+    require(ui_dialog_set_overlay_opacity(modal,0)==UI_OK,"Clear scrim");
+    const int clear=sample(60,280);
+    adjust(130,12);
+    require(ui_dialog_set_overlay_opacity(modal,1)==UI_OK,"Restore theme scrim");
+    const int full=sample(60,280);
+    require(full!=clear && std::abs(2*half-clear-full)<=2,"Only scrim alpha changes");
+    for (const auto* bad : {"<Dialog OverlayOpacity='1.2'/>","<Line X1='bad'/>","<InfoBar Severity='Other'/>",
+                            "<TextBlock IsTextSelectionEnabled='wrong'/>"}) {
+        fleck::Page invalid;
+        const std::string source=std::string("<Window xmlns='urn:sunfleck:v1'>")+bad+"</Window>";
+        require(!fleck::parse(source,invalid,diagnostic),"Reject invalid control option");
+    }
+}
+
+static void hosted_combo_and_spinner() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><Grid>"
+                  "<ComboBox Id='combo' Height='36' Width='200' VerticalAlignment='Center'>"
+                  "<ListItem Text='A'/><ListItem Text='B'/><ListItem Id='last' Text='C'/></ComboBox>"
+                  "<Spinner Id='spinner' Width='32' Height='32' VerticalAlignment='Top'/>"
+                  "</Grid></Window>");
+    auto* host=app.nativeHandle();
+    app.openWindow();
+    require(ui_host_resize(host,480,460,96)==UI_OK,"Resize hosted controls");
+    require(ui_app_advance_animation_clock(host,0)==UI_OK,"Freeze animation clock");
+    app.poll(0);
+    app.poll(0);
+    auto* spinner=app.findFleckNode("spinner").nativeHandle();
+    const auto initial=spinner->value;
+    require(ui_app_advance_animation_clock(host,100)==UI_OK,"Advance spinner");
+    app.poll(0);
+    require(spinner->value==(initial+1)%8,"Hosted spinner advances on each tick");
+    require(ui_app_set_reduced_motion(host,1)==UI_OK,"Reduce motion");
+    app.poll(0);
+    require(ui_app_advance_animation_clock(host,100)==UI_OK,"Advance reduced motion");
+    app.poll(0);
+    require(spinner->value==0,"Reduced motion holds spinner still");
+    auto* combo=app.findFleckNode("combo").nativeHandle();
+    const auto field=combo->bounds;
+    const auto click=[&](auto box) {
+        const int x=(box.left+box.right)/2, y=(box.top+box.bottom)/2;
+        require(ui_host_pointer(host,UI_POINTER_DOWN,x,y)==UI_OK,"Pointer down");
+        require(ui_host_pointer(host,UI_POINTER_UP,x,y)==UI_OK,"Pointer up");
+        app.poll(0);
+    };
+    click(field);
+    const auto last=app.findFleckNode("last").nativeHandle()->visible;
+    require(combo->bounds.top==field.top && combo->bounds.bottom==field.bottom,"Combo keeps field bounds");
+    require(last.top>=field.bottom && last.bottom>last.top,"Dropdown fits the last option");
+    click(last);
+    require(combo->value==2,"Select last option");
+}
+
 static void grid_layers() {
     sunfleck::App app(UI_SOFTWARE,true);
     app.loadFleck("<Window xmlns='urn:sunfleck:v1'><Grid Id='layers' Padding='0'>"
@@ -826,6 +970,9 @@ static void expander_layout_and_input() {
 int main() {
     try {
         retired_node_kinds();
+        compact_text_ink();
+        hosted_combo_and_spinner();
+        control_options_and_rendering();
         grid_layers();
         grid_tracks();
         shared_grid_sizes();

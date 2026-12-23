@@ -282,6 +282,9 @@ struct Reader {
              (n.kind != UI_PANEL || n.children.size() > 1)) ||
             (n.type_name.empty() &&
              ((!n.template_name.empty() && !fleck::native_template(n)) || std::any_of(n.properties.begin(), n.properties.end(), [&](const auto& property) {
+                 if (control_options::supports(n.kind, property.first)) {
+                     return !control_options::parse(property.first, property.second);
+                 }
                  if (drawing::shape_kind(n.kind)) {
                      if (property.first=="Data") return n.kind!=UI_PATH || !drawing::parse_path(property.second);
                      if (property.first=="Fill" || property.first=="Stroke") {
@@ -364,6 +367,8 @@ struct Reader {
                      auto parsed = std::from_chars(mode.data(),end,columns);
                      return parsed.ec!=std::errc{} || parsed.ptr!=end || !columns || columns>1024;
                  }
+                 if (property.first == ".RowDepthPath")
+                     return n.kind != UI_DATA_GRID || !binding_path(property.second);
                  if (property.first == ".SelectionMode")
                      return n.kind != UI_DATA_GRID || (property.second != "Single" && property.second != "Multiple");
                  if (property.first == ".RowPresenter" || property.first.starts_with(".RowLayer.")) {
@@ -387,12 +392,18 @@ struct Reader {
                      auto parsed = std::from_chars(index.data(),index.data()+index.size(),column);
                      if (parsed.ec!=std::errc{} || parsed.ptr!=index.data()+index.size() || column==UINT32_MAX) return true;
                      auto name = property.first.substr(0,dot);
-                     if (name==".ColumnPath" || name==".ColumnSelector" || name==".ColumnEditSelector") return !binding_path(property.second);
+                     if (name==".ColumnHeaderPath" || name==".ColumnWidthPath" || name==".ColumnPath" || name==".ColumnSelector" || name==".ColumnEditSelector") return !binding_path(property.second);
                      if (name==".ColumnTemplate" || name==".ColumnEditTemplate") return property.second.empty();
+                     if (name==".ColumnHeaderResource" || name==".ColumnWidthResource") {
+                         const std::string base = name==".ColumnHeaderResource" ? ".ColumnHeader" : ".ColumnWidth";
+                         return !fleck::valid_binding_name(property.second) || n.properties.contains(base+"."+std::string(index)) ||
+                                n.properties.contains(base+"Path."+std::string(index));
+                     }
                      if (name==".ColumnHeader") return false;
                      if (name==".ColumnReadOnly") return property.second!="true";
-                     double width;
-                     return name!=".ColumnWidth" || !numeric_literal::real_literal(property.second,width) || (width!=0 && width<16) || width>visual_layout::maximum_extent;
+                     if (name==".ColumnWriteWidth") return property.second!="true" || !n.properties.contains(".ColumnWidthPath."+std::string(index));
+                     grid_layout::Track size;
+                     return name!=".ColumnWidth" || !grid_column_size(property.second,size);
                  }
                  if (property.first==".ChildrenPath" || property.first==".TreeLabelPath") return n.kind!=UI_TREE_VIEW || !binding_path(property.second);
                  if (property.first==".ContentPath") return !has_content(n.kind) || !binding_path(property.second);
@@ -438,7 +449,8 @@ struct Reader {
                      ui_stretch value;
                      return (n.kind != UI_VIEWBOX && n.kind != UI_IMAGE && n.kind != UI_ICON) || !visual_layout::parse_stretch(property.second,value);
                  }
-                 if (property.first == "DragText") return !devtools::attribute_allowed(n.kind,"DragText");
+                 if (property.first == "CommandParameter" || property.first == "DragText")
+                     return !devtools::attribute_allowed(n.kind, property.first);
                  if (property.first == "AllowDrop") return !is_editor(n.kind) || (property.second!="true" && property.second!="false");
                  if (property.first == "Opacity") {
                      ui_binding_value parsed{};

@@ -80,12 +80,21 @@ public sealed partial class App : IDisposable
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime model types need preserved public properties. Prefer the generic overload or Add<T> registrations when trimming.")]
     public PropertyModel CreatePropertyModel(object? model) => CreatePropertyModelCore(model, model?.GetType());
 
+    internal PropertyModel CreateChild(object model, Type? itemType = null)
+    {
+        if (BindingReflectionEnabled)
+        {
+            return CreatePropertyModel(model);
+        }
+        return CreatePropertyModelCore(model, null, itemType);
+    }
+
     private PropertyModel CreatePropertyModelCore(object? model,
-        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType)
+        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType, Type? itemType = null)
     {
         _ = Handle;
         propertyModels.EnsureCapacity(propertyModels.Count + 1);
-        var adapter = new PropertyModel(this, model, modelType);
+        var adapter = new PropertyModel(this, model, modelType, itemType);
         propertyModels.Add(adapter.Handle, adapter);
         return adapter;
     }
@@ -416,6 +425,29 @@ public sealed partial class App : IDisposable
     public void LoadFleckResource(ReadOnlySpan<byte> bytes, FleckDataContext? context = null)
         => LoadPage(bytes, context, binary: true);
 
+    /// <summary>Load a typed entity and return the owning adapter. Dispose it before disposing the App.</summary>
+    public PropertyModel LoadFleck<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(string xml, T model) where T : class
+        => LoadEntity(Encoding.UTF8.GetBytes(xml), model, binary: false);
+
+    public PropertyModel LoadFleckResource<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(ReadOnlySpan<byte> bytes, T model) where T : class
+        => LoadEntity(bytes, model, binary: true);
+
+    private PropertyModel LoadEntity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] T>(ReadOnlySpan<byte> bytes, T model, bool binary) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var adapter = CreatePropertyModel(model);
+        try
+        {
+            LoadPage(bytes, null, binary, adapter);
+            return adapter;
+        }
+        catch
+        {
+            adapter.Dispose();
+            throw;
+        }
+    }
+
     public void LoadFleck(string xml, PropertyModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -517,6 +549,7 @@ public sealed partial class App : IDisposable
         CancelShutdown();
         var cancelResult = Native.CancelCommands(handle);
         if (cancelResult != Result.Ok) { CaptureBindingError(new SunfleckException(cancelResult)); }
+        bindingSources.Clear();
         foreach (var model in propertyModels.Values.ToArray())
         {
             model.Dispose();
@@ -526,6 +559,7 @@ public sealed partial class App : IDisposable
         Native.Destroy(handle);
         lock (postingLock) { handle = 0; }
         actions.Clear();
+        gridCallbacks.Clear();
         itemSelectors.Clear();
         activationHandlers.Clear();
         dropHandlers.Clear();

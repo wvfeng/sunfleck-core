@@ -1,0 +1,48 @@
+<UserControl xmlns="urn:sunfleck:v1" Class="Table" Namespace="urn:scopes"
+             xmlns:vm="cpp-namespace:Tests::Models">
+  <StackPanel>
+    <DataGrid ItemsSource="{Binding rows}" ItemModel="vm:Row" RowDepthPath="depth"
+              SelectedItems="{Binding selected}" SelectionMode="Multiple">
+      <DataGrid.RowTemplate>
+        <Grid>
+          <Border Background="{Binding background}" Visibility="{TemplateBinding IsSelected}"/>
+          <DataGridCellsPresenter/>
+        </Grid>
+      </DataGrid.RowTemplate>
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="{Binding title}" Width="{Binding width}" Binding="{Binding name}"/>
+        <DataGridTemplateColumn Header="Action">
+          <DataGridTemplateColumn.CellTemplateSelector Path="kind">
+            <DataTemplate Key="Start"><Button Command="{Binding start}"/></DataTemplate>
+          </DataGridTemplateColumn.CellTemplateSelector>
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <StackPanel>
+                <ListView ItemsSource="{Binding children}" ItemModel="vm:Detail">
+                  <ListView.ItemTemplate>
+                    <DataTemplate><TextBlock Text="{Binding title}"/></DataTemplate>
+                  </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock Text="{Binding status}"/>
+              </StackPanel>
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate><TextBox Text="{Binding status, Mode=TwoWay}"/></DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+    <ItemsControl ItemsSource="{Binding rows}" ItemModel="vm:Row">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate Model="local:Detail" xmlns:local="cpp-namespace:Tests::Models"><TextBlock Text="{Binding other}"/></DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <ComboBox ItemsSource="{Binding rows}" ItemModel="vm:Row">
+      <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding label}"/></DataTemplate></ComboBox.ItemTemplate>
+    </ComboBox>
+    <TreeView ItemsSource="{Binding rows}" ItemModel="vm:Row">
+      <TreeView.ItemTemplate><DataTemplate><TextBlock Text="{Binding tree}"/></DataTemplate></TreeView.ItemTemplate>
+    </TreeView>
+  </StackPanel>
+</UserControl>

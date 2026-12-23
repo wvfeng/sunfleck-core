@@ -1,0 +1,8 @@
+<ResourceDictionary xmlns="urn:sunfleck:v1" xmlns:vm="cpp-namespace:Tests::Models">
+  <DataTemplate Model="vm:Detail" DataType="Highlight">
+    <TextBlock Text="{Binding fromResource}"/>
+  </DataTemplate>
+  <DataTemplate DataType="Row">
+    <TextBlock Text="{Binding implicitLabel}"/>
+  </DataTemplate>
+</ResourceDictionary>

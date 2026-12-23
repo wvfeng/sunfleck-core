@@ -4,6 +4,9 @@
 
 namespace template_states {
 using State = ui_node::ItemState;
+ui_node* host(ui_node& node);
+ui_result refresh(ui_node& node, ui_node::ItemStateBinding& binding);
+
 struct Source {
     const char* name;
     State state;

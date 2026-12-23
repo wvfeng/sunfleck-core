@@ -169,7 +169,17 @@ internal sealed class ComponentValues : IDisposable
     }
     internal ComponentValues(object? value, Type type)
     {
-        if (value is null && type.IsValueType) { value = Activator.CreateInstance(type); }
+        // Convert.ToInt64/ToDouble already map null to zero, including enum defaults.
+        if (value is null)
+        {
+            if (type == typeof(Color)) { value = default(Color); }
+            else if (type == typeof(Length)) { value = default(Length); }
+            else if (type == typeof(Thickness)) { value = default(Thickness); }
+            else if (type == typeof(CornerRadius)) { value = default(CornerRadius); }
+            else if (type == typeof(Point)) { value = default(Point); }
+            else if (type == typeof(Size)) { value = default(Size); }
+            else if (type == typeof(Matrix)) { value = default(Matrix); }
+        }
         if (type == typeof(string)) { Value.Kind = Native.ValueKind.String; Value.Text = text = Marshal.StringToCoTaskMemUTF8((string?)value ?? ""); }
         else if (type == typeof(bool)) { Value.Kind = Native.ValueKind.Bool; Value.Integer = value is true ? 1 : 0; }
         else if (type == typeof(double) || type == typeof(float)) { Value.Kind = Native.ValueKind.Double; Value.Number = Convert.ToDouble(value); }

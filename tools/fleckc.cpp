@@ -8,7 +8,8 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-#include <unordered_map>
+#include <set>
+#include "property.h"
 
 
 namespace {
@@ -67,48 +68,81 @@ bool member_name(std::string_view value)
             std::string_view::npos;
 }
 
-bool emit_model_bindings(std::ostream& output, const fleck::Element& node,
-                         std::unordered_map<std::string, bool>& commands,
-                         std::string_view input, ui_fleck_diagnostic& diagnostic)
-{
-    const auto reject = [&](const char* message) {
-        fleck::report(input, node.offset, UI_FLECK_VALUE, message, diagnostic);
-        return false;
-    };
-    for (const auto& binding : node.bindings) {
-        if (binding.source != fleck::Binding::Context) { continue; }
-        if (!binding_path(binding.path)) { return reject("Invalid C++ member path"); }
-        if (binding.property == UI_PROPERTY_COMMAND) {
-            if (!member_name(binding.path)) { return reject("Generated commands require a direct C++ member"); }
-            const auto [entry, inserted] = commands.emplace(binding.path, node.async_command);
-            if (entry->second != node.async_command) { return reject("A command must use the same execution mode throughout the page"); }
-            if (inserted) {
-                output << "    page->template " << (node.async_command ? "bindAsyncCommand" : "bindCommand") << "<&Model::" << binding.path << ">(" << literal(binding.path) << ");\n";
-            }
-        }
-    }
-    for (const auto& child : node.children) {
-        if (!emit_model_bindings(output, child, commands, input, diagnostic)) {
-            return false;
-        }
-    }
-    return true;
-}
+struct Reference {
+    std::string uri, component, scope, converter;
+    devtools::Span location;
+    ui_binding_mode mode;
+    bool writable;
+};
+struct Member {
+    std::string uri;
+    devtools::Span location;
+    bool command = false, async = false, writable = false;
+    std::set<std::string> item_models;
+    std::vector<Reference> references;
+};
+using ModelMembers = std::map<std::string, std::map<std::string, Member>>;
 
-bool emit_model_header(const fleck::Page& definition, std::string_view symbol, std::string_view input, std::string_view source_uri,
-                       std::string& result, ui_fleck_diagnostic& diagnostic)
+// Follow declarations at their call site. A component used by two row types must
+// be visited once per type, but unrelated resources must not leak into the page.
+ModelMembers analyze(const fleck::Page& page, std::string_view source)
 {
-    auto page = definition;
-    if (!page.component_manifest.empty()) {
-        const auto manifest = docking::json::Reader(page.component_manifest).parse();
-        const auto infer = [&](const auto& self, fleck::Element& node) -> void {
-            for (auto& binding : node.bindings) {
-                if (binding.target.empty() || binding.target == "DataContext") { continue; }
+    ModelMembers models;
+    std::map<components::Key, const fleck::Page*> documents;
+    for (const auto& doc : page.resources) {
+        documents[{doc.type_namespace, doc.class_name.substr(doc.class_name.find_last_of('.') + 1)}] = &doc;
+    }
+    std::set<std::pair<const fleck::Page*,std::string>> visited;
+    const auto manifest = docking::json::Reader(page.component_manifest.empty()
+        ? std::string_view(R"({"types":[]})") : std::string_view(page.component_manifest)).parse();
+
+    struct Context {
+        std::string component, scope;
+        std::map<std::string, const fleck::BindingScope::Template*> implicit;
+    };
+    std::set<std::pair<const fleck::BindingScope::Template*,std::string>> used;
+    auto visit = [&](auto& self, const fleck::Element& node, const std::string& outer,
+                     const std::string& file, unsigned depth, Context context) -> void {
+        if (depth > 128) throw std::runtime_error("Model scope nesting limit exceeded");
+        const auto& uri = node.source_uri.empty() ? file : node.source_uri;
+        const auto error = [&](const devtools::Span& where, const std::string& message) {
+            throw std::runtime_error(uri + ":" + std::to_string(where.line) + ":" +
+                std::to_string(where.column) + ": " + message);
+        };
+        const bool local = node.properties.contains("DataContext") ||
+            std::any_of(node.bindings.begin(),node.bindings.end(),[](const auto& b) {
+                return b.property == UI_PROPERTY_DATA_CONTEXT || b.target == "DataContext";
+            });
+        // A runtime-only DataContext is an untyped boundary. Its own expression
+        // belongs to the parent, and a typed component can establish a new scope.
+        const std::string unknown;
+        const auto& model = local ? unknown : outer;
+        const auto& item = node.scope ? node.scope->item_model : unknown;
+        if (!outer.empty()) models.try_emplace(outer);
+        if (!item.empty()) models.try_emplace(item);
+        auto add = [&](const std::string& owner, const std::string& path, devtools::Span location,
+                       bool write, bool command = false, ui_binding_mode mode = UI_BIND_DEFAULT,
+                       const std::string& converter = {}) {
+            if (owner.empty()) return;
+            if (!binding_path(path)) error(location,"Invalid member path: " + path);
+            auto [it, inserted] = models[owner].try_emplace(path,Member{uri,location,command,node.async_command,write,{}});
+            it->second.references.push_back({uri,context.component,context.scope,converter,location,mode,write});
+            if (!inserted) {
+                if (it->second.command != command) error(location,owner + "." + path + " is both a property and a command");
+                if (command && it->second.async != node.async_command)
+                    error(location,owner + "." + path + " uses conflicting command modes");
+                it->second.writable |= write;
+            }
+        };
+        for (auto binding : node.bindings) {
+            if (binding.source != fleck::Binding::Context) continue;
+            const auto& owner = binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext" ? outer : model;
+            if (!binding.target.empty() && binding.target != "DataContext") {
                 for (const auto& type : manifest.at("types").array()) {
-                    if (type.at("namespace").string() != node.type_namespace || type.at("name").string() != node.type_name || !type.has("properties")) { continue; }
+                    if (type.at("namespace").string() != node.type_namespace || type.at("name").string() != node.type_name || !type.has("properties")) continue;
                     for (const auto& property : type.at("properties").array()) {
-                        if (property.at("name").string() != binding.target) { continue; }
-                        if (property.at("type").string() == "command") { binding.property = UI_PROPERTY_COMMAND; }
+                        if (property.at("name").string() != binding.target) continue;
+                        if (property.at("type").string() == "command") binding.property = UI_PROPERTY_COMMAND;
                         if (binding.mode == UI_BIND_DEFAULT && property.has("mode")) {
                             const auto& mode = property.at("mode").string();
                             binding.mode = mode == "TwoWay" ? UI_BIND_TWO_WAY : mode == "OneTime" ? UI_BIND_ONE_TIME : UI_BIND_ONE_WAY;
@@ -116,92 +150,174 @@ bool emit_model_header(const fleck::Page& definition, std::string_view symbol, s
                     }
                 }
             }
-            for (auto& child : node.children) { self(self, child); }
+            auto where = node.location.element;
+            for (const auto& attr : node.location.attributes) {
+                ui_property target{};
+                if (attr.name == binding.target || (binding.target.empty() && properties::find(attr.name,target) && target == binding.property)) {
+                    where = attr.value;
+                    break;
+                }
+            }
+            if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
+                fleck::Conversion conversion;
+                if (fleck::parse_conversion(spec->second,conversion)) {
+                    for (const auto& path : conversion.inputs) add(owner,path,where,false,false,binding.mode,conversion.converter);
+                }
+                continue;
+            }
+            // SelectedItems updates the contents of a collection returned by a getter.
+            const bool write = binding.property != UI_PROPERTY_SELECTED_ITEMS &&
+                (binding.mode == UI_BIND_TWO_WAY || (binding.mode == UI_BIND_DEFAULT &&
+                (binding.property == UI_PROPERTY_SELECTED_ITEM || binding.property == UI_PROPERTY_IS_EXPANDED || (binding.property == UI_PROPERTY_TEXT && is_editor(node.kind)) ||
+                 (binding.property == UI_PROPERTY_VALUE && node.kind != UI_PROGRESS_BAR))));
+            add(owner,binding.path,where,write,binding.property == UI_PROPERTY_COMMAND,binding.mode);
+            if (binding.property == UI_PROPERTY_ITEMS_SOURCE && !owner.empty() && !item.empty()) {
+                models.at(owner).at(binding.path).item_models.insert(item);
+            }
+        }
+        if (const auto content = node.properties.find(".ContentPath"); content != node.properties.end()) {
+            auto location = node.location.element;
+            for (const auto& attr : node.location.attributes) {
+                if (attr.name == "Content") { location = attr.value; break; }
+            }
+            add(model,content->second,location,false);
+        }
+        if (node.scope) {
+            for (const auto& path : node.scope->paths) add(path.item ? item : model,path.name,path.location,path.writable);
+            for (const auto& part : node.scope->templates) {
+                if (!part.data_type.empty() && part.model.empty()) {
+                    context.implicit[part.data_type] = &part;
+                    continue;
+                }
+                auto nested = context;
+                nested.scope = part.kind;
+                self(self,part.root,part.model.empty() ? item : part.model,uri,depth+1,nested);
+            }
+            // Only a matching item scope can type an implicit resource.
+            if (!item.empty()) {
+                auto key = item.substr(item.find_last_of(":.") + 1);
+                auto found = context.implicit.find(key);
+                if (found != context.implicit.end() && used.emplace(found->second,item).second) {
+                    auto nested = context;
+                    nested.scope = "Resource";
+                    self(self,found->second->root,item,uri,depth+1,nested);
+                }
+            }
+        }
+        const auto component = [&](const components::Key& key) {
+            auto it = documents.find(key);
+            if (it == documents.end()) return;
+            const auto& doc = *it->second;
+            const auto& type = doc.model.empty() ? model : doc.model;
+            if (visited.emplace(&doc,type).second) {
+                auto nested = context;
+                nested.component = doc.class_name;
+                self(self,doc.root,type,doc.source_uri,depth+1,nested);
+            }
         };
-        infer(infer, page.root);
-    }
-    if (!fleck::valid_model_name(page.model) || page.model.find('.') != std::string::npos) {
-        fleck::report(input, page.model_offset, UI_FLECK_VALUE, "C++ binding generation requires a C++ Model name", diagnostic);
-        return false;
-    }
+        if (!node.type_name.empty()) component({node.type_namespace,node.type_name});
+        if (!node.template_name.empty()) component({node.template_namespace,node.template_name});
+        for (const auto& child : node.children) self(self,child,model,uri,depth+1,context);
+    };
+    visit(visit,page.root,page.model,std::string(source),0,{page.class_name,"Page",{}});
+    return models;
+}
+
+std::string emit_model_header(const fleck::Page& page, std::string_view symbol, const ModelMembers& models)
+{
+    if (models.empty()) throw std::runtime_error("C++ binding generation requires a C++ Model name");
     std::ostringstream output;
     output << "/* Generated by fleckc. */\n#pragma once\n#include <sunfleck/fleck_page.hpp>\n\n";
-    const auto separator = page.model.rfind("::");
-    if (separator == std::string::npos) {
-        output << "class " << page.model << ";\n\n";
-    } else {
-        output << "namespace " << page.model.substr(0, separator) << " { class "
-               << page.model.substr(separator + 2) << "; }\n\n";
+    for (const auto& [name, members] : models) {
+        if (!fleck::valid_model_name(name) || name.find('.') != name.npos)
+            throw std::runtime_error("C++ binding generation requires a C++ Model name: " + name);
+        const auto separator = name.rfind("::");
+        if (separator == name.npos) output << "class " << name << ";\n";
+        else output << "namespace " << name.substr(0,separator) << " { class " << name.substr(separator+2) << "; }\n";
     }
     output << "extern \"C\" ui_result " << symbol
            << "_with_model(ui_app*, ui_model*, const ui_fleck_data_context*, ui_fleck_diagnostic*);\n\n"
            << "namespace sunfleck::generated::" << symbol << " {\n"
-           << "template<class Model>\n    requires std::same_as<Model, ::" << page.model << ">\n"
-           << "auto bind(sunfleck::App& app, Model& model)\n{\n"
-           << "    auto page = std::make_unique<sunfleck::FleckPage<Model>>(app, model);\n";
-    std::unordered_map<std::string, bool> commands;
-    if (!emit_model_bindings(output, page.root, commands, input, diagnostic)) {
-        return false;
-    }
-    std::map<std::string, bool> properties;
-    const auto collect = [&](const auto& self, const fleck::Element& node) -> void {
-        for (const auto& binding : node.bindings) {
-        if (binding.source != fleck::Binding::Context) { continue; }
-            if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
-                fleck::Conversion conversion;
-                if (fleck::parse_conversion(spec->second,conversion)) {
-                    for (const auto& path : conversion.inputs) properties.try_emplace(path,false);
+           << "struct BindItem { template<class T> std::unique_ptr<sunfleck::FleckPage<T>> operator()(sunfleck::App&, T&) const; };\n";
+    for (const auto& [name, members] : models) {
+        output << "template<class Model>\n    requires std::same_as<Model, ::" << name << ">\n"
+               << "auto bind(sunfleck::App& app, Model& model)\n{\n"
+               << "    auto page = std::make_unique<sunfleck::FleckPage<Model>>(app, model);\n";
+        for (const auto& [path, member] : members) {
+            const auto start = path.rfind('.') + 1;
+            const auto field = path.substr(start);
+            auto emit_owner = [&] {
+                output << ", [](auto& root, sunfleck::detail::PathWatch& watch) { auto* p0 = &root; ";
+                size_t step = 0;
+                for (size_t at = 0; at < start; ++step) {
+                    auto dot = path.find('.',at);
+                    auto part = path.substr(at,dot-at);
+                    output << "auto* p" << step+1 << " = watch.step(p" << step << ", " << literal(part)
+                           << ", [](auto& v) -> decltype(auto) { if constexpr (requires { v." << part
+                           << "(); }) { return v." << part << "(); } else { return (v." << part << "); } }, "
+                           << (step ? "false" : "true") << "); ";
+                    at = dot+1;
                 }
+                output << "return p" << step << "; }";
+            };
+            if (member.command) {
+                if (!member_name(field)) throw std::runtime_error(member.uri + ": Invalid command member " + field);
+                output << "    page->template bindGeneratedCommand<" << (member.async ? "true" : "false") << ">(" << literal(path);
+                emit_owner();
+                output << ", [](auto& v) -> decltype(auto) { if constexpr (requires { static_cast<sunfleck::ICommand&>(v."
+                       << field << "); } || requires { static_cast<sunfleck::ICommand&>(*v." << field
+                       << "); }) { return (v." << field << "); } else { return nullptr; } }"
+                       << ", [](auto& v, auto arg) { if constexpr (requires { v." << field
+                       << "(arg); }) { v." << field << "(arg); } else { v." << field << "(); } });\n";
                 continue;
             }
-            if (binding.property == UI_PROPERTY_COMMAND) { continue; }
-            const bool writable = binding.mode == UI_BIND_TWO_WAY || (binding.mode == UI_BIND_DEFAULT &&
-                (binding.property == UI_PROPERTY_IS_EXPANDED || (binding.property == UI_PROPERTY_TEXT && is_editor(node.kind)) ||
-                 (binding.property == UI_PROPERTY_VALUE && node.kind != UI_PROGRESS_BAR)));
-            properties[binding.path] |= writable;
+            auto setter = field;
+            if (setter[0] >= 'a' && setter[0] <= 'z') setter[0] -= 'a' - 'A';
+            setter.insert(0,"set");
+            output << "    page->template " << (start ? "bindGeneratedPath" : "bindGeneratedProperty")
+                   << "<" << (member.writable ? "true" : "false") << ", BindItem";
+            for (const auto& item : member.item_models) output << ", ::" << item;
+            output << ">(" << literal(path);
+            if (start) { emit_owner(); }
+            output
+                   << ", [](auto& value) -> decltype(auto) { if constexpr (requires { std::as_const(value)." << field
+                   << "(); }) { return std::as_const(value)." << field << "(); } else { return (value." << field
+                   << "); } }, [](auto& model, auto value) { if constexpr (requires { model." << field
+                   << "(std::move(value)); }) { model." << field << "(std::move(value)); } else if constexpr (requires { model."
+                   << setter << "(std::move(value)); }) { model." << setter << "(std::move(value)); } else { model."
+                   << field << " = std::move(value); } });\n";
         }
-        for (const auto& child : node.children) { self(self, child); }
-    };
-    collect(collect, page.root);
-    for (const auto& [path, writable] : properties) {
-        output << "    page->template bindGeneratedProperty<" << (writable ? "true" : "false") << ">(" << literal(path)
-               << ", [](const auto& value) -> decltype(auto) { if constexpr (requires { value." << path
-               << "(); }) { return value." << path << "(); } else { return (value." << path
-               << "); } }, [](auto& model, auto value) { if constexpr (requires { model." << path
-               << "(std::move(value)); }) { model." << path << "(std::move(value)); } else { model." << path << " = std::move(value); } });\n";
+        output << "    if constexpr (requires { model.configureConverters(page->properties()); }) model.configureConverters(page->properties());\n";
+        output << "    page->prepareBindings();\n";
+        for (const auto& [path, member] : members) {
+            output << "    sunfleck::detail::check(ui_model_set_property_source(page->properties().nativeHandle(), "
+                   << literal(path) << ", " << literal(member.uri) << ", " << member.location.line << ", " << member.location.column << "));\n";
+        }
+        output << "    return page;\n}\n";
     }
-    output << "    if constexpr (requires { model.configureConverters(page->properties()); }) model.configureConverters(page->properties());\n";
-    output << "    page->prepareBindings();\n";
-    std::map<std::string, devtools::Span> locations;
-    const auto locate = [&](const auto& self, const fleck::Element& node) -> void {
-        for (const auto& binding : node.bindings) {
-        if (binding.source != fleck::Binding::Context) { continue; }
-        if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
-            fleck::Conversion conversion;
-            if (fleck::parse_conversion(spec->second,conversion))
-                for (const auto& path : conversion.inputs) locations.try_emplace(path,node.location.element);
-        } else locations.try_emplace(binding.path, node.location.element); }
-        for (const auto& child : node.children) { self(self, child); }
-    };
-    locate(locate, page.root);
-    for (const auto& [path, location] : locations) {
-        output << "    sunfleck::detail::check(ui_model_set_property_source(page->properties().nativeHandle(), "
-               << literal(path) << ", " << literal(source_uri) << ", " << location.line << ", " << location.column << "));\n";
+    // Delay lookup until every row overload has been declared, including nested collections.
+    output << "template<class T> std::unique_ptr<sunfleck::FleckPage<T>> BindItem::operator()(sunfleck::App& app, T& item) const { "
+           << "auto row = sunfleck::generated::" << symbol << "::bind(app, item);\n";
+    for (const auto& [name, members] : models) {
+        output << "    if constexpr (std::same_as<T, ::" << name << ">) row->properties().setDataType("
+               << literal(name.substr(name.find_last_of(':') + 1)) << ");\n";
     }
-    output << "    return page;\n}\n"
-           << "template<class Model>\n    requires std::same_as<Model, ::" << page.model << ">\n"
-           << "auto load(sunfleck::App& app, Model& model)\n{\n"
-           << "    auto page = bind(app, model);\n    page->load(" << symbol << "_with_model);\n    return page;\n}\n"
-           << "template<class Model>\n    requires std::same_as<Model, ::" << page.model << ">\n"
-           << "auto load(sunfleck::App& app, Model& model, std::string_view xml)\n{\n"
-           << "    auto page = bind(app, model);\n    page->load(xml);\n    return page;\n}\n}\n";
-    result = output.str();
-    return true;
+    output << "    return row; }\n";
+    if (page.document_kind == "Window" && !page.model.empty()) {
+        output << "template<class Model>\n    requires std::same_as<Model, ::" << page.model << ">\n"
+               << "auto load(sunfleck::App& app, Model& model)\n{\n"
+               << "    auto page = bind(app, model);\n    page->load(" << symbol << "_with_model);\n    return page;\n}\n"
+               << "template<class Model>\n    requires std::same_as<Model, ::" << page.model << ">\n"
+               << "auto load(sunfleck::App& app, Model& model, std::string_view xml)\n{\n"
+               << "    auto page = bind(app, model);\n    page->load(xml);\n    return page;\n}\n";
+    }
+    output << "}\n";
+    return output.str();
 }
 
 int usage()
 {
-    std::cerr << "Usage: fleckc [--format c|binary|cpp] [--symbol name] [--source-map output.fleckmap] [--source-uri uri] input.fleck output\n"
+    std::cerr << "Usage: fleckc [--format c|binary|cpp] [--symbol name] [--bindings header.hpp] [--resource file] [--resource-directory dir] [--source-map output.fleckmap] [--source-uri uri] input.fleck output\n"
                  "       fleckc --schema output.json\n"
                  "Default format: c. Default C entry point: sunfleck_load_page.\n";
     return 1;
@@ -220,7 +336,7 @@ int main(int argc, char** argv)
     std::string_view format = "c";
     std::string_view symbol = "sunfleck_load_page";
     bool custom_symbol = false;
-    std::string map_path, source_uri, depfile;
+    std::string map_path, source_uri, depfile, bindings_path;
     std::vector<std::string> types_paths;
     std::vector<std::string> resource_paths, resource_directories;
     int arg = 1;
@@ -228,6 +344,8 @@ int main(int argc, char** argv)
         const std::string_view option = argv[arg++];
         if (option == "--format") {
             format = argv[arg++];
+        } else if (option == "--bindings") {
+            bindings_path = argv[arg++];
         } else if (option == "--symbol") {
             symbol = argv[arg++];
             custom_symbol = true;
@@ -261,6 +379,17 @@ int main(int argc, char** argv)
         if (map == std::filesystem::absolute(input_path).lexically_normal() || map == std::filesystem::absolute(output_path).lexically_normal()) {
             std::cerr << "Source map must use a separate output path\n";
             return 1;
+        }
+    }
+    const bool bindings = format == "cpp" || !bindings_path.empty();
+    const bool analyze_bindings = bindings || !map_path.empty();
+    if (!bindings_path.empty()) {
+        if (format != "c") return usage();
+        for (const auto& other : {std::string(input_path),std::string(output_path),map_path,depfile}) {
+            if (other.empty()) continue;
+            std::error_code ec;
+            if (std::filesystem::absolute(other).lexically_normal() == std::filesystem::absolute(bindings_path).lexically_normal() ||
+                std::filesystem::equivalent(other,bindings_path,ec)) throw std::runtime_error("Bindings require a separate output path");
         }
     }
     std::error_code path_error;
@@ -300,7 +429,7 @@ int main(int argc, char** argv)
             if (fleck::is_dictionary(content)) dictionaries.emplace(path,std::move(content));
         }
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
-    if (!fleck::parse(xml, page, diagnostic,dictionaries,std::filesystem::absolute(input_path).lexically_normal().generic_string())) {
+    if (!fleck::parse(xml, page, diagnostic,dictionaries,std::filesystem::absolute(input_path).lexically_normal().generic_string(),analyze_bindings)) {
         ui_fleck_diagnostic theme_diagnostic{};
         try {
             (void)docking::parse_theme(xml, theme_diagnostic);
@@ -310,6 +439,7 @@ int main(int argc, char** argv)
             std::cerr << input_path << ':' << diagnostic.line << ':' << diagnostic.column << ": " << diagnostic.message << '\n';
             return 1;
         }
+        if (!bindings_path.empty()) throw std::runtime_error("Themes have no model bindings");
         std::string result;
         if (format == "binary") { result = std::string("FLKTH\x01", 6) + xml; }
         else {
@@ -330,7 +460,7 @@ int main(int argc, char** argv)
             std::ifstream file(path, std::ios::binary); if (!file) { throw std::runtime_error("Cannot read component: " + path); }
             std::string content((std::istreambuf_iterator<char>(file)), {});
             fleck::Page resource;
-            if (!fleck::parse(content, resource, diagnostic,dictionaries,path)) { throw std::runtime_error(path + ":" + std::to_string(diagnostic.line) + ": " + diagnostic.message); }
+            if (!fleck::parse(content, resource, diagnostic,dictionaries,path,analyze_bindings)) { throw std::runtime_error(path + ":" + std::to_string(diagnostic.line) + ": " + diagnostic.message); }
             if (resource.document_kind == "Window" || resource.document_kind == "ResourceDictionary") { continue; }
             resource.source_uri = std::filesystem::absolute(path).generic_string();
             const auto stamp = [&](const auto& self, fleck::Element& node) -> void { node.source_uri = resource.source_uri; for (auto& child : node.children) { self(self, child); } };
@@ -383,16 +513,16 @@ int main(int argc, char** argv)
         return 1;
     }
     std::string result;
-    if (page.document_kind != "Window" && format != "binary") { std::cerr << "Compile standalone component definitions with --format binary\n"; return 1; }
-    if (format == "cpp") {
-        if (source_uri.empty()) { source_uri = std::filesystem::absolute(input_path).generic_string(); }
-        if (!emit_model_header(page, symbol, xml, source_uri, result, diagnostic)) {
-            std::cerr << input_path << ':' << diagnostic.line << ':' << diagnostic.column
-                      << ": " << diagnostic.message << '\n';
-            return 1;
-        }
-    } else {
-        result = format == "c" ? emit_code(page, symbol) : fleck::compile_resource(page);
+    if (page.document_kind != "Window" && format == "c") throw std::runtime_error("Compile standalone component definitions with --format binary or cpp");
+    if (source_uri.empty()) source_uri = std::filesystem::absolute(input_path).generic_string();
+    auto members = analyze_bindings ? analyze(page,source_uri) : ModelMembers{};
+    auto header = bindings ? emit_model_header(page,symbol,members) : std::string{};
+    result = format == "cpp" ? std::move(header) : format == "c" ? emit_code(page,symbol) : fleck::compile_resource(page);
+    if (!bindings_path.empty()) {
+        std::ofstream out(bindings_path,std::ios::binary | std::ios::trunc);
+        out << header;
+        out.close();
+        if (!out) throw std::runtime_error("Unable to write " + bindings_path);
     }
     std::ofstream output(output_path, std::ios::binary | std::ios::trunc);
     output.write(result.data(), result.size());
@@ -411,7 +541,36 @@ int main(int argc, char** argv)
     if (!map_path.empty()) {
         if (source_uri.empty()) { source_uri = std::filesystem::absolute(input_path).generic_string(); }
         std::ofstream map(map_path, std::ios::binary | std::ios::trunc);
-        map << fleck::source_map(mapped_page, source_uri);
+        auto json = fleck::source_map(mapped_page, source_uri);
+        json.pop_back();
+        map << json << ",\"bindings\":[";
+        bool comma = false;
+        for (const auto& [model, paths] : members) {
+            for (const auto& [path, member] : paths) {
+                if (std::exchange(comma,true)) map << ',';
+                map << "{\"model\":" << docking::json::quote(model) << ",\"path\":" << docking::json::quote(path)
+                    << ",\"uri\":" << docking::json::quote(member.uri) << ",\"location\":" << devtools::span_json(member.location)
+                    << ",\"writable\":" << (member.writable ? 1 : 0)
+                    << ",\"commandMode\":" << (member.command ? (member.async ? "\"Async\"" : "\"Sync\"") : "null")
+                    << ",\"references\":[";
+                bool separator = false;
+                for (const auto& ref : member.references) {
+                    if (separator) map << ',';
+                    separator = true;
+                    const char* mode = ref.mode == UI_BIND_TWO_WAY ? "TwoWay" : ref.mode == UI_BIND_ONE_WAY ?
+                        "OneWay" : ref.mode == UI_BIND_ONE_TIME ? "OneTime" : "Default";
+                    map << "{\"uri\":" << docking::json::quote(ref.uri)
+                        << ",\"location\":" << devtools::span_json(ref.location)
+                        << ",\"mode\":" << docking::json::quote(mode)
+                        << ",\"writable\":" << (ref.writable ? 1 : 0)
+                        << ",\"component\":" << docking::json::quote(ref.component)
+                        << ",\"template\":" << docking::json::quote(ref.scope)
+                        << ",\"converter\":" << docking::json::quote(ref.converter) << "}";
+                }
+                map << "]}";
+            }
+        }
+        map << "]}";
         map.close();
         if (!map) { std::cerr << "Unable to write " << map_path << '\n'; return 1; }
     }

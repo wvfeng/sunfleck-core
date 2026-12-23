@@ -74,12 +74,17 @@ public sealed partial class Node
         set {
             if (value is not null) { App.CheckOwner(value.App); }
             App.CheckBindingResult(Native.SetNodeDataContext(Handle, value?.Handle ?? 0));
+            App.ReplaceBindingSource(DebugId, PropertyTarget.DataContext);
         }
     }
     public PropertyValueSource DataContextSource {
         get { SunfleckException.Check(Native.GetNodeDataContextSource(Handle, out var source)); return source; }
     }
-    public void ClearDataContext() => App.CheckBindingResult(Native.ClearNodeDataContext(Handle));
+    public void ClearDataContext()
+    {
+        App.CheckBindingResult(Native.ClearNodeDataContext(Handle));
+        App.ReplaceBindingSource(DebugId, PropertyTarget.DataContext);
+    }
     public (Result Status,string Code,string Message) GetValidation(PropertyTarget property) {
         SunfleckException.Check(Native.GetValidation(Handle,property,out var result));
         return (result.Status,Marshal.PtrToStringUTF8(result.Code)!,Marshal.PtrToStringUTF8(result.Message)!);
@@ -99,6 +104,7 @@ public sealed partial class Node
             Path = App.Utf8(path), Mode = mode, Trigger = trigger, Format = App.Utf8(stringFormat ?? "")
         };
         App.CheckBindingResult(Native.BindContextProperty(Handle, in binding));
+        App.ReplaceBindingSource(DebugId, property);
     }
     public PropertyValueSource GetPropertySource(PropertyTarget property)
     {
@@ -108,7 +114,10 @@ public sealed partial class Node
 
     /// <summary>Removes the local value or binding and restores the native default.</summary>
     public void ClearProperty(PropertyTarget property)
-        => SunfleckException.Check(Native.ClearProperty(Handle, property));
+    {
+        SunfleckException.Check(Native.ClearProperty(Handle, property));
+        App.ReplaceBindingSource(DebugId, property);
+    }
 
     /// <summary>Copies strings; integer values are returned as Int64. Commands retain App ownership.</summary>
     public object? GetProperty(PropertyTarget property)
@@ -122,7 +131,13 @@ public sealed partial class Node
         return ComponentValues.Decode(value, null, App);
     }
     public void ClearPropertyLayer(PropertyTarget property, ValuePrecedence precedence)
-        => SunfleckException.Check(Native.ClearPropertyLayer(Handle, property, precedence));
+    {
+        SunfleckException.Check(Native.ClearPropertyLayer(Handle, property, precedence));
+        if (precedence == ValuePrecedence.Local)
+        {
+            App.ReplaceBindingSource(DebugId, property);
+        }
+    }
     public void SetProperty(PropertyTarget property, object? value)
         => SetPropertyLayer(property, ValuePrecedence.Local, value);
     public void SetPropertyLayer(PropertyTarget property, ValuePrecedence precedence, object? value) {
@@ -131,6 +146,10 @@ public sealed partial class Node
         var type = value?.GetType() ?? (property == PropertyTarget.Command ? typeof(Command) : property is PropertyTarget.DataContext or PropertyTarget.ItemsSource ? typeof(PropertyModel) : throw new ArgumentNullException(nameof(value)));
         using var encoded = new ComponentValues(value, type);
         SunfleckException.Check(Native.SetPropertyLayer(Handle, property, precedence, in encoded.Value));
+        if (precedence == ValuePrecedence.Local)
+        {
+            App.ReplaceBindingSource(DebugId, property);
+        }
     }
 }
 

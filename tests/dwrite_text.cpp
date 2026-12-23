@@ -5,10 +5,50 @@
 #include <stdexcept>
 #include <algorithm>
 #include <limits>
+#define NOMINMAX
+#include <dwrite.h>
+#include <wrl/client.h>
 
 static void check(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
+
+static void small_ideograph_strokes() {
+    Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+    check(SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+        reinterpret_cast<IUnknown**>(factory.GetAddressOf()))),"DirectWrite factory");
+    check(SUCCEEDED(factory->GetSystemFontCollection(&fonts)),"System font collection");
+    UINT32 index=0;
+    BOOL installed=FALSE;
+    check(SUCCEEDED(fonts->FindFamilyName(L"Microsoft YaHei UI",&index,&installed)),"YaHei UI lookup");
+    if (!installed) return; // A fallback font need not have the same stroke geometry.
+
+    for (unsigned dpi : {96u,120u}) {
+        TextFormat format;
+        format.size=14.0*96/dpi;
+        TextFormatScope scope(format);
+        const layout::Rect bounds{0,0,32,24};
+        std::vector<FillRectCommand> commands;
+        windows_text::append(commands,bounds,bounds,{0,0,0,255},dpi,L"\u5bb9\u5668",true,nullptr,0);
+        // Locate the roof of U+5BB9 by its long horizontal stroke. Both ends
+        // should extend down into the next scanline at 14 physical pixels.
+        int dark_pixels[12]{};
+        for (const auto& c:commands) {
+            if (c.top<12 && c.left<14 && c.color[3]>=96) dark_pixels[c.top]+=std::min(c.right,14)-c.left;
+        }
+        const auto roof=std::find_if(dark_pixels,dark_pixels+12,[](int count){return count>=10;})-dark_pixels;
+        check(roof<12,"Small YaHei UI ideograph has a horizontal roof stroke");
+        const auto has_stroke=[&](int x) {
+            return std::any_of(commands.begin(),commands.end(),[&](const auto& c) {
+                return c.top==roof+1 && c.left<=x && c.right>x && c.color[3]>=96;
+            });
+        };
+        check(has_stroke(1) && has_stroke(12),"Small YaHei UI ideograph preserves both ends of the roof");
+    }
+}
+
 int main() {
     try {
+        small_ideograph_strokes();
         check(windows_text::width(L"",96)==0,"Empty width");
         {
             TextFormat format; format.size=512;

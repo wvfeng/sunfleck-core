@@ -19,6 +19,10 @@ public sealed class ComponentGenerator : ISourceGenerator
     }
     public void Execute(GeneratorExecutionContext context)
     {
+        if (context.AnalyzerConfigOptions.GlobalOptions.TryGetValue("build_property.SunfleckBindingsOnly", out var only) && only == "true")
+        {
+            return;
+        }
         string assembly = context.Compilation.AssemblyName ?? "Application";
         string registry = new(assembly.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
         registry = "Fleck_" + registry;
@@ -34,7 +38,7 @@ public sealed class ComponentGenerator : ISourceGenerator
             }
         }
         // Registration is per App and idempotent across diamond project references.
-        code.Append("if (!app.BeginComponentLibrary(").Append(Quote(assembly)).Append(")) return;\n");
+        code.Append("if (!app.BeginComponentLibrary(").Append(Quote(assembly)).Append(")) { return; }\n");
         var resources = new List<(string Path, string Text)>();
         foreach (var file in context.AdditionalFiles.Where(f => f.Path.EndsWith(".fleck", StringComparison.OrdinalIgnoreCase)))
         {

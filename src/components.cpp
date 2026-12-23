@@ -266,23 +266,10 @@ ui_result bind_node(ui_node &node, const fleck::Element &element, ui_model *page
         if (binding.source==fleck::Binding::NamedElement || binding.source==fleck::Binding::Ancestor) {
             auto selector=element.properties.find(".BindingSource."+std::to_string(binding.property));
             if (selector==element.properties.end()) return UI_ERROR_INVALID_ARGUMENT;
-            ui_node* source=nullptr;
-            if (binding.source==fleck::Binding::Ancestor) {
-                for (auto* parent=node.inheritance_parent(); parent; parent=parent->inheritance_parent())
-                    if (selector->second==devtools::control_name(parent->kind) ||
-                        (parent->component && selector->second==parent->component->type->key.second)) { source=parent; break; }
-            } else {
-                auto* root=&node;
-                while (root->parent) root=root->parent;
-                auto find=[&](auto& self,ui_node* current)->ui_node* {
-                    if (current->component_scope==node.component_scope && current->fleck_id==selector->second) return current;
-                    for (auto* child : current->children) if (auto* found=self(self,child)) return found;
-                    return nullptr;
-                };
-                source=find(find,root);
-            }
             const ui_binding_options options{sizeof(options),1,binding.property,binding.path.c_str(),binding.mode,binding.trigger,binding.format.c_str()};
-            if (auto status=ui_node_bind_element_property(&node,source,&options); status!=UI_OK) return status;
+            const bool ancestor = binding.source == fleck::Binding::Ancestor;
+            if (auto status = ui_node_bind_reference(&node,&options,ancestor ? nullptr : selector->second.c_str(),
+                    ancestor ? selector->second.c_str() : nullptr); status != UI_OK) return status;
             continue;
         }
         if (!binding.target.empty() && !context_target) {
@@ -1734,4 +1721,84 @@ ui_app_load_fleck_with_resources(ui_app *app, const char *utf8, size_t length,
     } catch (const std::bad_alloc &) {
         return UI_ERROR_OUT_OF_MEMORY;
     }
+}
+
+ui_result ui_node_bind_reference(ui_node* target, const ui_binding_options* options,
+                                 const char* name, const char* ancestor)
+{
+    if (!target || !options || (!name == !ancestor)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(target->owner); status != UI_OK) return status;
+    auto& node = *target;
+    std::string_view selector = ancestor ? ancestor : name;
+    if (selector.empty()) return UI_ERROR_INVALID_ARGUMENT;
+    ui_node* source=nullptr;
+    if (ancestor) {
+        for (auto* parent=node.inheritance_parent(); parent; parent=parent->inheritance_parent())
+            if (selector==devtools::control_name(parent->kind) ||
+                (parent->component && selector==parent->component->type->key.second)) { source=parent; break; }
+    } else {
+        auto* root=&node;
+        while (root->parent) root=root->parent;
+        auto find=[&](auto& self,ui_node* current)->ui_node* {
+            if (current->component_scope==node.component_scope && current->fleck_id==selector) return current;
+            for (auto* child : current->children) if (auto* found=self(self,child)) return found;
+            return nullptr;
+        };
+        source=find(find,root);
+    }
+    return ui_node_bind_element_property(target,source,options);
+}
+
+ui_result ui_node_bind_relative_source(ui_node* node, const ui_binding_options* options,
+                                       ui_relative_source source, const char* ancestor_type)
+{
+    if (!node || !options) return UI_ERROR_INVALID_ARGUMENT;
+    if (source == UI_RELATIVE_FIND_ANCESTOR)
+        return ui_node_bind_reference(node, options, nullptr, ancestor_type);
+    if (ancestor_type || (source != UI_RELATIVE_SELF && source != UI_RELATIVE_TEMPLATED_PARENT))
+        return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
+    if (auto status = binding_validate(*node, *options); status != UI_OK) return status;
+    try {
+        const bool self = source == UI_RELATIVE_SELF;
+        const auto& component = self ? node->component : node->component_scope;
+        // A declared component property can shadow an ordinary visual property.
+        if (component && component->properties && component->properties->properties.contains(options->path))
+            return ui_node_bind_property(node, component->properties.get(), options);
+        if (self) {
+            // UserControl markup can also name the owning component's public fields
+            // from its children. Keep a visual Self property local when both exist.
+            ui_property property{};
+            if (!component && node->component_scope && !properties::find(options->path, property)) {
+                auto* properties = node->component_scope->properties.get();
+                if (properties && properties->properties.contains(options->path))
+                    return ui_node_bind_property(node, properties, options);
+            }
+            return ui_node_bind_element_property(node, node, options);
+        }
+
+        // A data template belongs to its realized container, never an arbitrary layout parent.
+        auto* host = component ? component->host :
+            (node->collection_item_id ? template_states::host(*node) : nullptr);
+        if (!host || host == node) return UI_ERROR_INVALID_ARGUMENT;
+        const fleck::Binding binding{options->property, options->path,
+            options->string_format ? options->string_format : "", options->mode, options->trigger,
+            fleck::Binding::TemplatedParent, {}};
+        const auto state = template_state(*node, binding);
+        if (!state || *state == ui_node::ItemState::HostProperty)
+            return ui_node_bind_element_property(node, host, options);
+
+        if (!valid_state_target(binding, *state)) return UI_ERROR_INVALID_ARGUMENT;
+        const auto* entry = std::find_if(std::begin(template_states::sources), std::end(template_states::sources),
+            [&](const auto& candidate) { return candidate.state == *state; });
+        if (entry == std::end(template_states::sources)) return UI_ERROR_INVALID_ARGUMENT;
+        ui_node::ItemStateBinding expression{binding.property, *state, {}, devtools::next_id(node->owner), entry->name};
+        auto& states = node->item_states;
+        if (!states) states = std::make_unique<std::vector<ui_node::ItemStateBinding>>();
+        states->reserve(states->size() + 1);
+        if (auto status = template_states::refresh(*node, expression); status != UI_OK) return status;
+        binding_detach(*node, binding.property);
+        states->push_back(expression);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }

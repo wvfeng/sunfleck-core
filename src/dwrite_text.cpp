@@ -4,7 +4,7 @@
 #include "utf8_text.h"
 #ifdef _WIN32
 #define NOMINMAX
-#include <dwrite.h>
+#include <dwrite_2.h>
 #include <icu.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -18,10 +18,22 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using Color = std::array<uint8_t,4>;
 void checked(HRESULT result) { if (FAILED(result)) throw std::runtime_error("DirectWrite operation failed"); }
-IDWriteFactory* factory() {
-    thread_local ComPtr<IDWriteFactory> value;
-    if (!value) checked(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(value.GetAddressOf())));
+IDWriteFactory2* factory() {
+    thread_local ComPtr<IDWriteFactory2> value;
+    if (!value) checked(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory2),reinterpret_cast<IUnknown**>(value.GetAddressOf())));
     return value.Get();
+}
+DWRITE_GRID_FIT_MODE grid_fit(float em_pixels,const DWRITE_GLYPH_RUN_DESCRIPTION* description) {
+    // Grid fitting can collapse short strokes in dense glyphs (e.g. YaHei UI
+    // U+5BB9 at 14 px). Only change rasterization, keeping shaped advances.
+    if (em_pixels<16 && description && description->string) {
+        for (UINT32 i=0;i<description->stringLength;) {
+            UChar32 codepoint;
+            U16_NEXT(description->string,i,description->stringLength,codepoint);
+            if (u_hasBinaryProperty(codepoint,UCHAR_IDEOGRAPHIC)) return DWRITE_GRID_FIT_MODE_DISABLED;
+        }
+    }
+    return DWRITE_GRID_FIT_MODE_DEFAULT;
 }
 struct ColorEffect final : IUnknown {
     ULONG references=1;
@@ -200,10 +212,11 @@ public:
     HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*,BOOL* disabled) override { *disabled=TRUE; return S_OK; }
     HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*,DWRITE_MATRIX* transform) override { *transform={1,0,0,1,0,0}; return S_OK; }
     HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*,FLOAT* scale) override { *scale=1; return S_OK; }
-    HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*,FLOAT x,FLOAT y,DWRITE_MEASURING_MODE mode,const DWRITE_GLYPH_RUN* run,const DWRITE_GLYPH_RUN_DESCRIPTION*,IUnknown* effect) override {
+    HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*,FLOAT x,FLOAT y,DWRITE_MEASURING_MODE mode,const DWRITE_GLYPH_RUN* run,const DWRITE_GLYPH_RUN_DESCRIPTION* description,IUnknown* effect) override {
         try {
             ComPtr<IDWriteGlyphRunAnalysis> analysis;
-            checked(factory()->CreateGlyphRunAnalysis(run,1,nullptr,DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,mode,x,y,&analysis));
+            checked(factory()->CreateGlyphRunAnalysis(run,nullptr,DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,mode,
+                grid_fit(run->fontEmSize,description),DWRITE_TEXT_ANTIALIAS_MODE_CLEARTYPE,x,y,&analysis));
             RECT r{}; checked(analysis->GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1,&r));
             r.left=std::max(0L,r.left); r.top=std::max(0L,r.top); r.right=std::min(LONG(width),r.right); r.bottom=std::min(LONG(height),r.bottom);
             if (r.right<=r.left || r.bottom<=r.top) return S_OK;

@@ -18,4 +18,23 @@
     <SunfleckComponentGeneratorAssembly>$(SunfleckSdkRoot)/@CMAKE_INSTALL_LIBDIR@/sunfleck/components/Sunfleck.ComponentGenerator.dll</SunfleckComponentGeneratorAssembly>
   </PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)Sunfleck.Components.targets" Condition="'$(SunfleckEnableComponents)' == 'true'" />
+  <ItemGroup Condition="'@(SunfleckBindingPage)' != '' and '$(SunfleckEnableComponents)' != 'true'">
+    <Analyzer Include="$(SunfleckComponentGeneratorAssembly)" />
+    <CompilerVisibleProperty Include="SunfleckBindingsOnly" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(SunfleckEnableComponents)' != 'true'">
+    <SunfleckBindingsOnly>true</SunfleckBindingsOnly>
+  </PropertyGroup>
+  <Target Name="SunfleckCompileBindings" BeforeTargets="CoreCompile" Condition="'@(SunfleckBindingPage)' != ''">
+    <PropertyGroup>
+      <_FleckDir>$(IntermediateOutputPath)fleck/</_FleckDir>
+      <_FleckCompiler>$(SunfleckSdkRoot)/@CMAKE_INSTALL_BINDIR@/fleckc@CMAKE_EXECUTABLE_SUFFIX@</_FleckCompiler>
+    </PropertyGroup>
+    <MakeDir Directories="@(SunfleckBindingPage->'$(_FleckDir)%(RelativeDir)')" />
+    <Exec Command="&quot;$(_FleckCompiler)&quot; --format binary --source-map &quot;$(_FleckDir)%(SunfleckBindingPage.RelativeDir)%(SunfleckBindingPage.Filename).bindings.fleckmap&quot; @(SunfleckBindingResource->'--resource &quot;%(FullPath)&quot;', ' ') &quot;%(SunfleckBindingPage.FullPath)&quot; &quot;$(_FleckDir)%(SunfleckBindingPage.RelativeDir)%(SunfleckBindingPage.Filename).flkb&quot;" />
+    <ItemGroup>
+      <AdditionalFiles Include="@(SunfleckBindingPage->'$(_FleckDir)%(RelativeDir)%(Filename).bindings.fleckmap')" />
+      <FileWrites Include="@(SunfleckBindingPage->'$(_FleckDir)%(RelativeDir)%(Filename).bindings.fleckmap');@(SunfleckBindingPage->'$(_FleckDir)%(RelativeDir)%(Filename).flkb')" />
+    </ItemGroup>
+  </Target>
 </Project>

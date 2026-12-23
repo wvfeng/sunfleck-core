@@ -406,6 +406,7 @@ static const ui_element_property ui_Button_DragTextProperty = {"DragText", "stri
 static const ui_element_property ui_Button_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Button_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Button_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Button_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Button_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Button_SpacingProperty ui_LayoutElement_SpacingProperty
@@ -508,6 +509,7 @@ static const ui_element_property ui_TextBlock_TextProperty = {"Text", "string", 
 #define ui_TextBlock_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_TextBlock_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_TextBlock_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_TextBlock_IsTextSelectionEnabledProperty = {"IsTextSelectionEnabled", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_Image { ui_VisualElement base; } ui_Image;
 static inline ui_node *ui_Image_node(const ui_Image *element) { return element ? element->base.node : NULL; }
@@ -575,6 +577,7 @@ static inline ui_result ui_CheckBox_create(ui_app *app, ui_CheckBox *out) {
 #define ui_CheckBox_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_CheckBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_CheckBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_CheckBox_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_CheckBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_CheckBox_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_CheckBox_StyleProperty ui_VisualElement_StyleProperty
@@ -632,6 +635,7 @@ static inline ui_result ui_RadioButton_create(ui_app *app, ui_RadioButton *out) 
 #define ui_RadioButton_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_RadioButton_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_RadioButton_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_RadioButton_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_RadioButton_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_RadioButton_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_RadioButton_StyleProperty ui_VisualElement_StyleProperty
@@ -689,6 +693,7 @@ static inline ui_result ui_Switch_create(ui_app *app, ui_Switch *out) {
 #define ui_Switch_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_Switch_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Switch_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Switch_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Switch_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Switch_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_Switch_StyleProperty ui_VisualElement_StyleProperty
@@ -745,6 +750,7 @@ static inline ui_result ui_Slider_create(ui_app *app, ui_Slider *out) {
 #define ui_Slider_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Slider_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_Slider_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Slider_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Slider_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Slider_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_Slider_StyleProperty ui_VisualElement_StyleProperty
@@ -968,6 +974,7 @@ static inline ui_result ui_ComboBox_create(ui_app *app, ui_ComboBox *out) {
 #define ui_ComboBox_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_ComboBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ComboBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBox_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ComboBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ComboBox_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ComboBox_SpacingProperty ui_LayoutElement_SpacingProperty
@@ -975,6 +982,7 @@ static const ui_element_property ui_ComboBox_ValueProperty = {"Value", "integer"
 #define ui_ComboBox_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_ComboBox_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ComboBox_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBox_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ComboBox_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ComboBox_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ComboBox_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1032,6 +1040,7 @@ static const ui_element_property ui_TextBox_AllowDropProperty = {"AllowDrop", "b
 #define ui_TextBox_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_TextBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 1, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
 static const ui_element_property ui_TextBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TextBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TextBox_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_TextBox_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -1097,6 +1106,7 @@ static inline ui_result ui_ItemsControl_create(ui_app *app, ui_ItemsControl *out
 static const ui_element_property ui_ItemsControl_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ItemsControl_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ItemsControl_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ItemsControl_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ItemsControl_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ItemsControl_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ItemsControl_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1155,6 +1165,7 @@ static const ui_element_property ui_ListView_ValueProperty = {"Value", "integer"
 #define ui_ListView_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_ListView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ListView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListView_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ListView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ListView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ListView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1209,6 +1220,7 @@ static inline ui_result ui_ListItem_create(ui_app *app, ui_ListItem *out) {
 #define ui_ListItem_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_ListItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ListItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListItem_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ListItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ListItem_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_ListItem_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -1271,6 +1283,7 @@ static const ui_element_property ui_TabView_ValueProperty = {"Value", "integer",
 #define ui_TabView_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_TabView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TabView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TabView_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TabView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TabView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TabView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1325,6 +1338,7 @@ static inline ui_result ui_TabItem_create(ui_app *app, ui_TabItem *out) {
 #define ui_TabItem_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_TabItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TabItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TabItem_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TabItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TabItem_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_TabItem_PaddingProperty ui_LayoutElement_PaddingProperty
@@ -1495,6 +1509,7 @@ static inline ui_result ui_SplitView_create(ui_app *app, ui_SplitView *out) {
 #define ui_SplitView_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_SplitView_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_SplitView_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_SplitView_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_SplitView_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_SplitView_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_SplitView_SpacingProperty ui_LayoutElement_SpacingProperty
@@ -1661,6 +1676,7 @@ static inline ui_result ui_ToggleButton_create(ui_app *app, ui_ToggleButton *out
 #define ui_ToggleButton_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_ToggleButton_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToggleButton_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToggleButton_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToggleButton_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_ToggleButton_StyleProperty ui_VisualElement_StyleProperty
@@ -1720,6 +1736,7 @@ static inline ui_result ui_Hyperlink_create(ui_app *app, ui_Hyperlink *out) {
 #define ui_Hyperlink_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_Hyperlink_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Hyperlink_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Hyperlink_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Hyperlink_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Hyperlink_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Hyperlink_StyleProperty ui_VisualElement_StyleProperty
@@ -1775,8 +1792,8 @@ static inline ui_result ui_SpinBox_create(ui_app *app, ui_SpinBox *out) {
 #define ui_SpinBox_IdProperty ui_VisualElement_IdProperty
 #define ui_SpinBox_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_SpinBox_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_SpinBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_SpinBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_SpinBox_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_SpinBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_SpinBox_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 #define ui_SpinBox_StyleProperty ui_VisualElement_StyleProperty
@@ -1835,6 +1852,7 @@ static const ui_element_property ui_PasswordBox_AllowDropProperty = {"AllowDrop"
 #define ui_PasswordBox_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_PasswordBox_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 1, UI_PROPERTY_TEXT, UI_BIND_TWO_WAY};
 static const ui_element_property ui_PasswordBox_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_PasswordBox_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_PasswordBox_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_PasswordBox_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_PasswordBox_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -1896,6 +1914,7 @@ static inline ui_result ui_TreeView_create(ui_app *app, ui_TreeView *out) {
 #define ui_TreeView_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_TreeView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TreeView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeView_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TreeView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TreeView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TreeView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1953,7 +1972,11 @@ static inline ui_result ui_DataGrid_create(ui_app *app, ui_DataGrid *out) {
 #define ui_DataGrid_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_DataGrid_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DataGrid_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_SelectionModeProperty = {"SelectionMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DataGrid_SelectedItemProperty = {"SelectedItem", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+static const ui_element_property ui_DataGrid_SelectedItemsProperty = {"SelectedItems", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
+static const ui_element_property ui_DataGrid_RowDepthPathProperty = {"RowDepthPath", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DataGrid_HeightProperty ui_VisualElement_HeightProperty
 #define ui_DataGrid_WidthProperty ui_VisualElement_WidthProperty
 #define ui_DataGrid_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2011,6 +2034,7 @@ static inline ui_result ui_MenuBar_create(ui_app *app, ui_MenuBar *out) {
 #define ui_MenuBar_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_MenuBar_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_MenuBar_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_MenuBar_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_MenuBar_HeightProperty ui_VisualElement_HeightProperty
 #define ui_MenuBar_WidthProperty ui_VisualElement_WidthProperty
 #define ui_MenuBar_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2068,6 +2092,7 @@ static inline ui_result ui_ToolBar_create(ui_app *app, ui_ToolBar *out) {
 #define ui_ToolBar_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_ToolBar_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToolBar_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToolBar_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ToolBar_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ToolBar_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ToolBar_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2126,6 +2151,7 @@ static const ui_element_property ui_NavigationView_ValueProperty = {"Value", "in
 #define ui_NavigationView_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_NavigationView_ItemContainerStyleProperty = {"ItemContainerStyle", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_NavigationView_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_NavigationView_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_NavigationView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_NavigationView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_NavigationView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2226,6 +2252,7 @@ static const ui_element_property ui_Dialog_ChildCornerModeProperty = {"ChildCorn
 #define ui_Dialog_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_Dialog_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_Dialog_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_Dialog_OverlayOpacityProperty = {"OverlayOpacity", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_Tooltip { ui_LayoutElement base; } ui_Tooltip;
 static inline ui_node *ui_Tooltip_node(const ui_Tooltip *element) { return element ? element->base.base.node : NULL; }
@@ -2355,7 +2382,6 @@ static inline ui_result ui_Spinner_create(ui_app *app, ui_Spinner *out) {
 #define ui_Spinner_IdProperty ui_VisualElement_IdProperty
 #define ui_Spinner_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Spinner_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Spinner_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Spinner_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Spinner_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Spinner_HeightProperty ui_VisualElement_HeightProperty
@@ -2451,6 +2477,7 @@ static const ui_element_property ui_InfoBar_TextProperty = {"Text", "string", UI
 #define ui_InfoBar_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_InfoBar_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_InfoBar_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_InfoBar_SeverityProperty = {"Severity", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_TreeItem { ui_LayoutElement base; } ui_TreeItem;
 static inline ui_node *ui_TreeItem_node(const ui_TreeItem *element) { return element ? element->base.base.node : NULL; }
@@ -2464,12 +2491,14 @@ static inline ui_result ui_TreeItem_create(ui_app *app, ui_TreeItem *out) {
 #define ui_TreeItem_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_TreeItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TreeItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeItem_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TreeItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TreeItem_ValueProperty = {"Value", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TreeItem_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_TreeItem_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_TreeItem_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_TreeItem_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeItem_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TreeItem_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TreeItem_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TreeItem_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2817,6 +2846,7 @@ static inline ui_result ui_DocumentView_create(ui_app *app, ui_DocumentView *out
 #define ui_DocumentView_DataContextProperty ui_VisualElement_DataContextProperty
 static const ui_element_property ui_DocumentView_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentView_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DocumentView_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DocumentView_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DocumentView_StyleProperty ui_VisualElement_StyleProperty
 #define ui_DocumentView_HeightProperty ui_VisualElement_HeightProperty
@@ -3262,7 +3292,6 @@ static inline ui_result ui_Rectangle_create(ui_app *app, ui_Rectangle *out) {
 #define ui_Rectangle_IdProperty ui_VisualElement_IdProperty
 #define ui_Rectangle_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Rectangle_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Rectangle_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Rectangle_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Rectangle_HeightProperty ui_VisualElement_HeightProperty
 #define ui_Rectangle_WidthProperty ui_VisualElement_WidthProperty
@@ -3318,7 +3347,6 @@ static inline ui_result ui_Ellipse_create(ui_app *app, ui_Ellipse *out) {
 #define ui_Ellipse_IdProperty ui_VisualElement_IdProperty
 #define ui_Ellipse_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Ellipse_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Ellipse_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Ellipse_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Ellipse_HeightProperty ui_VisualElement_HeightProperty
 #define ui_Ellipse_WidthProperty ui_VisualElement_WidthProperty
@@ -3374,7 +3402,6 @@ static inline ui_result ui_Line_create(ui_app *app, ui_Line *out) {
 #define ui_Line_IdProperty ui_VisualElement_IdProperty
 #define ui_Line_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Line_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Line_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Line_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Line_HeightProperty ui_VisualElement_HeightProperty
 #define ui_Line_WidthProperty ui_VisualElement_WidthProperty
@@ -3416,9 +3443,12 @@ static const ui_element_property ui_Line_TextProperty = {"Text", "string", UI_VA
 #define ui_Line_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_Line_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_Line_CanvasTopProperty ui_VisualElement_CanvasTopProperty
-static const ui_element_property ui_Line_FillProperty = {"Fill", "color", UI_VALUE_COLOR, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Line_StrokeProperty = {"Stroke", "color", UI_VALUE_COLOR, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Line_StrokeThicknessProperty = {"StrokeThickness", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Line_X1Property = {"X1", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Line_Y1Property = {"Y1", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Line_X2Property = {"X2", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Line_Y2Property = {"Y2", "number", UI_VALUE_DOUBLE, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_Path { ui_VisualElement base; } ui_Path;
 static inline ui_node *ui_Path_node(const ui_Path *element) { return element ? element->base.node : NULL; }
@@ -3430,7 +3460,6 @@ static inline ui_result ui_Path_create(ui_app *app, ui_Path *out) {
 #define ui_Path_IdProperty ui_VisualElement_IdProperty
 #define ui_Path_IsEnabledProperty ui_VisualElement_IsEnabledProperty
 #define ui_Path_DataContextProperty ui_VisualElement_DataContextProperty
-static const ui_element_property ui_Path_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Path_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Path_HeightProperty ui_VisualElement_HeightProperty
 #define ui_Path_WidthProperty ui_VisualElement_WidthProperty
@@ -3490,6 +3519,7 @@ static inline ui_result ui_Expander_create(ui_app *app, ui_Expander *out) {
 static const ui_element_property ui_Expander_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Expander_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_CONTENT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Expander_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Expander_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Expander_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_Expander_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_Expander_PaddingProperty ui_LayoutElement_PaddingProperty

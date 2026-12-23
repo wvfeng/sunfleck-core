@@ -25,6 +25,26 @@ static_assert(std::size(colors) == UI_THEME_COLOR_COUNT);
 static_assert(std::size(parts) == UI_DOCK_PART_COUNT);
 static_assert(std::size(bases) == UI_BUILTIN_THEME_COUNT);
 
+inline constexpr const char* visual_attributes[] = {
+    "Id", "Anchor", "IsEnabled", "DragText", "AllowDrop", "DataContext",
+    "Text", "Content", "Command", "CommandParameter", "CommandMode", "Value",
+    "Spacing", "Padding", "Style", "Template", "ItemContainerStyle", "ItemsSource",
+    "ItemModel", "SelectionMode", "SelectedItem", "SelectedItems", "RowDepthPath", "Height",
+    "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment",
+    "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon",
+    "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background",
+    "BorderBrush", "BorderThickness", "CornerRadius", "CornerMode", "ChildCornerMode", "Visibility",
+    "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope",
+    "IsTabStop", "ClipToBounds", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight",
+    "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming",
+    "LineHeight", "TextDecorations", "FlowDirection", "RowDefinitions", "ColumnDefinitions", "Grid.Row",
+    "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Panel.ZIndex", "Canvas.Left", "Canvas.Top",
+    "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source", "Stretch", "Fill", "Stroke",
+    "StrokeThickness", "Data", "X1", "Y1", "X2", "Y2",
+    "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "Header", "IsExpanded", "ExpandDirection",
+    "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled",
+};
+
 struct Attribute {
     std::string_view name, type = "string";
     std::span<const std::string_view> values{};

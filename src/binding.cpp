@@ -1,7 +1,9 @@
 #include "binding.h"
+#include "fleck.h"
 #include "resource_limits.h"
 #include "components.h"
 #include "ui_tree.h"
+#include "template_states.h"
 #include "utf8_text.h"
 #include <algorithm>
 #include <cmath>
@@ -61,7 +63,7 @@ bool boolean_target(const ui_node& node)
 bool writable(const ui_node& node, ui_property property)
 {
     return property == UI_PROPERTY_TEXT ? is_editor(node.kind)
-        : property == UI_PROPERTY_IS_EXPANDED || (property == UI_PROPERTY_VALUE && (boolean_target(node) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR)));
+        : property == UI_PROPERTY_SELECTED_ITEM || property == UI_PROPERTY_SELECTED_ITEMS || property == UI_PROPERTY_IS_EXPANDED || (property == UI_PROPERTY_VALUE && (boolean_target(node) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR)));
 }
 bool valid_format(std::string_view format)
 {
@@ -93,7 +95,7 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
         return type != UI_VALUE_INT && type != UI_VALUE_DOUBLE && !(type == UI_VALUE_BOOL && boolean_target(node)) ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_HEIGHT: return type != UI_VALUE_INT ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_COMMAND: return type != UI_VALUE_COMMAND ? "type_mismatch" : "command_mismatch";
-    case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_DATA_CONTEXT: return type != UI_VALUE_MODEL ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_SELECTED_ITEM: case UI_PROPERTY_SELECTED_ITEMS: case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_DATA_CONTEXT: return type != UI_VALUE_MODEL ? "type_mismatch" : "invalid_target_value";
     default: return "invalid_binding";
     }
 }
@@ -137,13 +139,15 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         if (auto status = binding_copy_value(converted, target, converted.kind); status != UI_OK) return status;
         break;
     }
+    case UI_PROPERTY_COMMAND_PARAMETER:
+        break;
     case UI_PROPERTY_COMMAND:
         if (v.kind != UI_VALUE_COMMAND) { return UI_ERROR_INVALID_ARGUMENT; }
         break;
     case UI_PROPERTY_SOURCE:
         if (v.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
         break;
-    case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_DATA_CONTEXT:
+    case UI_PROPERTY_SELECTED_ITEM: case UI_PROPERTY_SELECTED_ITEMS: case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_DATA_CONTEXT:
         if (v.kind != UI_VALUE_MODEL) return UI_ERROR_INVALID_ARGUMENT;
         break;
     default: return UI_ERROR_INVALID_ARGUMENT;
@@ -226,6 +230,10 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
             if (first == UI_OK && applied != UI_OK) first = applied;
         }
         for (auto& node : binding_app_nodes(model.owner)) {
+            if (node->table && status == UI_OK && binding_data_context(*node) == &model) {
+                const auto result = refresh_grid_bindings(*node, &model, path, &value);
+                if (first == UI_OK) first = result;
+            }
             if (node->content_template &&
                 ((node->content_template->path == path && binding_data_context(*node)==&model) ||
                  (node->content_template->model_id==model.debug_id && (node->item_selector ? node->selector_depends_on(path) : node->item_selector_path==path))))
@@ -253,7 +261,7 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
                     queue_items_refresh(*node->inheritance_parent());
                 }
             }
-            if (node->table && node->table->sort_path == path && node->table->sorted_models.contains(model.debug_id)) {
+            if (node->table && (node->table->sort_path == path || node->table->depth_path == path) && node->table->sorted_models.contains(model.debug_id)) {
                 node->table->sorted_revision = -1;
                 queue_items_refresh(*node);
             }
@@ -280,7 +288,7 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
     }
     if (model.collection && (all || paths.contains("Revision"))) {
         for (const auto& host : binding_app_nodes(model.owner)) {
-            if (host->items_source == &model) queue_items_refresh(*host);
+            if (host->items_source == &model || (host->table && host->table->selection_model == model.debug_id)) queue_items_refresh(*host);
         }
         binding_app_dirty(model.owner);
     }
@@ -396,6 +404,11 @@ ui_result binding_validate(ui_node& node, const ui_binding_options& options, con
 void binding_detach(ui_node& node, ui_property property)
 {
     if (!node.applying_binding) {
+        if (node.item_states) {
+            std::erase_if(*node.item_states, [&](const auto& b) {
+                return b.expression_id && b.target == canonical(property);
+            });
+        }
         for (const auto& binding : node.declared_bindings) {
             if (canonical(binding.property) == canonical(property)) { devtools::recover(node, property, binding.path); }
         }
@@ -623,6 +636,57 @@ ui_result ui_collection_splice_models(ui_model* model, uint32_t index, uint32_t 
       catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+ui_result ui_collection_set_selection_handler(ui_model* model, void (*changed)(void*), void* context)
+{
+    if (auto status = collection_access(model,true); status != UI_OK) return status;
+    model->collection->selection_changed = changed;
+    model->collection->selection_context = context;
+    return UI_OK;
+}
+
+ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* entries, uint32_t count)
+{
+    if (auto status = collection_access(model,true); status != UI_OK) return status;
+    if (count && !entries) return UI_ERROR_INVALID_ARGUMENT;
+    auto& collection = *model->collection;
+    try {
+        // Stage the whole permutation before publishing a single revision. No
+        // observer can see temporarily missing rows or receive intermediate moves.
+        const auto& previous = collection.items;
+        bool changed = previous.size() != count;
+        std::vector<bool> used(previous.size());
+        std::vector<CollectionItem> items;
+        items.reserve(count);
+        auto identity = collection.next_identity;
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto& entry = entries[i];
+            const auto index = entry.previous_index;
+            if (index == UINT32_MAX) {
+                if (!entry.label || (entry.model && entry.model->owner != model->owner)) return UI_ERROR_INVALID_ARGUMENT;
+                if (identity == UINT64_MAX) return UI_ERROR_INVALID_STATE;
+                (void)utf8_text::decode(entry.label);
+                items.push_back({identity++,entry.label,entry.model});
+            } else {
+                if (index >= previous.size() || used[index]) return UI_ERROR_INVALID_ARGUMENT;
+                used[index] = true;
+                items.push_back(previous[index]);
+            }
+            changed |= index != i;
+        }
+        if (!changed) return UI_OK;
+        if (collection.revision == INT64_MAX) return UI_ERROR_INVALID_STATE;
+        std::set<std::string> changes{"Revision"};
+        if (previous.size() != count) changes.emplace("Count");
+        collection.items.swap(items);
+        collection.next_identity = identity;
+        ++collection.revision;
+        model->pending.merge(changes);
+        return drain(*model);
+    } catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
+      catch (const std::length_error&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
 ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, uint32_t destination) {
     if (auto status = collection_access(model,true); status != UI_OK) return status;
     auto& collection = *model->collection;
@@ -797,6 +861,37 @@ ui_result ensure_model_path(ui_model& model,const std::string& path) {
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 }
+ui_result ui_model_set_validation_error(ui_model* model, const char* path, const char* message)
+{
+    if (!model || !path || !binding_path(path)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
+    try {
+        if (message && *message) {
+            (void)utf8_text::decode(message);
+            model->errors.insert_or_assign(path,message);
+        } else if (!model->errors.erase(path)) return UI_OK;
+        binding_app_dirty(model->owner);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
+}
+
+const std::string* binding_validation_error(const PropertyBinding& binding)
+{
+    auto* model = binding.model;
+    if (!model) return nullptr;
+    if (auto error = model->errors.find(binding.path); error != model->errors.end()) return &error->second;
+    if (auto prop = model->properties.find(binding.path);
+        prop != model->properties.end() && prop->second.get == NestedMember::get) {
+        auto& member = *static_cast<NestedMember*>(prop->second.context);
+        if (member.leaf) {
+            auto error = member.leaf->errors.find(member.segments.back());
+            if (error != member.leaf->errors.end()) return &error->second;
+        }
+    }
+    return nullptr;
+}
+
 ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind output,ui_binding_convert convert,void* context)
 {
     if (!model || !name || !binding_path(name) || !convert || output<UI_VALUE_STRING || output>UI_VALUE_ENUM) return UI_ERROR_INVALID_ARGUMENT;
@@ -892,7 +987,7 @@ void binding_element_changed(ui_node& node, ui_property property)
 
 ui_result ui_node_bind_element_property(ui_node* target,ui_node* source,const ui_binding_options* options)
 {
-    if (!target || !source || source==target || target->owner!=source->owner || !options || !options->path)
+    if (!target || !source || target->owner!=source->owner || !options || !options->path)
         return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=binding_app_check(target->owner);status!=UI_OK) return status;
     if (auto status=binding_validate(*target,*options);status!=UI_OK) return status;
@@ -912,6 +1007,7 @@ ui_result ui_node_bind_element_property(ui_node* target,ui_node* source,const ui
             if (link==upstream->bindings.end()) break;
             auto owner=link->element_source->element_owner.lock();
             if (!owner || !properties::find(link->path,path)) break;
+            path=properties::canonical(path);
             upstream=owner->node;
         }
         auto& anchor=source->element_property_source;
@@ -956,6 +1052,24 @@ ui_result ui_node_bind_element_property(ui_node* target,ui_node* source,const ui
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+ui_result ui_node_bind_adapter(ui_node* node, const ui_binding_options* options,
+    ui_result (*initialize)(void*, ui_model*), void* context, void (*release)(void*))
+{
+    if (!release) { return UI_ERROR_INVALID_ARGUMENT; }
+    try {
+        std::shared_ptr<void> lifetime(context, release);
+        if (!node || !options || !initialize) { return UI_ERROR_INVALID_ARGUMENT; }
+        if (auto status = binding_app_check(node->owner); status != UI_OK) { return status; }
+        auto model = std::make_shared<ui_model>();
+        model->owner = node->owner;
+        model->debug_id = devtools::next_id(node->owner);
+        model->adapter_owner = model;
+        model->derived_properties.push_back(std::move(lifetime));
+        if (auto status = initialize(context, model.get()); status != UI_OK) { return status; }
+        return ui_node_bind_property(node, model.get(), options);
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
 ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding_options* options)
 {
     if (!node || !options || options->struct_size != sizeof(*options) || options->version != 1) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -975,11 +1089,13 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
     try {
         const auto property = canonical(options->property);
         const auto mode = options->mode == UI_BIND_DEFAULT ? (writable(*node, property) ? UI_BIND_TWO_WAY : UI_BIND_ONE_WAY) : options->mode;
-        if (mode == UI_BIND_TWO_WAY && !found->second.set) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "TwoWay binding requires a writable source property"); }
+        if (mode == UI_BIND_TWO_WAY && property != UI_PROPERTY_SELECTED_ITEMS && !found->second.set) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "TwoWay binding requires a writable source property"); }
         if (mode == UI_BIND_TWO_WAY && property == UI_PROPERTY_TEXT && found->second.kind != UI_VALUE_STRING &&
             !(node->grid_cell_editor && found->second.kind <= UI_VALUE_DOUBLE)) { return fail(UI_ERROR_INVALID_ARGUMENT, "type_mismatch", "Unsupported source type for editable text"); }
         PropertyBinding binding{model, property, options->path, options->string_format ? options->string_format : "", mode, options->trigger};
+        binding.expression_id = devtools::next_id(node->owner);
         binding.model_id = model->debug_id;
+        binding.adapter_source = model->adapter_owner.lock();
         Value value;
         const char* code = nullptr;
         if (const auto status = read(*model, found->second, value, code); status != UI_OK) {
@@ -1030,15 +1146,36 @@ struct ContextUpdate {
     PropertyBinding binding;
     Value value;
 };
+static ui_result prepare_column_paths(const ui_node& node, ui_model* model)
+{
+    if (model) {
+        for (const auto& column : node.table->columns) {
+            for (const auto* path : {&column.header_path, &column.width_path}) {
+                if (path->empty()) continue;
+                if (auto status = ensure_model_path(*model, *path); status != UI_OK) return status;
+                const auto source = model->properties.find(*path);
+                if (source == model->properties.end()) return UI_ERROR_INVALID_ARGUMENT;
+                if (path == &column.header_path && source->second.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+                if (path == &column.width_path && column.write_width && !source->second.set) return UI_ERROR_INVALID_ARGUMENT;
+            }
+        }
+    }
+    return UI_OK;
+}
 struct ContextPlan {
     std::vector<DataMatch> data_matches;
     std::vector<ContextUpdate> nodes;
     std::vector<ui_node*> content_hosts;
+    std::vector<std::pair<ui_node*, ui_model*>> grids;
     std::vector<components::ContextBindingUpdate> components;
 };
 ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& updates)
 {
     if (node.content_template) updates.content_hosts.push_back(&node);
+    if (node.table && !binding_releasing_model()) {
+        if (auto status = prepare_column_paths(node, model); status != UI_OK) return status;
+        updates.grids.emplace_back(&node, model);
+    }
     if (auto status = prepare_data_context(node,model,updates.data_matches); status != UI_OK) return status;
     auto layout = node.layout;
     for (const auto& declaration : node.declared_bindings) {
@@ -1056,7 +1193,7 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
             if (auto status=ensure_node_path(node,*source,declaration.path);status!=UI_OK) return status;
             auto property = source->properties.find(declaration.path);
             if (property == source->properties.end() ||
-                (declaration.mode == UI_BIND_TWO_WAY && (!property->second.set ||
+                (declaration.mode == UI_BIND_TWO_WAY && declaration.property != UI_PROPERTY_SELECTED_ITEMS && (!property->second.set ||
                  (declaration.property == UI_PROPERTY_TEXT && property->second.kind != UI_VALUE_STRING &&
                   !(node.grid_cell_editor && property->second.kind <= UI_VALUE_DOUBLE)))))
                 return UI_ERROR_INVALID_ARGUMENT;
@@ -1162,6 +1299,8 @@ ui_result commit_context(ContextPlan& updates)
             node.bindings.push_back(std::move(update.binding));
         }
     }
+    for (auto [grid, model] : updates.grids)
+        if (auto status = refresh_grid_bindings(*grid, model); status != UI_OK) return status;
     for (auto* host : updates.content_hosts) queue_items_refresh(*host);
     return commit_data_matches(updates.data_matches);
 }
@@ -1191,6 +1330,11 @@ ui_result change_context(ui_node* node, ui_model* model, bool local, bool reeval
 }
 ui_result binding_initialize_data_triggers(ui_node& node)
 {
+    if (node.table) {
+        auto* model = binding_data_context(node);
+        if (auto status = prepare_column_paths(node, model); status != UI_OK) return status;
+        if (auto status = refresh_grid_bindings(node, model); status != UI_OK) return status;
+    }
     std::vector<DataMatch> updates;
     if (auto status = prepare_data_context(node,binding_data_context(node),updates); status != UI_OK) return status;
     return commit_data_matches(updates);
@@ -1224,6 +1368,23 @@ ui_result binding_release_data_context(ui_model& model)
         // Keep the local-value marker: destroying a local context creates an
         // explicit null boundary, rather than unexpectedly exposing a parent.
         for (auto& node : binding_app_nodes(model.owner)) {
+            if (node->command_parameter && node->command_parameter->value.kind == UI_VALUE_MODEL &&
+                node->command_parameter->value.model == &model) {
+                node->command_parameter.reset();
+                node->refresh_command();
+            }
+            for (auto key : {UI_PROPERTY_COMMAND_PARAMETER, UI_PROPERTY_SELECTED_ITEM}) {
+                if (auto slot = node->property_slots.find(key); slot != node->property_slots.end())
+                    for (auto& [_, value] : slot->second.values)
+                        if (value.value.kind == UI_VALUE_MODEL && value.value.model == &model) value.value.model = nullptr;
+            }
+            if (node->table && node->table->selection_model == model.debug_id) {
+                node->table->selection_model = 0;
+                queue_items_refresh(*node);
+            }
+            if (auto slot = node->property_slots.find(UI_PROPERTY_SELECTED_ITEMS); slot != node->property_slots.end())
+                for (auto& [_, value] : slot->second.values)
+                    if (value.value.model == &model) value.value.model = nullptr;
             if (node->items_source == &model) {
                 node->items_source = nullptr;
                 queue_items_refresh(*node);
@@ -1277,6 +1438,7 @@ ui_result ui_node_bind_context_property(ui_node* node, const ui_binding_options*
     try {
         PropertyBinding declaration{nullptr, property, options->path, options->string_format ? options->string_format : "",
             options->mode == UI_BIND_DEFAULT ? (writable(*node, property) ? UI_BIND_TWO_WAY : UI_BIND_ONE_WAY) : options->mode, options->trigger};
+        declaration.expression_id = devtools::next_id(node->owner);
         declaration.uses_data_context = true;
         node->declared_bindings.reserve(node->declared_bindings.size() + 1);
         ui_binding_value empty{}; empty.kind = UI_VALUE_MODEL;
@@ -1285,6 +1447,83 @@ ui_result ui_node_bind_context_property(ui_node* node, const ui_binding_options*
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
+ui_result ui_node_binding_state(ui_node* node, ui_property property, ui_binding_state* state)
+{
+    if (!node || !state || !properties::valid(property)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
+    *state = {};
+    if (node->item_states) {
+        for (const auto& b : *node->item_states) {
+            if (!b.expression_id || b.target != canonical(property)) continue;
+            const auto* host = template_states::host(*node);
+            *state = {b.expression_id, host ? host->debug_id : 0, b.path, UI_BIND_ONE_WAY, 0, !host};
+            return UI_OK;
+        }
+    }
+    for (const auto* bindings : {&node->bindings, &node->declared_bindings}) {
+        for (const auto& b : *bindings) {
+            if (b.property == canonical(property)) {
+                *state = {b.expression_id,b.model_id,b.path.c_str(),b.mode,b.pending,b.invalid};
+                return UI_OK;
+            }
+        }
+    }
+    return UI_OK;
+}
+
+ui_result ui_node_update_target(ui_node* node, ui_property property)
+{
+    if (!node) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
+    if (node->item_states) {
+        for (auto& b : *node->item_states) {
+            if (b.expression_id && b.target == canonical(property)) return template_states::refresh(*node, b);
+        }
+    }
+    try {
+        for (auto& active : node->bindings) {
+            if (active.property != canonical(property)) continue;
+            const auto binding = active;
+            auto* model = binding.model;
+            if (!model || model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
+            auto source = model->properties.find(binding.path);
+            if (source == model->properties.end()) return UI_ERROR_INVALID_STATE;
+            active.pending = false;
+            Value value;
+            const char* code = nullptr;
+            auto status = read(*model,source->second,value,code);
+            if (status == UI_OK) {
+                status = apply(*node,binding,value);
+                code = apply_error(*node,binding.property,value.value.kind);
+            }
+            outcome(*node,binding,status,code,"refresh","Cannot refresh binding target");
+            return status == UI_OK ? drain(*model) : status;
+        }
+        return UI_ERROR_INVALID_STATE;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_bind_converter(ui_node* node, ui_model* model, const ui_binding_options* options,
+                                 const char* converter)
+{
+    if (!node || !options || options->struct_size != sizeof(*options) || options->version != 1 ||
+        !converter || !options->path || !binding_path(converter) || !binding_path(options->path) ||
+        options->mode == UI_BIND_TWO_WAY) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
+    try {
+        auto path = fleck::conversion_path(std::string(converter) + " " + options->path);
+        std::vector<std::string> inputs{converter,options->path};
+        auto [where,added] = node->binding_conversions.try_emplace(path,inputs);
+        if (!added && where->second != inputs) return UI_ERROR_INVALID_ARGUMENT;
+        auto converted = *options;
+        if (converted.mode == UI_BIND_DEFAULT) converted.mode = UI_BIND_ONE_WAY;
+        converted.path = path.c_str();
+        auto status = model ? ui_node_bind_property(node,model,&converted) : ui_node_bind_context_property(node,&converted);
+        if (added && status != UI_OK) node->binding_conversions.erase(path);
+        return status;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
 ui_result ui_node_update_source(ui_node* node, ui_property property)
 {
     if (!node) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -1339,6 +1578,9 @@ ui_result ui_node_update_source(ui_node* node, ui_property property)
                 value = parsed.value;
                 equal = current.equals(parsed);
             }
+        } else if (property == UI_PROPERTY_SELECTED_ITEM) {
+            if (auto status = ui_node_get_property(node, property, &value); status != UI_OK) return status;
+            equal = value.model == current.value.model;
         } else {
             ui_binding_value base{};
             if (auto status = ui_node_get_base_property(node, property, &base); status != UI_OK) return status;

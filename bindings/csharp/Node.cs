@@ -76,7 +76,11 @@ public sealed partial class Node
             }
             return Encoding.UTF8.GetString(bytes, 0, checked((int)size - 1));
         }
-        set => SunfleckException.Check(Native.SetText(Handle, Sunfleck.App.Utf8(value)));
+        set
+        {
+            SunfleckException.Check(Native.SetText(Handle, Sunfleck.App.Utf8(value)));
+            App.ReplaceBindingSource(DebugId, PropertyTarget.Text);
+        }
     }
 
     public uint Value
@@ -86,7 +90,11 @@ public sealed partial class Node
             SunfleckException.Check(Native.GetValue(Handle, out var value));
             return value;
         }
-        set => SunfleckException.Check(Native.SetValue(Handle, value));
+        set
+        {
+            SunfleckException.Check(Native.SetValue(Handle, value));
+            App.ReplaceBindingSource(DebugId, PropertyTarget.Value);
+        }
     }
 
     public bool IsEnabled
@@ -96,10 +104,18 @@ public sealed partial class Node
             SunfleckException.Check(Native.GetEnabled(Handle, out var enabled));
             return enabled != 0;
         }
-        set => SunfleckException.Check(Native.SetEnabled(Handle, value ? 1u : 0u));
+        set
+        {
+            SunfleckException.Check(Native.SetEnabled(Handle, value ? 1u : 0u));
+            App.ReplaceBindingSource(DebugId, PropertyTarget.IsEnabled);
+        }
     }
 
-    public void ClearBinding(PropertyTarget property) => SunfleckException.Check(Native.ClearBinding(Handle, property));
+    public void ClearBinding(PropertyTarget property)
+    {
+        SunfleckException.Check(Native.ClearBinding(Handle, property));
+        App.ReplaceBindingSource(DebugId, property);
+    }
     public void SetCommandMode(CommandMode mode) => SunfleckException.Check(Native.SetCommandMode(Handle, mode));
     public void UpdateSource(PropertyTarget property) => App.CheckBindingResult(Native.UpdateSource(Handle, property));
 
@@ -133,6 +149,7 @@ public sealed partial class Node
                 native.Kind = Native.ValueKind.String; native.Text = text;
             } else { native.Kind = Native.ValueKind.Int; native.Integer = Convert.ToInt32(value); }
             SunfleckException.Check(Native.SetLayoutValue(Handle, property, in native));
+            App.ReplaceBindingSource(DebugId, property);
         } finally { if (text != 0) { System.Runtime.InteropServices.Marshal.FreeCoTaskMem(text); } }
     }
     public Length Width { get => (Length)GetLayoutValue(PropertyTarget.Width); set => SetLayoutValue(PropertyTarget.Width, value); }

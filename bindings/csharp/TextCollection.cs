@@ -5,6 +5,9 @@ namespace Sunfleck;
 
 public sealed record DataGridColumn(string Path,string Header,double Width=120,bool Editable=true);
 
+public enum GridChange { ColumnWidthChanged, SortChanged, SelectionChanged }
+public readonly record struct GridChangedEvent(GridChange Change, uint Column, double Width, bool Descending);
+
 public enum CollectionSort { SourceOrder, Ascending, Descending }
 
 internal static unsafe partial class Native
@@ -16,6 +19,22 @@ internal static unsafe partial class Native
         public double Width;
         public uint Editable;
     }
+    [DllImport(Library, EntryPoint="ui_data_grid_set_column_header", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetGridHeader(nint grid, uint column, [MarshalAs(UnmanagedType.LPUTF8Str)] string header);
+    [DllImport(Library, EntryPoint="ui_data_grid_set_column_size", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetGridSize(nint grid, uint column, [MarshalAs(UnmanagedType.LPUTF8Str)] string width);
+    [DllImport(Library, EntryPoint="ui_data_grid_column_width", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result GetGridWidth(nint grid, uint column, out double width);
+    [DllImport(Library, EntryPoint="ui_data_grid_selected_items", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result GetGridSelection(nint grid, [Out] ulong[]? items, ref uint count);
+    [DllImport(Library, EntryPoint="ui_data_grid_set_selected_items", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetGridSelection(nint grid, ulong[] items, uint count);
+    [DllImport(Library, EntryPoint="ui_data_grid_set_row_expanded", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetGridExpanded(nint grid, ulong identity, uint expanded);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void GridCallback(nint context, nint grid, GridChange change, uint column, double width, uint descending);
+    [DllImport(Library, EntryPoint="ui_data_grid_set_changed_handler", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetGridCallback(nint grid, GridCallback? handler, nint context);
     [DllImport(Library, EntryPoint="ui_data_grid_set_columns", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result GridColumns(nint grid,GridColumn[] columns,uint count);
     [DllImport(Library, EntryPoint="ui_data_grid_set_column_width", CallingConvention=CallingConvention.Cdecl)]
@@ -59,8 +78,49 @@ internal static unsafe partial class Native
     internal static extern Result CollectionMove(nint model, uint index, uint count, uint destination);
 }
 
+public sealed partial class App
+{
+    private readonly Dictionary<nint, Native.GridCallback> gridCallbacks = [];
+    internal void SetGridCallback(nint grid, Action<GridChangedEvent>? handler)
+    {
+        Native.GridCallback? callback = null;
+        if (handler is not null)
+        {
+            callback = (_, _, change, column, width, descending) =>
+            {
+                EnterBindingCallback();
+                try { handler(new(change, column, width, descending != 0)); }
+                catch (Exception error) { CaptureBindingError(error); }
+                finally { ExitBindingCallback(); }
+            };
+            gridCallbacks.EnsureCapacity(gridCallbacks.Count + 1);
+        }
+        SunfleckException.Check(Native.SetGridCallback(grid, callback, 0));
+        if (callback is null) { gridCallbacks.Remove(grid); }
+        else { gridCallbacks[grid] = callback; }
+    }
+}
+
 public sealed partial class Node
 {
+    public void OnGridChanged(Action<GridChangedEvent>? handler) => App.SetGridCallback(Handle, handler);
+    public void SetColumnHeader(uint column, string header) => SunfleckException.Check(Native.SetGridHeader(Handle, column, Sunfleck.App.Utf8(header)));
+    public void SetColumnSize(uint column, string size) => App.CheckBindingResult(Native.SetGridSize(Handle, column, Sunfleck.App.Utf8(size)));
+    public double ColumnWidth(uint column)
+    {
+        SunfleckException.Check(Native.GetGridWidth(Handle, column, out var width));
+        return width;
+    }
+    public ulong[] SelectedItems()
+    {
+        uint count = 0;
+        SunfleckException.Check(Native.GetGridSelection(Handle, null, ref count));
+        var result = new ulong[count];
+        SunfleckException.Check(Native.GetGridSelection(Handle, result, ref count));
+        return result;
+    }
+    public void SetSelectedItems(params ulong[] items) => App.CheckBindingResult(Native.SetGridSelection(Handle, items, (uint)items.Length));
+    public void SetRowExpanded(ulong identity, bool expanded) => SunfleckException.Check(Native.SetGridExpanded(Handle, identity, expanded ? 1u : 0u));
     public void SetItemTemplate(string? label, string? xml) {
         if (xml is not null) { xml = Sunfleck.App.Utf8(xml); }
         App.CheckBindingResult(Native.SetItemTemplate(Handle,label is null ? null : Sunfleck.App.Utf8(label),
@@ -70,7 +130,7 @@ public sealed partial class Node
         var native=columns.Select(c=>new Native.GridColumn { Path=Sunfleck.App.Utf8(c.Path), Header=Sunfleck.App.Utf8(c.Header), Width=c.Width, Editable=c.Editable ? 1u : 0u }).ToArray();
         SunfleckException.Check(Native.GridColumns(Handle,native,(uint)native.Length));
     }
-    public void SetColumnWidth(uint column,double width) => SunfleckException.Check(Native.GridWidth(Handle,column,width));
+    public void SetColumnWidth(uint column,double width) => App.CheckBindingResult(Native.GridWidth(Handle,column,width));
     public void SortColumn(uint column,bool descending=false) => App.CheckBindingResult(Native.SortColumn(Handle,column,descending ? 1u : 0u));
     public bool IsRowSelected(ulong identity)
     {
@@ -98,7 +158,7 @@ public sealed partial class PropertyModel
     public void EnableTextCollection() => SunfleckException.Check(Native.EnableTextCollection(Handle));
 
     public void SetCollectionView(PropertyModel source, CollectionSort sort = CollectionSort.SourceOrder, string filter = "") {
-        if (textSource is not null) { throw new InvalidOperationException("The model already observes a collection."); }
+        if (textSource is not null || observedRows is not null) { throw new InvalidOperationException("The model already observes a collection."); }
         App.CheckOwner(source.App);
         App.CheckBindingResult(Native.SetCollectionView(Handle,source.Handle,sort,Sunfleck.App.Utf8(filter)));
     }
@@ -127,7 +187,7 @@ public sealed partial class PropertyModel
     }
 
     public void SpliceItems(uint index, uint removed, params string[] inserted) {
-        if (textSource is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
+        if (textSource is not null || observedRows is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
         WriteItems(index, removed, inserted);
     }
 
@@ -137,7 +197,7 @@ public sealed partial class PropertyModel
     }
 
     public void SpliceModels(uint index, uint removed, params (string Label, PropertyModel? Context)[] items) {
-        if (textSource is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
+        if (textSource is not null || observedRows is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
         var contexts = new nint[items.Length];
         var labels = new string[items.Length];
         for (int i = 0; i < items.Length; ++i) {
@@ -163,12 +223,16 @@ public sealed partial class PropertyModel
     }
 
     public void MoveItems(uint index, uint count, uint destination) {
-        if (textSource is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
+        if (textSource is not null || observedRows is not null) { throw new InvalidOperationException("Edit the observed collection directly."); }
         App.CheckBindingResult(Native.CollectionMove(Handle, index, count, destination));
     }
 
     // Source mutations and notifications belong to the UI thread.
     public void ObserveTextCollection(IReadOnlyList<string> source) {
+        if (observedRows is not null)
+        {
+            throw new InvalidOperationException("This adapter already observes an entity collection.");
+        }
         if (source is not INotifyCollectionChanged observable) {
             throw new ArgumentException("Source must implement INotifyCollectionChanged.", nameof(source));
         }

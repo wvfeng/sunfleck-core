@@ -1,0 +1,17 @@
+<Window xmlns="urn:sunfleck:v1" xmlns:vm="cpp-namespace:Tests::Models"
+        xmlns:views="urn:scopes" Model="vm:Desktop">
+  <Window.Resources>
+    <ResourceDictionary Source="Templates.fleck"/>
+  </Window.Resources>
+  <StackPanel>
+    <TextBox Id="search" Text="{Binding search, Mode=TwoWay}"/>
+    <TextBox Text="{Binding view.resourceSearch}"/>
+    <Slider Value="{Binding view.level}"/>
+    <TextBlock TextAlignment="{Binding view.alignment}"/>
+    <TextBox Text="{Binding user.address.city, Mode=TwoWay}"/>
+    <Button Command="{Binding user.address.save}"/>
+    <views:Table/>
+    <views:Details/>
+    <TextBlock Text="{Binding title}"/>
+  </StackPanel>
+</Window>
