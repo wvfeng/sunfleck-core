@@ -2,6 +2,8 @@
 #include <sunfleck/ui.hpp>
 #include <concepts>
 #include <functional>
+#include <set>
+#include <exception>
 #include <map>
 #include <memory>
 #include <string_view>
@@ -33,7 +35,12 @@ private:
 // the destination's subscriptions when an async model snapshot is committed.
 namespace detail {
 template<class Handler> class ChangeEvent {
-    struct State { size_t next = 0; std::map<size_t, Handler> handlers; };
+protected:
+    struct State {
+        size_t next = 0;
+        std::map<size_t, Handler> handlers;
+        std::vector<PropertyChangedConnection> dependencies;
+    };
 public:
     ChangeEvent() = default;
     ChangeEvent(const ChangeEvent&) {}
@@ -54,23 +61,67 @@ public:
     template<class Args> void publish(const Args& args)
     {
         // Snapshot IDs, not callbacks: a preceding handler may unsubscribe another.
-        auto state = state_;
+        dispatch(state_, args);
+    }
+protected:
+    template<class Args> static void dispatch(std::shared_ptr<State> state, const Args& args)
+    {
         std::vector<size_t> ids;
-        for (const auto& [id, handler] : state_->handlers) { (void)handler; ids.push_back(id); }
+        for (const auto& [id, handler] : state->handlers) { (void)handler; ids.push_back(id); }
         for (auto id : ids) {
             auto found = state->handlers.find(id);
             if (found != state->handlers.end()) { auto handler = found->second; handler(args); }
         }
     }
-private:
     std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
+// A batch is local to the calling thread. Queue weak targets, never the
+// address of a field: rows can be removed before the batch is drained.
+struct NotificationBatch {
+    std::vector<std::function<void()>> queue;
+    std::map<std::weak_ptr<void>,std::set<std::string>,std::owner_less<>> pending;
+    static inline thread_local NotificationBatch* current = nullptr;
+};
+}
+
+template<class F> void batchUpdate(F&& change)
+{
+    using Batch = detail::NotificationBatch;
+    if (Batch::current) { std::forward<F>(change)(); return; }
+    Batch batch;
+    struct Reset { ~Reset() { Batch::current = nullptr; } } reset;
+    Batch::current = &batch;
+    std::exception_ptr failure;
+    try { std::forward<F>(change)(); }
+    catch (...) { failure = std::current_exception(); }
+    // Observers may queue computed properties and command invalidations.
+    for (size_t i = 0; i < batch.queue.size(); ++i) {
+        auto notify = std::move(batch.queue[i]);
+        try { notify(); }
+        catch (...) { if (!failure) failure = std::current_exception(); }
+    }
+    if (failure) std::rethrow_exception(failure);
 }
 
 class PropertyChangedEvent : public detail::ChangeEvent<PropertyChangedHandler> {
 public:
-    void notify(std::string_view path = {}) { publish(path); }
+    void notify(std::string_view path = {}) {
+        auto* batch = detail::NotificationBatch::current;
+        if (!batch) { publish(path); return; }
+        std::weak_ptr<State> target = state_;
+        auto& names = batch->pending[target];
+        if (names.contains("")) return;
+        if (path.empty()) names.clear();
+        if (!names.emplace(path).second) return;
+        batch->queue.emplace_back([batch,target,name = std::string(path)] {
+            if (!batch->pending.at(target).erase(name)) return;
+            if (auto state = target.lock()) dispatch(std::move(state),std::string_view(name));
+        });
+    }
+    void retain(PropertyChangedConnection connection) {
+        state_->dependencies.push_back(std::move(connection));
+    }
 };
 
 template<class T>
@@ -134,7 +185,29 @@ public:
     [[nodiscard]] PropertyChangedConnection subscribePropertyChanged(PropertyChangedHandler handler)
     { return changes_.subscribe(std::move(handler)); }
 protected:
-    void notifyPropertyChanged(std::string_view name = {}) { changes_.notify(name); }
+    // Declare the inputs of a read-only getter once in the model constructor.
+    template<INotifyPropertyChanged... Inputs> requires (sizeof...(Inputs) > 0)
+    void dependsOn(std::string name, Inputs&... inputs) {
+        auto connect = [this,&name](auto& input) {
+            changes_.retain(input.subscribePropertyChanged([this,name](auto) { notifyPropertyChanged(name); }));
+        };
+        (connect(inputs), ...);
+    }
+    void dependsOn(std::string name, std::string source) {
+        if (name.empty() || source.empty()) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        dependents_[std::move(source)].insert(std::move(name));
+    }
+    void notifyPropertyChanged(std::string_view name = {}) {
+        if (name.empty() || dependents_.empty()) { changes_.notify(name); return; }
+        std::vector<std::string> paths{std::string(name)};
+        std::set<std::string> visited{paths.front()};
+        for (size_t i = 0; i < paths.size(); ++i) {
+            if (auto it = dependents_.find(paths[i]); it != dependents_.end()) {
+                for (const auto& next : it->second) if (visited.insert(next).second) paths.push_back(next);
+            }
+        }
+        for (const auto& path : paths) changes_.notify(path);
+    }
     template<class T, class U>
     bool setProperty(T& field, U&& value, std::string_view name)
     {
@@ -145,6 +218,7 @@ protected:
     }
 private:
     PropertyChangedEvent changes_;
+    std::map<std::string,std::set<std::string>> dependents_;
 };
 
 // Each field owns its listeners. Adapters supply the complete path at subscription

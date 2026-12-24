@@ -39,6 +39,7 @@ struct ui_command {
     bool task_adapter = false;
     ui_can_execute query = nullptr;
     void* query_context = nullptr;
+    void (*started)(void*) = nullptr;
     ui_async_command_options async{};
     ui_external_command_options external{};
     std::shared_ptr<AsyncCommandRun> run;

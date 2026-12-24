@@ -1,6 +1,7 @@
 <Window xmlns="urn:sunfleck:v1" xmlns:vm="cpp-namespace:Inventory" Model="vm:Page">
   <StackPanel>
     <Button Id="save" Command="{Binding save}" CommandParameter="{Binding argument}" Content="Save"/>
+    <Button Id="edit" Command="{Binding edit}" CommandParameter="{Binding selected}"/>
     <DataGrid Id="single" ItemsSource="{Binding rows}" ItemModel="vm:Row" SelectedItem="{Binding selected}">
       <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding name}"/></DataGrid.Columns>
     </DataGrid>

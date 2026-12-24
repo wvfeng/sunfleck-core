@@ -88,7 +88,14 @@ public:
         validation_.reset();
         // Destroy commands first: native disposal joins their workers before
         // releasing the callbacks and model they reference.
+        for (auto& action : actions_) {
+            action->changed.reset();
+            action->cancel.reset();
+        }
         context_.reset();
+        // Native disposal joins and discards completion. Other pages may
+        // still bind the same command, so restore its idle state as well.
+        for (auto& action : actions_) action->finish({});
     }
 
     FleckPage(const FleckPage&) = delete;
@@ -299,7 +306,7 @@ public:
             };
             if constexpr (Async) {
                 action->worker = [raw = action.get()](Model&, CancellationToken token) {
-                    raw->relay->execute(raw->parameter,token);
+                    raw->running->execute(raw->parameter,token);
                 };
             } else {
                 action->execute = [raw = action.get()](FleckPage&, Node) {
@@ -340,6 +347,7 @@ public:
                 : context.command<&Action::invoke>(action->name.c_str(), *action);
             if (action->resolve) {
                 action->native = command;
+                if (action->worker) detail::check(ui_command_set_started(command,Action::start));
                 detail::check(ui_command_set_can_execute(command,Action::query,action.get()));
             }
             properties_.command(action->name.c_str(), command);
@@ -382,6 +390,21 @@ private:
         CommandParameter parameter;
         std::vector<std::shared_ptr<const void>> owner;
         PropertyChangedConnection changed, cancel;
+        AsyncRelayCommand* running = nullptr;
+        std::vector<std::shared_ptr<const void>> runningOwner;
+        static void start(void* context) {
+            auto& action = *static_cast<Action*>(context);
+            action.runningOwner = action.owner;
+            action.running = static_cast<AsyncRelayCommand*>(action.relay);
+            action.running->setRunning(true);
+        }
+        void finish(std::exception_ptr failure) noexcept {
+            if (!running) return;
+            auto keep = std::move(runningOwner);
+            auto* command = std::exchange(running,nullptr);
+            try { command->setRunning(false,failure); }
+            catch (...) { page.lastError_ = std::current_exception(); }
+        }
         static uint32_t query(void* context, const ui_binding_value* value) noexcept {
             auto& action = *static_cast<Action*>(context);
             try {
@@ -426,8 +449,10 @@ private:
                 }, nullptr,
                 [](void* context, ui_result result) {
                     auto& action = *static_cast<Action*>(context);
-                    if (action.error) { action.page.lastError_ = std::exchange(action.error, {}); }
-                    else if (result != UI_OK && result != UI_CANCELLED) { action.page.lastError_ = std::make_exception_ptr(Error(result)); }
+                    auto failure = std::exchange(action.error, {});
+                    if (!failure && result != UI_OK && result != UI_CANCELLED) failure = std::make_exception_ptr(Error(result));
+                    if (failure) action.page.lastError_ = failure;
+                    action.finish(failure);
                 }, this};
         }
 

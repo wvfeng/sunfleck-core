@@ -246,6 +246,10 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
         for (const auto& [path, member] : members) {
             const auto start = path.rfind('.') + 1;
             const auto field = path.substr(start);
+            auto diagnostic = [&](std::string_view code, const std::string& reason) {
+                return literal(std::string(code) + " " + member.uri + ":" + std::to_string(member.location.line) +
+                    ":" + std::to_string(member.location.column) + " " + name + "." + path + ": " + reason);
+            };
             auto emit_owner = [&] {
                 output << ", [](auto& root, sunfleck::detail::PathWatch& watch) { auto* p0 = &root; ";
                 size_t step = 0;
@@ -254,7 +258,9 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
                     auto part = path.substr(at,dot-at);
                     output << "auto* p" << step+1 << " = watch.step(p" << step << ", " << literal(part)
                            << ", [](auto& v) -> decltype(auto) { if constexpr (requires { v." << part
-                           << "(); }) { return v." << part << "(); } else { return (v." << part << "); } }, "
+                           << "(); }) { return v." << part << "(); } else if constexpr (requires { v." << part
+                           << "; }) { return (v." << part << "); } else { static_assert(sizeof(v) == 0, "
+                           << diagnostic("SFCPP001","missing intermediate member " + part) << "); return (v); } }, "
                            << (step ? "false" : "true") << "); ";
                     at = dot+1;
                 }
@@ -268,7 +274,11 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
                        << field << "); } || requires { static_cast<sunfleck::ICommand&>(*v." << field
                        << "); }) { return (v." << field << "); } else { return nullptr; } }"
                        << ", [](auto& v, auto arg) { if constexpr (requires { v." << field
-                       << "(arg); }) { v." << field << "(arg); } else { v." << field << "(); } });\n";
+                       << "(arg); }) { v." << field << "(arg); } else if constexpr (requires { v." << field
+                       << "(); }) { v." << field << "(); } else { static_assert(sizeof(v) == 0, "
+                       << diagnostic("SFCPP004",member.async ? "expected AsyncRelayCommand, method() or method(CancellationToken)"
+                                                              : "expected ICommand, method() or method(Node)")
+                       << "); } });\n";
                 continue;
             }
             auto setter = field;
@@ -281,11 +291,16 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
             if (start) { emit_owner(); }
             output
                    << ", [](auto& value) -> decltype(auto) { if constexpr (requires { std::as_const(value)." << field
-                   << "(); }) { return std::as_const(value)." << field << "(); } else { return (value." << field
-                   << "); } }, [](auto& model, auto value) { if constexpr (requires { model." << field
+                   << "(); }) { return std::as_const(value)." << field << "(); } else if constexpr (requires { value." << field
+                   << "; }) { return (value." << field << "); } else { static_assert(sizeof(value) == 0, "
+                   << diagnostic("SFCPP002","expected a readable field or const getter")
+                   << "); return 0; } }, [](auto& model, auto value) { if constexpr (requires { model." << field
                    << "(std::move(value)); }) { model." << field << "(std::move(value)); } else if constexpr (requires { model."
-                   << setter << "(std::move(value)); }) { model." << setter << "(std::move(value)); } else { model."
-                   << field << " = std::move(value); } });\n";
+                   << setter << "(std::move(value)); }) { model." << setter << "(std::move(value)); } else if constexpr (requires { model."
+                   << field << " = std::move(value); }) { model." << field
+                   << " = std::move(value); } else { static_assert(sizeof(model) == 0, "
+                   << diagnostic("SFCPP003","TwoWay requires a writable field or " + setter + "(value), or use Mode=OneWay")
+                   << "); } });\n";
         }
         output << "    if constexpr (requires { model.configureConverters(page->properties()); }) model.configureConverters(page->properties());\n";
         output << "    page->prepareBindings();\n";

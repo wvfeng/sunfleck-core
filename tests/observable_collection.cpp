@@ -42,56 +42,79 @@ public:
     std::string saved;
     std::shared_ptr<RelayCommand> save = std::make_shared<RelayCommand>([this](const CommandParameter& p) { saved = std::get<std::string>(p); },
                       [this](const CommandParameter& p) { return enabled.value() && p == CommandParameter(std::string("yes")); });
+    mvvm::RelayCommand<Row> edit{rows,[this](Row& row) { saved = row.name.value(); }};
     Page() { save->dependsOn(enabled); }
 };
 }
 using namespace Inventory;
 static_assert(INotifyCollectionChanged<ObservableCollection<Row>>);
 
+class EditorForm : public ObservableValidator {
+public:
+    ObservableProperty<std::string> name;
+    std::atomic<bool> started = false;
+    bool fail = false;
+    AsyncRelayCommand run{[this](const CommandParameter& value, CancellationToken token) {
+        if (std::get<std::string>(value) != "work") throw std::runtime_error("wrong argument");
+        started = true;
+        if (fail) throw std::runtime_error("request failed");
+        while (!token.cancelled()) std::this_thread::sleep_for(1ms);
+        token.throwIfCancelled();
+    }};
+    EditorForm() {
+        addRule("name",name,[](const auto& text) { return text.empty() ? "Required" : ""; });
+        run.dependsOn(name);
+    }
+};
+
+#include "editor_page.hpp"
+
 namespace {
 void validate_and_cancel()
 {
-    struct Form : ObservableValidator {
-        std::string name;
-        std::atomic<bool> started = false;
-        AsyncRelayCommand run{[this](const CommandParameter& value, CancellationToken token) {
-            if (std::get<std::string>(value) != "work") throw std::runtime_error("wrong argument");
-            started = true;
-            while (!token.cancelled()) std::this_thread::sleep_for(1ms);
-            token.throwIfCancelled();
-        }};
-        void validate() { setError("name",name.empty() ? "Required" : ""); }
-    } form;
+    EditorForm form;
     App app(UI_SOFTWARE,true);
-    form.validate();
     try {
         app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1"><DataGrid SelectionMode="Multiple" SelectedItem="{Binding item}"/></Window>)");
         CHECK(false);
     } catch (const Error& error) {
         CHECK(error.result() == UI_ERROR_INVALID_ARGUMENT);
     }
-    FleckPage<Form> page(app,form);
-    page.bindProperty("name",[](Form& f){ return f.name; });
-    page.bindGeneratedCommand<true>("run",[](auto& m,auto&){ return &m; },
-        [](auto& m) -> auto& { return m.run; }, [](auto&,auto){});
-    page.load(R"(<Window xmlns="urn:sunfleck:v1"><StackPanel>
-        <TextBlock Id="name" Text="{Binding name}"/>
-        <Button Id="go" Content="Run" Command="{Binding run}" CommandMode="Async" CommandParameter="work"/>
-        </StackPanel></Window>)");
+    auto page = generated::editor::load(app,form);
+    auto ui = std::this_thread::get_id();
+    int transitions = 0;
+    auto sub = form.run.subscribePropertyChanged([&](auto path) {
+        CHECK(ui == std::this_thread::get_id());
+        if (path == "IsRunning") ++transitions;
+    });
+    auto cancel = app.findFleckNode("cancel");
+    CHECK(!cancel.nativeHandle()->is_enabled() && !form.run.IsRunning());
     app.openWindow();
     app.poll(0);
     auto label = app.findFleckNode("name");
     CHECK(label.validation(UI_PROPERTY_TEXT).message == "Required");
     form.name = "valid";
-    form.validate();
     CHECK(label.validation(UI_PROPERTY_TEXT).status == UI_OK);
     app.activateButton();
     auto deadline = std::chrono::steady_clock::now()+3s;
     while (!form.started && std::chrono::steady_clock::now() < deadline) app.poll(1);
     CHECK(form.started && !app.findFleckNode("go").nativeHandle()->is_enabled());
-    form.run.cancel();
-    while (page.busy() && std::chrono::steady_clock::now() < deadline) app.poll(1);
-    CHECK(!page.busy() && !page.takeError() && app.findFleckNode("go").nativeHandle()->is_enabled());
+    CHECK(form.run.IsRunning() && !form.run.canExecute() && cancel.nativeHandle()->is_enabled());
+    CHECK(app.findFleckNode("active").nativeHandle()->is_enabled());
+    form.run.CancelCommand.execute();
+    while (page->busy() && std::chrono::steady_clock::now() < deadline) app.poll(1);
+    CHECK(!page->busy() && !page->takeError() && app.findFleckNode("go").nativeHandle()->is_enabled());
+    CHECK(!form.run.IsRunning() && form.run.Error().empty() && !cancel.nativeHandle()->is_enabled());
+    form.fail = true;
+    app.activateButton();
+    while (page->busy() && std::chrono::steady_clock::now() < deadline) app.poll(1);
+    CHECK(page->takeError() && form.run.Error() == "request failed");
+    CHECK(app.findFleckNode("error").text() == "request failed");
+    form.fail = false;
+    app.activateButton();
+    CHECK(form.run.IsRunning() && form.run.Error().empty() && transitions == 5);
+    page.reset();
+    CHECK(!form.run.IsRunning() && transitions == 6 && !form.run.CancelCommand.canExecute());
 }
 
 void stable_entities()
@@ -208,10 +231,15 @@ void selection()
     app.poll(0);
     app.activateButton();
     CHECK(page.saved == "new");
-    CHECK(single.selectedItems().empty());
+    auto edit = app.findFleckNode("edit");
+    CHECK(single.selectedItems().empty() && !edit.nativeHandle()->is_enabled());
     page.selected.select(0);
     app.poll(0);
     CHECK(single.selectedItems() == std::vector<uint64_t>{a});
+    CHECK(edit.nativeHandle()->is_enabled());
+    page.edit.execute(page.rows.itemModel(0));
+    CHECK(page.saved == "first");
+    CHECK(!page.edit.canExecute(page.chosen.nativeHandle()));
     single.setSelectedItems({b});
     CHECK(page.selected.get() == &page.rows[1]);
     CHECK(grid.selectedItems() == std::vector<uint64_t>{a});
@@ -225,6 +253,7 @@ void selection()
     CHECK(page.chosen.key(0) == "b" && page.chosen.itemModel(0) == page.rows.itemModel(0));
     page.rows.removeAt(0);
     CHECK(!page.selected.get());
+    CHECK(!edit.nativeHandle()->is_enabled());
     CHECK(page.chosen.size() == 1 && page.chosen.containsKey("a"));
     page.rows.clear();
     CHECK(page.chosen.empty());
@@ -257,6 +286,111 @@ void projections()
     CHECK(view.size() == 1 && selected.get() == &source[0] && bound->item(0) == id);
     source.removeAt(0);
     CHECK(view.size() == 0 && !selected.get() && second.size() == 1);
+}
+
+void live_projection()
+{
+    struct Product : ObservableObject {
+        int rank;
+        ObservableProperty<std::string> group{"A"};
+        explicit Product(int n) : rank(n) {}
+        void setRank(int value) { setProperty(rank,value,"rank"); }
+    };
+    ObservableCollection<Product> source;
+    for (int n = 0; n < 128; ++n) source.emplaceBack("duplicate",n);
+    CollectionView<Product> view(source);
+    view.observe(&Product::group);
+    int filters = 0, groups = 0, comparisons = 0;
+    view.deferRefresh([&] {
+        view.setFilter([&](const Product& row) { ++filters; return row.rank >= 0; });
+        view.setSort([&](const Product& a,const Product& b) { ++comparisons; return a.rank < b.rank; });
+        view.setGroupBy([&](const Product& row) { ++groups; return row.group.value(); });
+    });
+    App app(UI_SOFTWARE,true);
+    auto bound = view.bind(app,[](App& owner, Product& row) {
+        return std::make_unique<FleckPage<Product>>(owner,row);
+    });
+    SelectedItem<Product> selected(view);
+    selected.select(0);
+    const auto first = bound->item(0);
+    auto* model = bound->itemModel(0);
+    std::vector<CollectionChangedAction> events;
+    auto sub = view.subscribeCollectionChanged([&](const auto& change) { events.push_back(change.action); });
+    filters = groups = comparisons = 0;
+    source[0].setRank(200);
+    CHECK(filters == 1 && groups == 1 && comparisons <= 16);
+    CHECK(events.size() == 1 && events.back() == CollectionChangedAction::Move);
+    CHECK(selected.get() == &source[0] && bound->item(127) == first && bound->itemModel(127) == model);
+    source[1].group = "B";
+    CHECK(view.groups().size() == 2 && view.groups()[1].first == 127 && &view[127] == &source[1]);
+    source[0].setRank(-1);
+    CHECK(!selected.get() && events.back() == CollectionChangedAction::Remove && view.groups()[1].first == 126);
+    source[0].setRank(2);
+    CHECK(events.back() == CollectionChangedAction::Add && &view[0] == &source[0]);
+    source.move(0,2);
+    CHECK(&view[0] == &source[1] && &view[1] == &source[2]);
+    source[0].group = "A";
+    CHECK(view.groups().size() == 1 && view.groups()[0].count == 128);
+    filters = groups = 0;
+    source.emplaceBack("another",5);
+    CHECK(filters == 1 && groups == 1);
+    source.removeAt(128);
+    CHECK(filters == 1 && groups == 1);
+    view.deferRefresh([&] { source[0].setRank(-1); source[1].setRank(-1); CHECK(view.size() == 128); });
+    CHECK(view.size() == 126);
+    batchUpdate([&] {
+        source[100].setRank(0);
+        source[90].setRank(1);
+        source[2].setRank(300);
+    });
+    CHECK(&view[0] == &source[100] && &view[1] == &source[90] && &view[125] == &source[2]);
+    source.replace(100,Product(-1));
+    CHECK(view.size() == 125 && &view[0] == &source[90]);
+    source[100].setRank(0);
+    CHECK(view.size() == 126 && &view[0] == &source[100]);
+    source.clear();
+    CHECK(view.size() == 0 && view.groups().empty());
+}
+
+// Compare incremental edits with an independent stable projection. Repeated
+// labels and equal ranks must not collapse distinct rows.
+void projection_edits()
+{
+    ObservableCollection<Item> source;
+    CollectionView<Item> view(source);
+    view.setFilter([](const Item& item) { return item.number > 0; });
+    view.setGroupBy([](const Item& item) { return item.name; });
+    view.setSort([](const Item& a,const Item& b) { return a.number < b.number; });
+    unsigned seed = 7;
+    auto next = [&] { seed = seed * 1664525u + 1013904223u; return seed >> 8; };
+    for (int step = 0; step < 512; ++step) {
+        auto at = source.empty() ? 0 : next() % source.size();
+        Item item{std::to_string(next()%4),int(next()%7)};
+        switch (source.empty() ? 0 : next()%6) {
+        case 0: source.insert(at,item,"same"); break;
+        case 1: source.removeAt(at); break;
+        case 2: source.replace(at,item); break;
+        case 3: source.move(at,next()%source.size()); break;
+        case 4: source[at] = item; source.notify(at); break;
+        default: source.add(item,"same"); break;
+        }
+        std::vector<Item*> expected;
+        for (size_t i = 0; i < source.size(); ++i) {
+            if (source[i].number > 0) expected.push_back(&source[i]);
+        }
+        std::stable_sort(expected.begin(),expected.end(),[](auto a,auto b) {
+            return a->name == b->name ? a->number < b->number : a->name < b->name;
+        });
+        CHECK(view.size() == expected.size());
+        size_t pos = 0;
+        for (const auto& group : view.groups()) {
+            CHECK(group.first == pos && group.count > 0);
+            for (size_t i = 0; i < group.count; ++i,++pos) {
+                CHECK(pos < view.size() && &view[pos] == expected[pos] && view[pos].name == group.key);
+            }
+        }
+        CHECK(pos == view.size());
+    }
 }
 
 void shared_pages()
@@ -485,6 +619,8 @@ int main()
         stable_entities();
         selection();
         projections();
+        live_projection();
+        projection_edits();
         shared_pages();
         nested_owner();
         snapshots();

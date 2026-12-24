@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Sunfleck VERSION 1.2.0 LANGUAGES C CXX)
+project(Sunfleck VERSION 1.2.1 LANGUAGES C CXX)
 include(build/Sunfleck.MsvcDependencies.cmake)
 include(build/Sunfleck.Development.cmake)
 set(CMAKE_C_STANDARD 11)
@@ -452,7 +452,12 @@ if(BUILD_TESTING)
   add_custom_command(OUTPUT observable_page.c observable_page.hpp
     COMMAND fleckc --symbol inventory --bindings observable_page.hpp "${observable_fixture}" observable_page.c
     DEPENDS fleckc "${observable_fixture}" VERBATIM)
-  add_executable(observable_collection_test tests/observable_collection.cpp observable_page.c observable_page.hpp)
+  set(editor_fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/editor.fleck")
+  add_custom_command(OUTPUT editor_page.c editor_page.hpp
+    COMMAND fleckc --symbol editor --bindings editor_page.hpp "${editor_fixture}" editor_page.c
+    DEPENDS fleckc "${editor_fixture}" VERBATIM)
+  add_executable(observable_collection_test tests/observable_collection.cpp observable_page.c observable_page.hpp
+    editor_page.c editor_page.hpp)
   target_include_directories(observable_collection_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_libraries(observable_collection_test PRIVATE sunfleck Threads::Threads)
   add_test(NAME observable_collection COMMAND observable_collection_test)
@@ -460,6 +465,10 @@ if(BUILD_TESTING)
   target_include_directories(mvvm_contracts_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
   target_compile_features(mvvm_contracts_test PRIVATE cxx_std_20)
   add_test(NAME mvvm_contracts COMMAND mvvm_contracts_test)
+  add_test(NAME cpp_binding_diagnostics COMMAND "${CMAKE_COMMAND}"
+    "-DFLECKC=$<TARGET_FILE:fleckc>" "-DCXX=${CMAKE_CXX_COMPILER}" "-DMSVC=${MSVC}"
+    "-DHEADERS=${CMAKE_CURRENT_SOURCE_DIR}/include" "-DMSVC_INCLUDES=$ENV{INCLUDE}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp_binding_diagnostics.cmake")
   set(scoped_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/scoped")
   add_custom_command(OUTPUT scoped.c scoped.hpp scoped.fleckmap
     COMMAND fleckc --symbol scoped --bindings scoped.hpp --source-map scoped.fleckmap

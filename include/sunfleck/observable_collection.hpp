@@ -81,6 +81,8 @@ class ObservableCollection {
     mutable std::vector<std::weak_ptr<Adapter>> adapters_;
     mutable bool changing_ = false;
     CollectionChangedEvent changes_;
+    detail::ChangeEvent<std::function<void(const std::vector<Item>&)>> edits_;
+    bool reconciling_ = false;
 
     using Adapters = std::vector<std::shared_ptr<Adapter>>;
     Adapters live() const {
@@ -261,7 +263,8 @@ public:
         changed(CollectionChangedEventArgs::move(from,destination,count),items_,destination);
     }
     void notify(size_t at, std::string_view path = {}) {
-        (void)items_.at(at);
+        auto item = items_.at(at);
+        if (!edits_.empty()) edits_.publish(std::vector<Item>{item});
         for (const auto& adapter : live()) { adapter->rows.at(at)->properties->notify(path); }
     }
     // The page holds this alias. Multiple bindings to the same collection
@@ -308,6 +311,16 @@ public:
         adapter->contract = &type<Expected...>;
         adapters_.push_back(adapter);
         return {adapter,&adapter->source};
+    }
+    std::shared_ptr<T> resolveRow(ui_model* handle) const {
+        for (const auto& weak : adapters_) {
+            if (auto adapter = weak.lock()) {
+                for (const auto& row : adapter->rows) {
+                    if (row->handle() == handle) return {row->item,&row->item->value};
+                }
+            }
+        }
+        return {};
     }
     ui_model* nativeHandle() const { return attached()->handle(); }
     uint32_t itemCount() const { return index(size()); }
@@ -384,6 +397,10 @@ public:
                 for (size_t j = 0; j < views.size(); ++j) { views[j]->rows.swap(bindings[j]); }
             });
         }
+        // A snapshot may update several sort keys before publishing a move.
+        // No view may compare against a partially updated ordering.
+        Mutation snapshot(reconciling_);
+        std::vector<Item> edited;
         for (size_t i = 0; i < n; ++i) {
             if (changed && order[i].previous_index == UINT32_MAX) { continue; }
             auto& current = items_[i]->value;
@@ -391,6 +408,7 @@ public:
             if constexpr (requires { current == incoming; }) {
                 if (current == incoming) { continue; }
             }
+            if (!edits_.empty()) edited.push_back(items_[i]);
             if (views.empty()) { current = incoming; continue; }
             auto& properties = *views.front()->rows[i]->properties;
             properties.beginUpdate();
@@ -400,7 +418,10 @@ public:
             } catch (...) { properties.endUpdate(); throw; }
             properties.endUpdate();
         }
+        reconciling_ = !edited.empty();
         if (changed) { this->changed(std::move(event),staged,event.oldIndex); }
+        reconciling_ = false;
+        if (!edited.empty()) edits_.publish(edited);
         return changed;
     }
 };
@@ -415,7 +436,31 @@ class CollectionView {
 public:
     struct Group { std::string key; size_t first, count; };
     explicit CollectionView(Source& source) : source_(source),
-        subscription_(source.subscribeCollectionChanged([this](const auto&) { refresh(); })) { refresh(); }
+        subscription_(source.subscribeCollectionChanged([this](const auto& change) { updateSource(change); })),
+        edits_(source.edits_.subscribe([this](const auto& items) {
+            if (items.size() == 1) update(items.front());
+            else refresh();
+            if (!rows_.adapters_.empty()) {
+                for (const auto& item : items) notifyVisible(item);
+            }
+        })),
+        flush_(dirty_.subscribe([this](auto) {
+            auto item = std::exchange(modified_,{});
+            if (pending_) refresh();
+            else if (item && tracked_.contains(&item->value)) update(item);
+        })) { refresh(); }
+    CollectionView(const CollectionView&) = delete;
+    CollectionView& operator=(const CollectionView&) = delete;
+
+    // C++ has no field reflection. Rows implementing INotifyPropertyChanged
+    // are observed automatically; standalone fields opt in by member pointer.
+    template<class... Members> void observe(Members... fields) {
+        watchFields_ = [=](T& row, const PropertyChangedHandler& notify, auto& connections) {
+            (connections.push_back(std::invoke(fields,row).subscribePropertyChanged(notify)), ...);
+        };
+        tracked_.clear();
+        refresh();
+    }
     size_t size() const { return rows_.size(); }
     std::vector<T> toVector() const requires std::copy_constructible<T> {
         std::vector<T> result;
@@ -424,6 +469,7 @@ public:
         return result;
     }
     const T& operator[](size_t i) const { return rows_[i]; }
+    std::shared_ptr<T> resolveRow(ui_model* handle) const { return rows_.resolveRow(handle); }
     const auto& groups() const { return groups_; }
     void setFilter(std::function<bool(const T&)> filter) { filter_ = std::move(filter); refresh(); }
     void setSort(std::function<bool(const T&,const T&)> less) { less_ = std::move(less); refresh(); }
@@ -439,7 +485,11 @@ public:
     template<class F> void deferRefresh(F change) {
         ++depth_;
         try { change(); }
-        catch (...) { --depth_; throw; }
+        catch (...) {
+            auto failure = std::current_exception();
+            if (!--depth_ && pending_) refresh();
+            std::rethrow_exception(failure);
+        }
         if (!--depth_ && pending_) refresh();
     }
     void refresh() {
@@ -447,7 +497,10 @@ public:
         if (depth_) return;
         typename Source::Mutation guard(rows_.changing_);
         std::vector<Item> next;
-        for (const auto& item : source_.items_) {
+        tracked_.clear();
+        for (size_t i = 0; i < source_.size(); ++i) {
+            const auto& item = source_.items_[i];
+            track(item,i);
             if (!filter_ || filter_(item->value)) next.push_back(item);
         }
         if (less_) std::stable_sort(next.begin(),next.end(),[&](const auto& a,const auto& b) {
@@ -456,13 +509,18 @@ public:
         std::vector<Group> groups;
         if (key_) {
             std::map<std::string,std::vector<Item>> buckets;
-            for (const auto& item : next) buckets[key_(item->value)].push_back(item);
+            for (const auto& item : next) {
+                auto& group = tracked_.at(&item->value).group;
+                group = key_(item->value);
+                buckets[group].push_back(item);
+            }
             next.clear();
             for (auto& [key,items] : buckets) {
                 groups.push_back({key,next.size(),items.size()});
                 next.insert(next.end(),items.begin(),items.end());
             }
         }
+        for (size_t i = 0; i < next.size(); ++i) tracked_.at(&next[i]->value).visible = i;
         if (next == rows_.items_) {
             groups_.swap(groups);
             pending_ = false;
@@ -502,7 +560,130 @@ private:
     std::function<std::string(const T&)> key_;
     unsigned depth_ = 0;
     bool pending_ = false;
-    CollectionChangedConnection subscription_;
+    struct Tracked {
+        size_t index = 0, visible = SIZE_MAX;
+        std::string group;
+        std::vector<PropertyChangedConnection> connections;
+    };
+    std::unordered_map<const T*,Tracked> tracked_;
+    std::function<void(T&,const PropertyChangedHandler&,std::vector<PropertyChangedConnection>&)> watchFields_;
+    Item modified_;
+    PropertyChangedEvent dirty_;
+    CollectionChangedConnection subscription_, edits_, flush_;
+
+    void track(const Item& item, size_t index) {
+        auto& state = tracked_[&item->value];
+        state.index = index;
+        PropertyChangedHandler changed = [this,weak = std::weak_ptr(item)](auto) {
+            if (source_.reconciling_) return; // The snapshot publishes its edited rows after commit.
+            if (auto row = weak.lock()) {
+                if (!detail::NotificationBatch::current) { update(row); return; }
+                // Several keys may already have changed. Binary search is only
+                // valid when removing one row restores the previous order.
+                if (modified_ && modified_ != row) pending_ = true;
+                modified_ = std::move(row);
+                dirty_.notify();
+            }
+        };
+        if constexpr (INotifyPropertyChanged<T>) {
+            state.connections.push_back(item->value.subscribePropertyChanged(changed));
+        }
+        if (watchFields_) watchFields_(item->value,changed,state.connections);
+    }
+    void notifyVisible(const Item& item) {
+        auto it = tracked_.find(&item->value);
+        if (it != tracked_.end() && it->second.visible < size()) rows_.notify(it->second.visible);
+    }
+    void countGroup(const std::string& key, bool add) {
+        if (!key_) return;
+        auto it = std::lower_bound(groups_.begin(),groups_.end(),key,
+            [](const Group& group, const auto& value) { return group.key < value; });
+        if (add && (it == groups_.end() || it->key != key)) {
+            const size_t first = it == groups_.begin() ? 0 : (it-1)->first + (it-1)->count;
+            it = groups_.insert(it,Group{key,first,0});
+        }
+        if (add) ++it->count;
+        else --it->count;
+        auto next = it->count ? it+1 : groups_.erase(it);
+        for (; next != groups_.end(); ++next) {
+            if (add) ++next->first;
+            else --next->first;
+        }
+    }
+    void updateSource(const CollectionChangedEventArgs& e) {
+        using Action = CollectionChangedAction;
+        if (source_.reconciling_ || pending_ || depth_ || e.action == Action::Reset || e.oldCount > 1 || e.newCount > 1) {
+            refresh();
+            return;
+        }
+        // Cached source ordinals break ties exactly like stable_sort. Moving
+        // a single entity never changes the relative order of its siblings.
+        size_t first = e.newIndex;
+        if (e.action == Action::Remove) first = e.oldIndex;
+        if (e.action == Action::Move) first = std::min(e.oldIndex,e.newIndex);
+        if (e.oldCount && e.action != Action::Move) {
+            auto old = e.oldItems.template get<T>(0);
+            if (!old || !tracked_.contains(old.get())) { refresh(); return; }
+            auto& slot = tracked_.at(old.get());
+            if (slot.visible < size()) hide(slot);
+            tracked_.erase(old.get());
+        }
+        if (e.newCount && e.action != Action::Move) track(source_.items_[e.newIndex],e.newIndex);
+        for (size_t i = first; i < source_.size(); ++i) tracked_.at(&source_.items_[i]->value).index = i;
+        if (e.newCount) update(source_.items_[e.newIndex]);
+    }
+    void reindex(size_t first, size_t end) {
+        for (size_t i = first; i < end; ++i) tracked_.at(&rows_.items_[i]->value).visible = i;
+    }
+    void hide(Tracked& slot) {
+        countGroup(slot.group,false);
+        auto at = std::exchange(slot.visible,SIZE_MAX);
+        rows_.removeAt(at);
+        reindex(at,size());
+    }
+    void update(const Item& item) {
+        if (depth_ || source_.reconciling_) { pending_ = true; return; }
+        if (pending_) { refresh(); return; }
+        auto& slot = tracked_.at(&item->value);
+        auto& items = rows_.items_;
+        const auto before = slot.visible;
+        const bool visible = before < size();
+        if (filter_ && !filter_(item->value)) {
+            if (visible) hide(slot);
+            return;
+        }
+        auto group = key_ ? key_(item->value) : std::string{};
+        // Search the sorted sequence with this row virtually removed.
+        size_t low = 0, high = size() - size_t(visible);
+        while (low < high) {
+            const auto mid = low + (high-low)/2;
+            const auto& other = items[mid + (mid >= before)];
+            const auto& peer = tracked_.at(&other->value);
+            bool earlier;
+            if (peer.group != group) earlier = peer.group < group;
+            else if (less_ && less_(other->value,item->value)) earlier = true;
+            else if (less_ && less_(item->value,other->value)) earlier = false;
+            else earlier = peer.index < slot.index;
+            if (earlier) low = mid+1;
+            else high = mid;
+        }
+        const bool regroup = slot.group != group;
+        if (!visible || regroup) {
+            if (visible) countGroup(slot.group,false);
+            slot.group = std::move(group);
+            countGroup(slot.group,true);
+        }
+        if (!visible) {
+            rows_.splice(low,0,{item},CollectionChangedEventArgs::add(low));
+            reindex(low,size());
+        } else if (before != low) {
+            rows_.move(before,low);
+            reindex(std::min(low,before),std::max(low,before)+1);
+        } else if (regroup) {
+            typename Source::Mutation guard(rows_.changing_);
+            rows_.changed(CollectionChangedEventArgs::replace(low),items,low);
+        }
+    }
 };
 
 // A selection is a view of a source, never a second copy of its rows. The

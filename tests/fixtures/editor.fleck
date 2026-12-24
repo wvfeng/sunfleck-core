@@ -1,0 +1,9 @@
+<Window xmlns="urn:sunfleck:v1" Model="EditorForm">
+  <StackPanel>
+    <TextBlock Id="name" Text="{Binding name}"/>
+    <Button Id="go" Content="Run" Command="{Binding run}" CommandMode="Async" CommandParameter="work"/>
+    <Button Id="cancel" Content="Cancel" Command="{Binding run.CancelCommand}"/>
+    <TextBlock Id="active" Text="Running" IsEnabled="{Binding run.IsRunning}"/>
+    <TextBlock Id="error" Text="{Binding run.Error}"/>
+  </StackPanel>
+</Window>

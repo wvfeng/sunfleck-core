@@ -946,6 +946,9 @@ typedef struct ui_async_command_options {
     void* context;
 } ui_async_command_options;
 ui_result ui_command_create_async(ui_app* app, const ui_async_command_options* options, ui_command** out_command);
+/* Optional UI-thread notification after accepting a worker run, before scheduling.
+   Receives the existing async context, including when the worker is cancelled before entry. */
+ui_result ui_command_set_started(ui_command* command, void (*started)(void* context));
 /* Completion-driven execution on the UI thread, without a native worker.
    begin receives one owned completion reference: release it exactly once, even
    after App/command destruction. complete is UI-thread-only and queues finishing

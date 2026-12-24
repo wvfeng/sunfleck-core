@@ -133,6 +133,7 @@ ui_result async_command_start(ui_node& node, ui_command& command, ui_model* sour
             command.external.begin(command.external.context, run->completion);
         } else {
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
+            if (command.started) { command.started(command.async.context); }
             run->future = std::async(std::launch::async, [raw = run.get()] { return execute(*raw); });
 #endif
         }
@@ -181,6 +182,14 @@ ui_result ui_command_create_async(ui_app* app, const ui_async_command_options* o
     const auto result = ui_command_create(app, [](ui_node*, void*) {}, nullptr, &command);
     if (result == UI_OK) { command->async = *options; *out_command = command; }
     return result;
+}
+ui_result ui_command_set_started(ui_command* command, void (*started)(void*))
+{
+    if (!command || !command->async.execute) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (auto status = binding_app_check(command->owner); status != UI_OK) { return status; }
+    if (command->run) { return UI_ERROR_INVALID_STATE; }
+    command->started = started;
+    return UI_OK;
 }
 ui_result ui_command_create_external(ui_app* app, const ui_external_command_options* options, ui_command** out_command)
 {
