@@ -18,11 +18,20 @@ std::vector<Fragment> fragments(std::wstring_view text,unsigned dpi,int width);
 std::vector<size_t> clusters(std::wstring_view text);
 struct EditorExtent { double left, right, height; };
 struct EditorCaret { double x, y, height; };
+struct EditorPage { size_t length; EditorExtent extent; };
+EditorPage wrapped_page(std::wstring_view probe,unsigned dpi,double width);
+size_t fit_tile(std::wstring_view text,unsigned dpi,double width,double available);
+struct TileMetrics { double advance, height, baseline, left; };
+TileMetrics tile_metrics(std::wstring_view text,unsigned dpi,double width);
 EditorExtent editor_extent(std::wstring_view text,unsigned dpi,double width);
 EditorCaret editor_caret(std::wstring_view text,unsigned dpi,double width,size_t index,bool trailing);
 void reveal_editor(HostedEditor& view,layout::Rect bounds,layout::Box paragraph,EditorExtent extent,EditorCaret caret);
 void append_caret_stops(std::vector<TextStop>& stops,std::wstring_view text,unsigned dpi,layout::Box paragraph,
                         size_t index,size_t base,bool trailing=false);
+// DirectWrite layout cache misses on this thread, in UTF-16 code units.
+struct LayoutStats { size_t max_units, total_units, layouts; };
+void reset_layout_stats();
+LayoutStats layout_stats();
 // Buffers used by the most recent append on this thread. Alpha is the
 // largest temporary glyph texture, zero when the raster was already cached.
 struct RasterStats { size_t mask_bytes, color_bytes, alpha_bytes; };

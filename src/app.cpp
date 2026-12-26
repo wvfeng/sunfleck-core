@@ -38,6 +38,7 @@
 #include <windows.h>
 #include <imm.h>
 #include <dwmapi.h>
+#include "input/text_breaks.h"
 #include "windows_accessibility.h"
 #include "windows_drop.h"
 #elif defined(SUNFLECK_X11)
@@ -74,17 +75,21 @@ static void update_host_state(ui_node& node, const char* group, const char* stat
                               std::string_view& current, const char* fallback = nullptr);
 
 #ifdef _WIN32
-// Shaping and grapheme clusters cannot cross a hard break. Include the
-// separators so Backspace/Delete see an entire CRLF at either edge.
+// Shape a local window around the requested edit position. Expand both
+// ends to whole graphemes and include nearby hard breaks for deletion.
 static std::vector<size_t> editor_clusters(std::wstring_view text, size_t pos)
 {
     if (text.size() <= TextPages::page_size) return windows_text::clusters(text);
-    size_t start = pos ? text.find_last_of(L"\r\n", pos - 1) : text.npos;
-    if (start == text.npos) start = 0;
-    if (start && text[start] == L'\n' && text[start-1] == L'\r') --start;
-    auto end = text.find_first_of(L"\r\n", pos);
-    if (end == text.npos) end = text.size();
-    else end += text.substr(end, 2) == L"\r\n" ? 2 : 1;
+    constexpr size_t context = 128;
+    pos = std::min(pos, text.size());
+    size_t start = pos - std::min(pos, context);
+    size_t end = pos + std::min(text.size() - pos, context);
+    const auto left = text.substr(start, pos - start).find_last_of(L"\r\n");
+    const auto right = text.substr(pos, end - pos).find_first_of(L"\r\n");
+    if (left != text.npos) start += left;
+    if (right != text.npos) end = pos + right + 1;
+    start = text_breaks::before(text, start);
+    end = text_breaks::after(text, end);
     auto edges = windows_text::clusters(text.substr(start, end - start));
     for (auto& edge : edges) edge += start;
     return edges;
@@ -1321,6 +1326,13 @@ struct ui_app : ui_window_context, ui_window_session {
         const auto [first,last]=node.selection();
         const auto original=node.caret;
         const bool vertical=key==EditKey::up || key==EditKey::down;
+#ifdef _WIN32
+        // A lazily measured unwrapped line has no visual stop at its true
+        // end yet. Home/End target the original text, then reveal that edge.
+        if ((key==EditKey::home || key==EditKey::end) && node.editor_pages &&
+            node.editor_pages->partial_line() && node.editor_pages->source == node.text)
+            document_edge=true;
+#endif
         if (!vertical) node.caret_column.reset();
         if (key==EditKey::remove) {
             if (!erase_selection(node)) node.text.erase(node.caret,next_character(node,node.caret)-node.caret);
@@ -10799,12 +10811,18 @@ ui_result ui_host_text_hit_test(ui_app* app, uint32_t session, uint32_t revision
         const auto& text = node.hosted_editor.composing ? node.hosted_editor.draft : node.text;
         const auto local = ui_app::layout_point(node,x,y);
         const TextStop* nearest = nullptr;
+        double best_y = std::numeric_limits<double>::infinity(), best_x = best_y;
+        // Stops can include a distant caret and its navigation neighbours.
+        // Rank by line first and only inspect the text for a better candidate.
         for (const auto& stop : node.text_stops) {
-            if (stop.index > text.size() || (stop.index < text.size() && ui_app::low_surrogate(text[stop.index]))) { continue; }
-            const auto distance = [&](const TextStop& item) {
-                return std::pair{std::abs(item.y + int(state.line_height) / 2 - local.y), std::abs(item.x - local.x)};
-            };
-            if (!nearest || distance(stop) < distance(*nearest)) { nearest = &stop; }
+            const double dy = std::abs(stop.y + int(state.line_height) / 2 - local.y);
+            if (dy > best_y) continue;
+            const double dx = std::abs(stop.x - local.x);
+            if (dy == best_y && dx >= best_x) continue;
+            if (stop.index > text.size() || (stop.index < text.size() && ui_app::low_surrogate(text[stop.index]))) continue;
+            nearest = &stop;
+            best_y = dy;
+            best_x = dx;
         }
         *offset = hosted_text::utf16_offset(text, nearest ? nearest->index : text.size());
         return UI_OK;
@@ -10821,7 +10839,13 @@ ui_result ui_host_text_scroll(ui_app* app, uint32_t session, uint32_t revision, 
     if (const auto status = ui_host_text_read(app, &state); status != UI_OK) { return status; }
     if (!state.active || state.session != session || state.revision != revision) { return UI_ERROR_INVALID_STATE; }
     auto& view = app->focus->hosted_editor;
+#ifdef _WIN32
+    // Centered or right-aligned overflowing text can start left of zero.
+    // DirectWrite clamps the requested offset to the actual layout extent.
+    view.scroll_x = int(std::clamp<int64_t>(int64_t(view.scroll_x) + dx, -100000000, 100000000));
+#else
     view.scroll_x = std::clamp(view.scroll_x + dx, 0, 100000000);
+#endif
     view.scroll_y = std::clamp(view.scroll_y + dy, 0, 100000000);
     view.reveal = false; app->dirty = true;
     return UI_OK;

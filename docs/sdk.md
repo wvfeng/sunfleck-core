@@ -4,7 +4,9 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.2.2 沿用 API v5 和 Fleck 资源 v16。此补丁修复 Windows 长文本编辑器在外层裁剪下的渲染错误，并优化滚动、命中、选择和追加。升级步骤见 [SDK 迁移](https://github.com/wvfeng/sunfleck-core/blob/v1.2.2/docs/sdk-migration.md)。
+SDK 1.2.3 沿用 API v5 和 Fleck 资源 v16。Windows TextBox 支持对没有硬换行的长段落分块排版。升级步骤见 [SDK 迁移](sdk-migration.md)。
+
+1.2.2 修复 Windows 长文本编辑器在外层裁剪下的渲染错误，并优化滚动、命中、选择和追加。
 
 1.2.1 增加 C++ 强类型命令、异步状态绑定、计算属性依赖、批量通知、自动验证和集合视图增量刷新。请参阅 [C++ MVVM 指南](https://github.com/wvfeng/sunfleck-docs/blob/v1.2.1/guides/cpp-mvvm.md)。
 

@@ -28,12 +28,22 @@ struct TextPages {
 };
 
 #ifdef _WIN32
-// Editable text is divided only at hard breaks. DirectWrite still sees whole
-// paragraphs, including every soft wrap and bidi run, at the editor's width.
+// Pages own complete visual lines. Soft boundaries share an index with
+// the next page, hard boundaries skip the original separator (including CRLF).
 struct EditorPages {
+    struct Tile {
+        size_t start, end;
+        double advance, height, baseline, inset;
+        uint8_t level;
+        double x = 0;
+    };
     struct Page {
-        size_t start, end; // Excludes the separator before the next page.
+        size_t start, end, next;
         double top, bottom, min_left, max_right;
+        // Only a line wider than a shaping window needs horizontal tiles.
+        std::vector<Tile> tiles;
+        std::vector<int32_t> visual;
+        double baseline = 0;
     };
     std::vector<Page> pages;
     std::wstring source;
@@ -44,7 +54,11 @@ struct EditorPages {
 
     void draw(std::wstring_view text, unsigned dpi, layout::Box paragraph, layout::Rect clip,
               std::vector<FillRectCommand>& commands, std::array<uint8_t,4> color, EditorGeometry& editor);
+    bool partial_line() const {
+        return font.wrapping == UI_TEXT_NO_WRAP && pages.size() == 1 && pages.front().end < source.size()
+               && pages.front().next == pages.front().end;
+    }
 private:
-    void measure(std::wstring_view text, unsigned dpi, double width);
+    void measure(std::wstring_view text, unsigned dpi, double width, size_t caret, double right, double bottom);
 };
 #endif

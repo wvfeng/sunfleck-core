@@ -590,6 +590,11 @@ struct Painter {
             if (node.kind == UI_IMAGE || node.kind == UI_ICON) return scaled(40);
             if (node.kind == UI_SPINNER) return scaled(32);
             if (node.kind == UI_INFO_BAR) return metric_width(node.display_text().c_str(), dpi) + scaled(52);
+#ifdef _WIN32
+            if (node.kind == UI_TEXT_BOX && node.text.size() > TextPages::page_size)
+                return std::max(scaled(96), TextPages::natural_width(node.text, dpi) +
+                                scaled(node.is_clear_button_enabled ? 44 : 20));
+#endif
             if (node.kind == UI_TEXT_BOX && (node.is_clear_button_enabled || !node.placeholder_text.empty())) {
                 const auto& text = node.text.empty() ? node.placeholder_text : node.text;
                 return std::max(scaled(96), metric_width(text.c_str(), dpi) + scaled(node.is_clear_button_enabled ? 44 : 20));
@@ -1221,8 +1226,10 @@ struct Painter {
 #endif
             } else {
 #ifdef _WIN32
-                if (node.accepts_return && displayed.size() > TextPages::page_size &&
-                    displayed.find_first_of(L"\r\n") != std::wstring::npos) {
+                if (displayed.size() > TextPages::page_size) {
+                    auto format = active_text_format();
+                    if (!node.accepts_return) format.wrapping = UI_TEXT_NO_WRAP;
+                    TextFormatScope editor_font(format);
                     if (!node.editor_pages) node.editor_pages = std::make_unique<EditorPages>();
                     node.editor_pages->draw(displayed, dpi, paragraph, clip, commands, text_foreground(text_color), geometry);
                 } else {

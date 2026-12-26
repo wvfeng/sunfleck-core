@@ -2,16 +2,18 @@
 
 ## Windows 长文本编辑
 
-使用 Windows x64 Release SDK，每个进程分别运行短文本或 900 行合成日志。指定与静态库匹配的 `SUNFLECK_LAYOUT_SOURCE` 后，输出还包括滚动期间实际保留的命中点峰值 `maxScrollStops`。
+使用 Windows x64 Release SDK。参数 `3` 与 `900` 按行生成合成日志。`wrap` 与 `single` 将同样的 900 条消息用空格连接，生成 80,999 字节、无硬换行的段落，分别测量自动换行和强制单行。指定与静态库匹配的 `SUNFLECK_LAYOUT_SOURCE` 后，输出还包括命中点峰值 `maxScrollStops` 以及启动、滚动、选择和追加各阶段的 DirectWrite 布局缓存未命中计数。`layouts` 是创建次数，`maxUnits` 和 `totalUnits` 分别是单次最大和累计送入布局的 UTF-16 单元数，阶段计数含预热。
 
 ```powershell
 cmake -S tests/performance -B out/performance -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=<SDK 安装目录>" "-DSUNFLECK_LAYOUT_SOURCE=<匹配的 core 源码目录>"
 cmake --build out/performance --target sunfleck_long_editor
 out/performance/sunfleck_long_editor.exe 3
 out/performance/sunfleck_long_editor.exe 900
+out/performance/sunfleck_long_editor.exe wrap
+out/performance/sunfleck_long_editor.exe single
 ```
 
-测试使用 1200×300 的固定高度软件视口，记录创建 App 至首帧的耗时。每项预热 2 次、采样 10 次，输出单位为毫秒。长文本在中段和末尾之间滚动，短文本无需滚动。两种场景都测量命中、跨行选择和连续追加。选择与追加包括宿主提交完整 UTF-8 文本、校验选区、光标滚动及绘制。对照时交替运行两版程序，分别统计各场景的中位数和 P95。另用 CTest 的 `long_editor`、`long_editor_input` 和 `dwrite_text` 检查嵌套裁剪、像素和实际缓冲区字节数。
+测试使用 1200×300 的固定高度软件视口，记录创建 App 至首帧的耗时。每项预热 2 次、采样 10 次，输出单位为毫秒。长多行在中段和末尾之间滚动，单行在末尾与距末尾 32,768 像素的位置之间往返，短文本无需滚动。所有场景均测量命中、选择和连续追加。程序设置全文时初始光标位于末尾，首帧需要测量到末尾。CTest 的 `long_paragraph` 另测从段首打开时的延迟排版、跨块导航和单次追加工作量。选择与追加包括宿主提交完整 UTF-8 文本、校验选区、光标滚动及绘制。对照时交替运行两版程序，分别统计各场景的中位数和 P95。另用 CTest 的 `long_editor`、`long_editor_input` 和 `dwrite_text` 检查嵌套裁剪、像素和实际缓冲区字节数。
 
 ## 模板与行虚拟化
 

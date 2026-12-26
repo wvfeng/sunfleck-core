@@ -1,6 +1,8 @@
 # SDK 迁移
 
-当前契约为 **SDK 1.2.2 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+当前契约为 **SDK 1.2.3 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+
+从 1.2.2 升级时，Windows TextBox 对超长单行和无硬换行的多行文本分块塑形，保留原文 UTF-16 位置。应用无须手动插入换行或修改控件声明。
 
 从 1.2.1 升级时，Windows TextBox 使用可见区域分配栅格缓冲，修复在 ScrollView 中显示超长文本时的 UI_ERROR_PLATFORM。原有 TextBox 和 TextBlock 的用法不变。
 

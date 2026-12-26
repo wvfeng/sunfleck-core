@@ -151,6 +151,18 @@ int main(int argc,char** argv) {
             check(!multi->caret_column,"Programmatic text replacement clears the preferred column");
         }
 
+        // A partial single-line index must not turn End into a tile-end key.
+        click(*node,0);
+        single.setText(std::string(30000,'x').c_str());
+        key(window,VK_HOME,false,true); app.poll(0);
+        check(node->editor_pages && node->editor_pages->partial_line() && node->caret==0,"Deferred single line");
+        key(window,VK_END,true); app.poll(0);
+        check(node->caret==30000 && node->selected_text().size()==30000 && node->hosted_editor.scroll_x>10000,
+              "Shift End reaches the unmeasured tail");
+        key(window,VK_HOME); app.poll(0);
+        check(node->caret==0 && !node->hosted_editor.scroll_x,"Home returns to the true start");
+        click(*multi,0);
+
         // Drive a real Win32 caret across a page break without touching the
         // desktop clipboard. Each row is one line at this editor's full width.
         std::string log;

@@ -1,9 +1,7 @@
 #include "text_pages.h"
 #include "inline_text.h"
 #include "dwrite_text.h"
-#ifdef _WIN32
-#include "input/text_navigation.h"
-#endif
+#include "input/text_breaks.h"
 #ifdef SUNFLECK_MACOS
 #include "macos_text.h"
 #endif
@@ -81,7 +79,11 @@ double TextPages::natural_width(std::wstring_view text, unsigned dpi)
 {
     double widest = 0, line = 0;
     for (size_t start = 0; start < text.size();) {
-        const auto part = text.substr(start, chunk_length(text.substr(start)));
+        auto count = chunk_length(text.substr(start));
+#ifdef _WIN32
+        count = text_breaks::after(text, start + count) - start;
+#endif
+        const auto part = text.substr(start, count);
         const auto end = part.find_first_of(L"\r\n");
         const auto length = std::min(end, part.size());
         if (length) {
@@ -229,121 +231,3 @@ void TextPages::draw(std::wstring_view text, unsigned dpi, layout::Box bounds, l
         }
     }
 }
-
-#ifdef _WIN32
-void EditorPages::measure(std::wstring_view text, unsigned new_dpi, double new_width)
-{
-    const auto& format = active_text_format();
-    // A failed layout may have left a partially measured prefix.
-    if (!pages.empty() && pages.back().end != source.size()) pages.clear();
-    if (dpi != new_dpi || width != new_width || revision != text_resource_revision || !font.same_metrics(format)) {
-        pages.clear();
-        font = format;
-        dpi = new_dpi;
-        width = new_width;
-        revision = text_resource_revision;
-    } else if (!pages.empty()) {
-        if (text == source) return;
-        // Edits and IME previews may change wrapping. Keep only the prefix
-        // ending in unchanged hard breaks, and always reopen the final page.
-        const auto common = std::mismatch(source.begin(), source.end(), text.begin(), text.end());
-        const size_t prefix = common.first - source.begin();
-        while (pages.size() > 1 && pages.back().start >= prefix) pages.pop_back();
-        pages.pop_back();
-    }
-    source = text;
-    size_t start = pages.empty() ? 0 : skip_break(text, pages.back().end);
-    while (start <= text.size()) {
-        auto end = text.size();
-        if (text.size() - start > TextPages::page_size) {
-            const auto cut = start + TextPages::page_size;
-            auto split = text.find_last_of(L"\r\n", cut);
-            if (split == text.npos || split < start) split = text.find_first_of(L"\r\n", cut);
-            if (split != text.npos) end = split - (split > start && text[split] == L'\n' && text[split-1] == L'\r');
-        }
-        const auto extent = windows_text::editor_extent(text.substr(start, end - start), dpi, width);
-        const auto top = pages.empty() ? 0. : pages.back().bottom;
-        pages.push_back({start, end, top, top + extent.height,
-            std::min(pages.empty() ? 0. : pages.back().min_left, extent.left),
-            std::max(pages.empty() ? 0. : pages.back().max_right, extent.right)});
-        start = skip_break(text, end);
-    }
-}
-
-void EditorPages::draw(std::wstring_view text, unsigned new_dpi, layout::Box paragraph, layout::Rect clip,
-                       std::vector<FillRectCommand>& commands, std::array<uint8_t,4> color, EditorGeometry& editor)
-{
-    const layout::Rect bounds = paragraph;
-    clip = {std::max(bounds.left, clip.left), std::max(bounds.top, clip.top),
-            std::min(bounds.right, clip.right), std::min(bounds.bottom, clip.bottom)};
-    editor.stops.clear();
-    if (clip.left >= clip.right || clip.top >= clip.bottom) return;
-
-    measure(text, new_dpi, paragraph.right - paragraph.left);
-    const size_t index = std::min(editor.index, text.size());
-    const auto active = std::prev(std::upper_bound(pages.begin(), pages.end(), index,
-        [](size_t pos, const Page& page) { return pos < page.start; }));
-    auto caret = windows_text::editor_caret(text.substr(active->start, active->end - active->start),
-                                           dpi, width, index - active->start, editor.trailing);
-    caret.y += active->top;
-    HostedEditor local;
-    auto* view = editor.hosted;
-    if (view) {
-        const auto& extent = pages.back();
-        windows_text::reveal_editor(*view, bounds, paragraph, {extent.min_left, extent.max_right, extent.bottom}, caret);
-        paragraph.left -= view->scroll_x;
-        paragraph.right -= view->scroll_x;
-        paragraph.top -= view->scroll_y;
-    } else {
-        paragraph.top -= std::max(0., std::ceil(caret.y + caret.height) + bounds.top - bounds.bottom);
-    }
-
-    // Keep context on either side for vertical navigation and glyph overhangs.
-    auto first = std::lower_bound(pages.begin(), pages.end(), clip.top - paragraph.top,
-        [](const Page& page, double y) { return page.bottom <= y; });
-    if (first != pages.begin()) --first;
-    auto last = std::lower_bound(first, pages.end(), clip.bottom - paragraph.top,
-        [](const Page& page, double y) { return page.top < y; });
-    if (last == pages.end()) --last;
-    if (view && active == first && first != pages.begin()) --first;
-    if (view && active == last && std::next(last) != pages.end()) ++last;
-    const auto relative = [&](size_t pos) {
-        return std::clamp(pos, first->start, last->end) - first->start;
-    };
-    if (view) {
-        local.first = relative(view->first);
-        local.last = relative(view->last);
-        local.composing = view->composing;
-        local.composition_first = relative(view->composition_first);
-        local.composition_last = relative(view->composition_last);
-    }
-    const bool contains_caret = active >= first && active <= last;
-    EditorGeometry part{editor.stops, relative(index), editor.show && contains_caret,
-                        view ? &local : nullptr, editor.selection, editor.selected_text, editor.trailing};
-    const auto box = [&](const Page& page) {
-        return layout::Box{paragraph.left, paragraph.top + page.top, paragraph.right, paragraph.top + page.bottom};
-    };
-    auto visible = box(*first);
-    visible.bottom = paragraph.top + last->bottom;
-    const std::wstring slice(text.substr(first->start, last->end - first->start));
-    windows_text::append(commands, bounds, clip, color, dpi, slice.c_str(), false, &part, 0, &visible, true, true);
-    for (auto& stop : editor.stops) stop.index += first->start;
-
-    // Explicit scrolling may leave the caret outside the visible paragraphs.
-    // Arrow keys still need its own neighbours, never a jump to the viewport.
-    if (view && !contains_caret) {
-        const auto from = active == pages.begin() ? active : std::prev(active);
-        const auto to = std::next(active) == pages.end() ? active : std::next(active);
-        windows_text::append_caret_stops(editor.stops, text.substr(from->start, to->end - from->start),
-                                         dpi, box(*from), index - from->start, from->start, editor.trailing);
-    }
-    if (view) {
-        // Report the same rounded cluster edge used by native IME and hit
-        // testing, including fallback-font ascent and trailing affinity.
-        if (const auto* stop = text_navigation::locate(editor.stops, {index, editor.trailing})) {
-            view->caret_x = stop->x;
-            view->caret_y = stop->y;
-        }
-    }
-}
-#endif

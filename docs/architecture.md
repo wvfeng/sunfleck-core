@@ -148,7 +148,9 @@ Windows 原生与 Windows Headless 共用 DirectWrite 测量、塑形和栅格�
 
 Windows TextBox 按编辑区完整宽度换行，内部滚动使用编辑区尺寸。DirectWrite 在栅格化前求编辑区和父级裁剪的交集，仅为交集分配遮罩和可选的彩色缓冲。采样坐标以交集左上角为原点，排版仍使用带小数的段落原点。外层 ScrollView 的位移已反映在段落位置中。
 
-长多行 TextBox 的 EditorPages 在硬换行处分段，保留 CRLF 和双向文本的段落边界。首次排版、改变可用宽度、字体或 DPI 时重新测量各段，以确定编辑区的完整滚动范围。编辑和输入法预览复用未改变的前缀。绘制时按高度索引取可见段和相邻段，命中和选区按可见行、光标及导航所需的邻域处理，映射回原文 UTF-16 下标。单个超长段落仍需完整塑形。测试见 [long_editor.cpp](../tests/long_editor.cpp) 和 [long_editor_input.cpp](../tests/long_editor_input.cpp)。
+Windows TextBox 的 [EditorPages](../src/editor_pages.cpp) 按硬换行或完整视觉行分页，保留 CRLF。没有硬换行时，Wrap 通过 DirectWrite 试排一段，留下可能尚未排完的最后一行。相邻页共享软换行位置，光标的前后亲和性决定它属于哪一行。无换行的超宽行按字素和塑形簇水平分块，ICU 解析双向嵌入级别，按视觉顺序累计块宽。命中、选择和输入法组合范围始终使用原文 UTF-16 下标。
+
+排版索引按可见范围和光标位置向后扩展。左对齐、从左到右的普通单行可以延迟测量右侧内容。居中、右对齐和双向重排需要先知道整行宽度。跳到末尾、测量自然宽度或改变字体、DPI、排版宽度时，仍可能需要逐块测量全部前缀。原文、快照和双向分析的空间开销随文本增长。编辑和输入法预览复用未改变的前缀，在软分页附近保留重新换行所需的上下文。测试见 [long_editor.cpp](../tests/long_editor.cpp)、[long_editor_input.cpp](../tests/long_editor_input.cpp) 和 [long_paragraph.cpp](../tests/long_paragraph.cpp)。
 
 编辑器保存文本位置、选择和 TextStop 几何，平台 IME 使用当前光标位置。旋转标签按整段横排字形结果旋转，保留背景混合及裁剪，避免逐 UTF-16 单元绘制。
 

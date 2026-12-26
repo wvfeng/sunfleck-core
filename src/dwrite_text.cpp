@@ -7,7 +7,7 @@
 #ifdef _WIN32
 #define NOMINMAX
 #include <dwrite_2.h>
-#include <icu.h>
+#include "input/text_breaks.h"
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
@@ -21,6 +21,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using Color = std::array<uint8_t,4>;
 thread_local RasterStats raster_stats{};
+thread_local LayoutStats layout_counts{};
 void checked(HRESULT result) { if (FAILED(result)) throw std::runtime_error("DirectWrite operation failed"); }
 IDWriteFactory2* factory() {
     thread_local ComPtr<IDWriteFactory2> value;
@@ -76,6 +77,9 @@ struct Layout {
     double scroll_x=-1,scroll_y=-1;
 };
 Layout make(std::wstring_view text, unsigned dpi, unsigned flags, double width, bool single, bool editor) {
+    layout_counts.max_units=std::max(layout_counts.max_units,text.size());
+    layout_counts.total_units+=text.size();
+    ++layout_counts.layouts;
     Layout result; result.text=text; result.dpi=dpi; result.flags=flags; result.width=width; result.single=single; result.editor=editor;
     result.font=active_text_format();
     result.runs.assign(current_text_runs.begin(),current_text_runs.end());
@@ -429,6 +433,56 @@ std::vector<Fragment> fragments(std::wstring_view text,unsigned dpi,int width) {
 std::vector<size_t> clusters(std::wstring_view text) {
     return boundaries(cached(text,96,0,std::numeric_limits<double>::infinity(),true,true));
 }
+// The final line of a bounded probe may be incomplete. Its start is a
+// DirectWrite wrap opportunity, including emergency wraps inside long words.
+EditorPage wrapped_page(std::wstring_view probe,unsigned dpi,double width) {
+    auto& layout=cached(probe,dpi,0,width,false,true);
+    UINT32 count=layout.metrics.lineCount;
+    if (count<2) return {};
+    std::vector<DWRITE_LINE_METRICS> lines(count);
+    checked(layout.object->GetLineMetrics(lines.data(),count,&count));
+    auto extent=extent_of(layout);
+    extent.height=0;
+    size_t length=0;
+    for (size_t i=0;i+1<count;++i) {
+        extent.height+=lines[i].height;
+        length+=lines[i].length;
+    }
+    // A fallback font can split one extended grapheme across glyph runs.
+    // Never promote such an internal position to an editing boundary.
+    while (length && text_breaks::before(probe,length)!=length) {
+        const auto& line=lines[count-2];
+        length-=line.length;
+        extent.height-=line.height;
+        --count;
+    }
+    return {length,extent};
+}
+size_t fit_tile(std::wstring_view text,unsigned dpi,double width,double available) {
+    auto& layout=cached(text,dpi,0,width,false,true);
+    UINT32 count=0;
+    layout.object->GetClusterMetrics(nullptr,0,&count);
+    std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+    checked(layout.object->GetClusterMetrics(clusters.data(),count,&count));
+    size_t pos=0,word=0;
+    for (const auto& cluster:clusters) {
+        if (cluster.width>available && (pos || available<width) && !cluster.isWhitespace) return word ? word : pos;
+        pos+=cluster.length;
+        available-=cluster.width;
+        if (cluster.canWrapLineAfter) word=pos;
+    }
+    return pos;
+}
+TileMetrics tile_metrics(std::wstring_view text,unsigned dpi,double width) {
+    auto& layout=cached(text,dpi,0,width,false,true);
+    UINT32 count=layout.metrics.lineCount;
+    std::vector<DWRITE_LINE_METRICS> lines(count);
+    checked(layout.object->GetLineMetrics(lines.data(),count,&count));
+    const auto& m=layout.metrics;
+    // In RTL, trailing spaces extend to the left of the aligned ink.
+    const double left=m.left-(layout.font.flow==UI_FLOW_RIGHT_TO_LEFT ? m.widthIncludingTrailingWhitespace-m.width : 0);
+    return {m.widthIncludingTrailingWhitespace,m.height,lines.front().baseline,left};
+}
 EditorExtent editor_extent(std::wstring_view text,unsigned dpi,double width) {
     return extent_of(cached(text,dpi,0,width,false,true));
 }
@@ -462,6 +516,8 @@ void reveal_editor(HostedEditor& view,layout::Rect bounds,layout::Box paragraph,
     view.caret_x=int(std::lround(paragraph.left+caret.x-sx));
     view.caret_y=int(std::lround(paragraph.top+caret.y-sy));
 }
+void reset_layout_stats() { layout_counts={}; }
+LayoutStats layout_stats() { return layout_counts; }
 RasterStats last_raster() { return raster_stats; }
 void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::Rect clip,Color color,
     unsigned dpi,const wchar_t* text,bool single,EditorGeometry* editor,unsigned flags,const layout::Box* paragraph_bounds,
