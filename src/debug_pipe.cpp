@@ -271,7 +271,10 @@ struct DebugDiscovery::State {
     std::unique_ptr<DebugPipe> pipe;
     fs::path record;
     std::string launch;
-    ULONGLONG next_check = 0;
+    // A launch grant may already exist. An ordinary process is discovered by
+    // PID on the regular cadence, without starting a worker in the opening poll.
+    static constexpr ULONGLONG interval_ms = 750;
+    ULONGLONG next_check = launch_id(token) ? 0 : GetTickCount64() + interval_ms;
 
     ~State() { clear(); }
 
@@ -333,7 +336,7 @@ struct DebugDiscovery::State {
         }
         const auto now = GetTickCount64();
         if (!pending.valid() && now >= next_check) {
-            next_check = now + 750;
+            next_check = now + interval_ms;
             pending = std::async(std::launch::async, find_grant, base / L"grants", pid, started, token);
         }
         if (pipe) { pipe->poll(app); }

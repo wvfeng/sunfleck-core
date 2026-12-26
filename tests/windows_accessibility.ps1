@@ -65,6 +65,58 @@ try {
     $combo.Expand()
     if ($combo.Current.ExpandCollapseState -ne 'Expanded') { throw "Expansion failed" }
     $combo.Collapse()
+    $tools = Find-Control tools
+    if ($tools.Current.ControlType -ne [System.Windows.Automation.ControlType]::ToolBar -or
+        $tools.Current.Name -ne 'Document commands') { throw "Command bar group missing" }
+    if ((Find-Control save).Current.Name -ne 'Save file' -or
+        (Find-Control refresh).Current.Name -ne 'Reload') { throw "Icon or visual button name missing" }
+    $state = Find-Control state
+    if ($state.Current.ControlType -ne [System.Windows.Automation.ControlType]::Image -or
+        $state.Current.Name -ne 'Ready') { throw "Named icon not exposed as an image" }
+    $more = Find-Control 'tools.More'
+    if ($more.Current.Name -ne 'More actions') { throw "More name missing" }
+    $menu = $more.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $pin = $null
+    try { $pin = Find-Control pin } catch {}
+    if ($pin) { throw "Closed overflow command is accessible" }
+    $menu.Expand()
+    $deadline = [datetime]::UtcNow.AddSeconds(5)
+    do {
+        try { $pin = Find-Control pin } catch { Start-Sleep -Milliseconds 20 }
+    } while (!$pin -and [datetime]::UtcNow -lt $deadline)
+    if (!$pin -or $menu.Current.ExpandCollapseState -ne 'Expanded') { throw "More expansion failed" }
+    $pinToggle = $pin.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    $pinToggle.Toggle()
+    if ($menu.Current.ExpandCollapseState -ne 'Collapsed') { throw "Activation left overflow open" }
+    $blocked = $false
+    try { $pinToggle.Toggle() } catch { $blocked = $true }
+    if (!$blocked) { throw "Stale provider invoked a closed overflow command" }
+    $menu.Expand()
+    $pin = $null
+    $deadline = [datetime]::UtcNow.AddSeconds(5)
+    do {
+        try { $pin = Find-Control pin } catch { Start-Sleep -Milliseconds 20 }
+    } while (!$pin -and [datetime]::UtcNow -lt $deadline)
+    if (!$pin -or $pin.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'On') {
+        throw "Overflow toggle lost its state"
+    }
+    $menu.Collapse()
+    (Find-Control openDialog).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $deadline = [datetime]::UtcNow.AddSeconds(5)
+    do {
+        try { $close = Find-Control closeDialog } catch { Start-Sleep -Milliseconds 20 }
+    } while (!$close -and [datetime]::UtcNow -lt $deadline)
+    if (!$close) { throw "Modal UI Automation subtree missing" }
+    $background = $null
+    try { $background = Find-Control apply } catch {}
+    if ($background) { throw "Background button is still exposed in a modal dialog" }
+    $blocked = $false
+    try { $edit.SetValue('blocked') } catch { $blocked = $true }
+    if (!$blocked) { throw "A stale UI Automation provider edited the background" }
+    $close.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ((Find-Control editor).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'updated') {
+        throw "Background editor did not survive modal dismissal"
+    }
     if (![FixtureWindow]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero) -or !$process.WaitForExit(5000) -or $process.ExitCode) { throw "Window close failed" }
 } finally {
     if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }

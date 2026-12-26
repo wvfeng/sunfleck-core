@@ -43,6 +43,34 @@ int main(int argc,char** argv) {
             check(single.text()=="Zcdef" && node->selection().first==node->selection().second,"Typing replaces only selected range");
             key(window,VK_END,false,true); key(window,VK_LEFT,true); key(window,VK_LEFT,true); key(window,VK_DELETE); app.poll(0);
             check(single.text()=="Zcd","Delete removes backward selection");
+            // Programmatic replacement and key input can share one dispatch
+            // batch. No poll or redraw may be required to find either edge.
+            single.setText("e\xcc\x81x");
+            key(window,VK_HOME);
+            check(node->caret==0 && !node->caret_trailing,"Home before repaint reaches single-line start");
+            key(window,VK_DELETE);
+            check(single.text()=="x","Delete before repaint removes just the combining cluster");
+            key(window,VK_END,true);
+            check(node->caret==1 && node->caret_trailing && node->selected_text()==L"x",
+                  "Shift End before repaint selects the remaining text");
+            if (dpi==96) {
+                ui_binding_value flow{}; flow.kind=UI_VALUE_ENUM; flow.integer=UI_FLOW_RIGHT_TO_LEFT;
+                single.setPropertyValue(UI_PROPERTY_FLOW_DIRECTION,flow);
+                for (const char* text : {"", "\xd7\x90\xd7\x91\xd7\x92", "abc \xd7\x90\xd7\x91\xd7\x92 xyz"}) {
+                    single.setText(text);
+                    key(window,VK_HOME);
+                    const text_navigation::Caret home{node->caret,node->caret_trailing};
+                    key(window,VK_END);
+                    const text_navigation::Caret end{node->caret,node->caret_trailing};
+                    app.poll(0);
+                    const auto first=text_navigation::move(node->text_stops,end,-1,0,true,true);
+                    const auto last=text_navigation::move(node->text_stops,home,1,0,true,true);
+                    check(first && first->index==home.index && first->trailing==home.trailing &&
+                          last && last->index==end.index && last->trailing==end.trailing,
+                          "Single-line Home and End match shaped RTL and bidi edges before repaint");
+                }
+                single.clearProperty(UI_PROPERTY_FLOW_DIRECTION);
+            }
             single.setText("e\xcc\x81\xf0\x9f\x8c\xb1x"); app.poll(0); key(window,VK_HOME,false,true);
             key(window,VK_DELETE); app.poll(0); check(single.text()=="\xf0\x9f\x8c\xb1x","Delete preserves combining cluster boundary");
             key(window,VK_DELETE); app.poll(0); check(single.text()=="x","Delete preserves emoji surrogate pair");

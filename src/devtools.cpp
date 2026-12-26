@@ -1,5 +1,6 @@
 #include "devtools.h"
 #include "ui_tree.h"
+#include "command_options.h"
 #include "template_states.h"
 #include "standard_resources.h"
 #include "fleck.h"
@@ -10,6 +11,7 @@
 #include "components.h"
 #include <algorithm>
 #include <cstring>
+#include <charconv>
 #include <sstream>
 #include <limits>
 #include <cmath>
@@ -25,9 +27,9 @@ constexpr const char* names[] = {
     "DockPanel", "SplitView", "Label", "Icon", nullptr, nullptr, "ToggleButton", "Hyperlink",
     "SpinBox", "PasswordBox", nullptr, nullptr, "TreeView", "DataGrid", "MenuBar", "ToolBar",
     "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar", "TreeItem", "DockHost",
-    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", "DataGridRow"
+    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", "DataGridRow", "CommandBar"
 };
-static_assert(std::size(names) == UI_DATA_GRID_ROW + 1);
+static_assert(std::size(names) == UI_COMMAND_BAR + 1);
 using docking::json::quote;
 void strings_json(std::ostream& out, std::span<const std::string_view> values)
 {
@@ -120,7 +122,7 @@ const char* value_type(ui_value_kind kind)
 }
 bool text_target(ui_node_kind kind)
 {
-    return (has_content(kind) || !is_container(kind) || kind == UI_COMBO_BOX || kind == UI_TAB_ITEM || kind == UI_TREE_ITEM ||
+    return (kind == UI_COMMAND_BAR || has_content(kind) || !is_container(kind) || kind == UI_COMBO_BOX || kind == UI_TAB_ITEM || kind == UI_TREE_ITEM ||
         kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL) && kind != UI_IMAGE && kind != UI_ICON &&
         kind != UI_SEPARATOR && kind != UI_SLIDER && kind != UI_PROGRESS_BAR;
 }
@@ -141,6 +143,7 @@ bool has_value(ui_node_kind kind)
 }
 bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child)
 {
+    if (parent == UI_COMMAND_BAR) return child == UI_BUTTON || child == UI_TOGGLE_BUTTON || child == UI_SEPARATOR;
     if (inline_container(parent)) return is_inline(child);
     if (is_inline(child)) return false;
     if (parent == UI_DOCK_HOST) { return count == 0 && (child == UI_DOCK_SPLIT || child == UI_DOCK_GROUP); }
@@ -164,7 +167,13 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name=="DragText") return kind==UI_BUTTON;
     if (name=="AllowDrop") return is_editor(kind);
     if (name == "Stretch") return kind == UI_IMAGE || kind == UI_ICON || kind == UI_VIEWBOX;
-    if (name == "Source") return kind == UI_IMAGE;
+    if (name == "Source") return kind == UI_IMAGE || kind == UI_ICON;
+    if (name == "IsEqualWidth") return kind == UI_COMMAND_BAR || kind == UI_TAB_VIEW;
+    if (name == "AccessibleName") return command_options::property(kind, UI_PROPERTY_ACCESSIBLE_NAME);
+    if (name == "Appearance" || name == "ToolTip" || name == "Overflow" || name == "Icon") {
+        if (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON) return true;
+        return name == "Icon" && (kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL);
+    }
     if (visual_layout::scroll_policy_name(name)) return kind == UI_SCROLL_VIEW;
     if (name == "Orientation" && (kind == UI_STACK_PANEL || kind == UI_WRAP_PANEL || kind == UI_SEPARATOR)) return true;
     if (name == "Panel.ZIndex" || visual_layout::canvas_coordinate(name)) return true;
@@ -186,10 +195,10 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "Content") { return has_content(kind); }
     if (name == "Command" || name == "CommandParameter" || name == "CommandMode") { return is_interactive(kind); }
     if (name == "Value") { return has_value(kind); }
-    if (name == "Spacing" || name == "Padding") { return is_container(kind); }
+    if (name == "Spacing" || name == "Padding") { return is_container(kind) || (kind == UI_TOGGLE_BUTTON && name == "Padding"); }
     if (kind == UI_DOCK_SPLIT && (name == "Orientation" || name == "Ratio")) { return true; }
     return (kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL) &&
-        (name == "Title" || name == "Icon" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide" || name == "MinWidth" || name == "MinHeight");
+        (name == "Title" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide" || name == "MinWidth" || name == "MinHeight");
 }
 using fleck::schema::visual_attributes;
 
@@ -215,7 +224,12 @@ static std::string value_json(const BindingValue& property) {
 
 std::string property_value(const ui_node& node, std::string_view name)
 {
-    if (name == "Source") return quote(node.image_source);
+    if (name == "Source") return quote(node.kind == UI_ICON ? node.icon_name : node.image_source);
+    if (name == "Appearance") return quote(node.appearance);
+    if (name == "Overflow") return quote(node.overflow_mode);
+    if (name == "IsEqualWidth") return node.equal_width ? "true" : "false";
+    if (name == "AccessibleName") return quote(node.accessible_name);
+    if (name == "ToolTip") return quote(utf8_text::encode(node.tool_tip));
     if (name == "Header") return quote(utf8_text::encode(node.header));
     if (name == "PlaceholderText") return quote(utf8_text::encode(node.placeholder_text));
     if (name == "IsClearButtonEnabled") return node.is_clear_button_enabled ? "true" : "false";
@@ -341,7 +355,7 @@ std::string property_value(const ui_node& node, std::string_view name)
 
     if (name == "Orientation") return quote((node.kind==UI_DOCK_SPLIT ? node.dock==UI_DOCK_TOP : node.vertical()) ? "Vertical" : "Horizontal");
     if (name == "Title") return quote(node.dock_title);
-    if (name == "Icon") return quote(node.dock_icon);
+    if (name == "Icon") return quote(node.kind == UI_BUTTON || node.kind == UI_TOGGLE_BUTTON ? node.icon_name : node.dock_icon);
     if (name == "CanClose") return boolean(node.dock_capabilities & UI_DOCK_CAN_CLOSE);
     if (name == "CanFloat") return boolean(node.dock_capabilities & UI_DOCK_CAN_FLOAT);
     if (name == "CanAutoHide") return boolean(node.dock_capabilities & UI_DOCK_CAN_AUTO_HIDE);
@@ -356,6 +370,11 @@ std::string default_property(ui_node_kind kind, std::string_view name)
 const char* property_effect(std::string_view name)
 {
     if (name == "OverlayOpacity") return "Dialog scrim opacity multiplier from 0 to 1. Does not affect modal input.";
+    if (name == "Appearance") return "Theme-aware command appearance, independent of toggle state.";
+    if (name == "Overflow") return "CommandBar placement when space is limited.";
+    if (name == "IsEqualWidth") return "Use equal slots for tab headers (default true) or primary commands (default false).";
+    if (name == "AccessibleName") return "Explicit accessible name for assistive technology.";
+    if (name == "ToolTip") return "Short command hint shown on hover.";
     if (name == "Severity") return "InfoBar status icon and accent.";
     if (name == "IsTextSelectionEnabled") return "Allow text selection and copying in a hosted TextBlock.";
     if (control_options::coordinate(name)>=0) return "Line endpoint coordinate in local logical pixels.";
@@ -520,7 +539,7 @@ std::string schema_json()
     object("MultiTrigger",{});
     object("DataTrigger",{"Binding","Value"});
     object("Condition",{"Property","Value"});
-    const auto legacy_element = [](ui_node_kind kind) { return kind == UI_ICON || !ui_node_kind_is_valid(kind); };
+    const auto legacy_element = [](ui_node_kind kind) { return !ui_node_kind_is_declarable(kind); };
     const auto element_json = [&](ui_node_kind kind) {
         out << "{\"kind\":" << static_cast<int>(kind) << ",\"name\":" << quote(control_name(kind)) << ",\"container\":" << (is_container(kind) || inline_container(kind) ? "true" : "false") << ",\"attributes\":[";
         bool comma = false;
@@ -534,7 +553,7 @@ std::string schema_json()
             const bool described = properties::find(name, property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
             const bool bindable = described && (descriptor.flags & UI_PROPERTY_BINDABLE);
             const bool two_way = described && (descriptor.flags & UI_PROPERTY_TWO_WAY);
-            const bool boolean = name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
+            const bool boolean = name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
             const bool integer = name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
             const auto type = name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
@@ -543,6 +562,16 @@ std::string schema_json()
                 << ",\"propertyFlags\":" << (described ? descriptor.flags : 0)
                 << ",\"twoWay\":" << (two_way ? "true" : "false") << ",\"defaultMode\":" << quote(two_way ? "TwoWay" : "OneWay") << ",\"values\":[";
             if (boolean) { out << "\"true\",\"false\""; }
+            else if (name == "Appearance" || name == "Overflow" || (name == "Source" && kind == UI_ICON) ||
+                     (name == "Icon" && (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON))) {
+                const auto choices = name == "Appearance" ? std::span<const std::string_view>(command_options::appearances)
+                    : name == "Overflow" ? std::span<const std::string_view>(command_options::overflow_modes) : fluent_icons::names();
+                bool separator = false;
+                for (auto item : choices) {
+                    if (std::exchange(separator, true)) out << ',';
+                    out << quote(item);
+                }
+            }
             else if (name == "Value" && boolean_target(kind)) { out << R"("0","1","true","false")"; }
             else if (name == "Severity") { out << R"("Information","Success","Warning","Error")"; }
             else if (name == "CornerMode" || name == "ChildCornerMode") { out << "\"Inherit\",\"Fixed\",\"Concentric\",\"Adaptive\""; }
@@ -626,7 +655,7 @@ std::string schema_json()
         }
         out << "],\"children\":[";
         comma = false;
-        for (int c = UI_STACK_PANEL; c <= UI_EXPANDER; ++c) {
+        for (int c = UI_STACK_PANEL; c <= UI_COMMAND_BAR; ++c) {
             const auto child = static_cast<ui_node_kind>(c);
             if (legacy_element(child) || !accepts_child(kind, 0, child)) { continue; }
             if (std::exchange(comma, true)) { out << ','; }
@@ -636,13 +665,12 @@ std::string schema_json()
     };
     out << "},\"elements\":[";
     bool element_comma = false;
-    for (int k = UI_STACK_PANEL; k <= UI_EXPANDER; ++k) {
+    for (int k = UI_STACK_PANEL; k <= UI_COMMAND_BAR; ++k) {
         const auto kind = static_cast<ui_node_kind>(k);
         if (legacy_element(kind)) { continue; }
         if (std::exchange(element_comma, true)) { out << ','; }
         element_json(kind);
     }
-    // Code wrappers still use these declarations for programmatic construction.
     out << "],\"itemTemplateStates\":[";
     bool state_comma = false;
     for (const auto& source : template_states::sources) {
@@ -651,7 +679,6 @@ std::string schema_json()
         out << quote(source.name);
     }
     out << "],\"legacyElements\":[";
-    element_json(UI_ICON);
     out << "],\"documents\":[{\"name\":\"Window\",\"attributes\":";
     attributes_json(out, fleck::schema::window_attributes);
     out << ",\"maxChildren\":1},{\"name\":\"UserControl\",\"attributes\":";
@@ -802,9 +829,11 @@ ui_result ui_model_set_command_modes(ui_model* model, const char* path, uint32_t
 std::string fleck::fingerprint(const Page& page)
 {
     // Content identity for stale-sidecar detection; not a cryptographic signature.
-    std::ostringstream output;
-    output << std::hex << resource_fingerprint(page);
-    return output.str();
+    // One hexadecimal digit per four bits. Avoid constructing a stream and
+    // consulting the process locale for every page load and hot refresh.
+    char digits[16];
+    const auto result = std::to_chars(digits, digits + sizeof(digits), resource_fingerprint(page), 16);
+    return {digits, result.ptr};
 }
 std::string fleck::source_map(const Page& page, std::string_view uri)
 {

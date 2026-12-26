@@ -789,14 +789,11 @@ ui_result components::bind(ui_node &node, const fleck::Element &element,
         element.async_command ? UI_COMMAND_ASYNC : UI_COMMAND_SYNC;
     if (auto status = bind_node(node, element, inherited); status != UI_OK) return status;
     if (!node.routed_command.empty()) {
-        for (auto* owner = &node; owner; owner = owner->inheritance_parent()) {
-            auto path = owner->command_paths.find(node.routed_command);
-            if (path == owner->command_paths.end()) continue;
-            ui_command* command = nullptr;
-            if (auto status = binding_read_command(*owner,path->second,command); status != UI_OK) return status;
-            if (command && command->asynchronous() != element.async_command) return UI_ERROR_INVALID_ARGUMENT;
-            break;
-        }
+        ui_command* command = nullptr;
+        ui_model* model = nullptr;
+        if (auto status = node.resolve_command(node.routed_command,command,model); status != UI_OK) return status;
+        if (command && command->asynchronous() != element.async_command) return UI_ERROR_INVALID_ARGUMENT;
+        node.set_command_enabled(command && (!command->query || node.allows(command)));
     }
     return binding_initialize_data_triggers(node);
 }
@@ -1549,7 +1546,7 @@ ui_result ui_app_register_component_manifest(ui_app *app, const char *json,
             if (item.has("parts")) {
                 for (const auto &part : item.at("parts").array()) {
                     int kind = UI_STACK_PANEL;
-                    for (; kind <= UI_EXPANDER &&
+                    for (; kind <= UI_COMMAND_BAR &&
                            part.at("kind").string() !=
                                devtools::control_name(ui_node_kind(kind));
                          ++kind) {
@@ -1660,8 +1657,8 @@ ui_result ui_app_validate_fleck(ui_app *app, const char *utf8, size_t length,
             host.location = page.root.location;
             if (page.document_kind == "ControlTemplate") {
                 unsigned kind = 0;
-                while (kind <= UI_EXPANDER && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
-                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_EXPANDER && fleck::supports_template(ui_node_kind(kind))) {
+                while (kind <= UI_COMMAND_BAR && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
+                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_COMMAND_BAR && fleck::supports_template(ui_node_kind(kind))) {
                     host.kind = ui_node_kind(kind);
                 } else {
                     host.type_namespace = page.target_namespace;

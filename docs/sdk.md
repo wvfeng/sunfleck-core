@@ -4,9 +4,13 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.2.3 沿用 API v5 和 Fleck 资源 v16。Windows TextBox 支持对没有硬换行的长段落分块排版。升级步骤见 [SDK 迁移](sdk-migration.md)。
+SDK 1.3.0 沿用 API v5 和 Fleck 资源 v16。普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
 
-1.2.2 修复 Windows 长文本编辑器在外层裁剪下的渲染错误，并优化滚动、命中、选择和追加。
+安装后的 `share/sunfleck/examples/command-bar.fleck` 演示内置图标、六种按钮外观、纯图标命令、分组、溢出和等宽 Flex。缩窄窗口或点击更多按钮可查看菜单。`commands.fleck` 保留不使用新属性的原有示例。两个示例只展示界面，应用可绑定自己的命令。
+
+Microsoft Fluent System Icons 已编入静态库和原生共享库。程序可在离线环境运行。名称表和上游文件映射见 `share/sunfleck/fluent-icons/names.txt`，分发时请包含 `share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE`。
+
+Windows TextBox 保留 1.2.3 的超长无换行段落分块排版，以及 1.2.2 的嵌套滚动修复。
 
 1.2.1 增加 C++ 强类型命令、异步状态绑定、计算属性依赖、批量通知、自动验证和集合视图增量刷新。请参阅 [C++ MVVM 指南](https://github.com/wvfeng/sunfleck-docs/blob/v1.2.1/guides/cpp-mvvm.md)。
 
@@ -97,7 +101,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.2.2 CONFIG REQUIRED)
+find_package(Sunfleck 1.3.0 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)

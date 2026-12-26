@@ -149,7 +149,31 @@ static void popup_and_pixels() {
     const auto concentric=paint(UI_CORNER_CONCENTRIC);
     check(concentric!=fixed && paint(UI_CORNER_ADAPTIVE)==concentric, "Inset focus ring uses concentric corners");
 }
+static void frame_pixels() {
+    FramePixels surface;
+    std::vector<uint8_t> expected;
+    for (auto order : {PixelOrder::Rgba, PixelOrder::Bgra}) {
+        for (int width : {17, 17, 8, 39}) {
+            std::vector<FillRectCommand> frame{{-1,-1,width,13,{15,25,200,255}}, {2,2,9,7,{251,4,11,128}}};
+            const auto compare = [&] {
+                rasterize(expected,width,13,frame,order);
+                surface.render(width,13,frame,order);
+                check(surface.size() == expected.size() && std::equal(expected.begin(),expected.end(),surface.data()),
+                      "Frame clear and rectangle compositing must match the byte rasterizer");
+            };
+            compare();
+            frame[0].color[3] = 112;
+            compare();
+            frame[0].color[3] = 255;
+            frame[0].top = 1;
+            compare();
+            frame.clear();
+            compare();
+        }
+    }
+}
+
 int main() {
-    try { formula(); policies(false); policies(true); theme(); popup_and_pixels(); }
+    try { frame_pixels(); formula(); policies(false); policies(true); theme(); popup_and_pixels(); }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

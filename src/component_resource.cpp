@@ -2,6 +2,7 @@
 #include "resource_limits.h"
 #include "dock_json.h"
 #include "ui_tree.h"
+#include "command_options.h"
 #include <bit>
 #include <stdexcept>
 
@@ -477,6 +478,11 @@ struct Reader {
                      return !corners::parse(property.second, mode);
                  }
                  if (property.first == "DataContext") return property.second != "null";
+                 ui_property command;
+                 if (properties::find(property.first, command) && command_options::property(n.kind, command)) {
+                     BindingValue value;
+                     return !fleck::style_value(n.kind, property.first, property.second, command, value);
+                 }
                  if (property.first == "Source") return n.kind != UI_IMAGE || property.second.size() > 1024;
                  ui_property expander;
                  if (properties::find(property.first, expander) && (properties::text_box_property(expander) || properties::expander_property(expander))) {
@@ -502,6 +508,7 @@ struct Reader {
              }))))) {
             throw std::range_error("Invalid component declaration");
         }
+        if (fleck::conflicting_icon_content(n)) throw std::range_error("Button.Icon conflicts with visual content");
         return n;
     }
     fleck::Page page(unsigned depth = 0) {

@@ -26,7 +26,7 @@ static bool showsDisabledFill(sunfleck::App& app)
     if (!pixels) {
         return false;
     }
-    for (size_t i = 0; i < static_cast<size_t>(width) * height * 3; i += 3) {
+    for (size_t i = 0; i < static_cast<size_t>(width) * height * 4; i += 4) {
         if (pixels[i] == 0xad && pixels[i + 1] == 0x64 && pixels[i + 2] == 0x9a) {
             return true;
         }

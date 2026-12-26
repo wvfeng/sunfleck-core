@@ -80,7 +80,7 @@ static int verify(ui_app* app)
         ui_node_set_value(popup, 1) != UI_OK || ui_app_poll(app, 0) != UI_OK) {
         return 4;
     }
-    if (!color(app, 25, 25, 243) || ui_node_set_value(popup, 0) != UI_OK ||
+    if (!color(app, 25, 25, theme.colors[UI_THEME_CARD] >> 16) || ui_node_set_value(popup, 0) != UI_OK ||
         ui_app_poll(app, 0) != UI_OK || !color(app, 20, 20, 33)) {
         return 5;
     }

@@ -298,17 +298,26 @@ int main(int argc, char** argv) {
   </UserControl>)";
     ui_fleck_resource_entry pair{"pair.fleck", nested, strlen(nested)};
     CHECK(ui_app_register_fleck_resources(app, &pair, 1, &diagnostic) == UI_OK);
-    const char *nested_page =
+    // Force indexed lookup before three components introduce identical local
+    // names. The page also has an "edit" and a forward anchor of its own.
+    std::string nested_page =
         R"(<Window xmlns="urn:sunfleck:v1" xmlns:c="urn:test" Height="640"><StackPanel>
-    <c:Pair Id="outer"/><c:UserCard Id="sibling"/>
+    <StackPanel Visibility="Collapsed"><Label Id="caption" Anchor="edit"/>)";
+    for (int i = 0; i < 40; ++i)
+        nested_page += "<Border Height='1' Id='row" + std::to_string(i) + "'/>";
+    nested_page += R"(</StackPanel><c:Pair Id="outer"/><c:UserCard Id="sibling"/><TextBox Id="edit" Visibility="Collapsed"/>
   </StackPanel></Window>)";
-    CHECK(ui_app_load_fleck_with_model(app, nested_page, strlen(nested_page), a,
+    CHECK(ui_app_load_fleck_with_model(app, nested_page.data(), nested_page.size(), a,
                                        nullptr, &diagnostic) == UI_OK);
     auto *outer = component(app, "outer");
     ui_component *left = nullptr, *right = nullptr;
     CHECK(ui_node_get_component(part(outer, "left"), &left) == UI_OK);
     CHECK(ui_node_get_component(part(outer, "right"), &right) == UI_OK);
     CHECK(left != right && part(left, "edit") != part(right, "edit"));
+    ui_node *caption = nullptr, *page_edit = nullptr;
+    CHECK(ui_app_find_fleck_node(app, "caption", &caption) == UI_OK);
+    CHECK(ui_app_find_fleck_node(app, "edit", &page_edit) == UI_OK);
+    CHECK(caption->anchor == page_edit && page_edit != part(left, "edit") && page_edit != part(right, "edit"));
     CHECK(text(part(left, "name")) == "Carol");
     CHECK(part(left, "nameLabel")->anchor ==
           part(left, "edit"));

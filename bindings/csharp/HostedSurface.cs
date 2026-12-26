@@ -82,7 +82,7 @@ public sealed class HostedSurface
     }
 }
 
-public enum HostedKey { Tab, Activate, Previous, Next, Escape, Left, Right, Up, Down }
+public enum HostedKey { Tab, Activate, Previous, Next, Escape, Left, Right, Up, Down, Home, End }
 [Flags]
 public enum HostedCapabilities { Text = 1, Scroll = 2, DockViews = 4, Semantics = 8, ExternalCommands = 16, DrawCommands = 32 }
 

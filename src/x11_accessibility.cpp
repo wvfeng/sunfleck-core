@@ -57,7 +57,9 @@ Node* node_cast(void* self) { return static_cast<Node*>(self); }
 AtkRole role(ui_node_kind kind)
 {
     switch (kind) {
-    case UI_BUTTON: case UI_EXPANDER: return ATK_ROLE_PUSH_BUTTON;
+    case UI_TOOL_BAR: return ATK_ROLE_TOOL_BAR;
+    case UI_ICON: return ATK_ROLE_IMAGE;
+    case UI_COMMAND_BAR: case UI_BUTTON: case UI_EXPANDER: return ATK_ROLE_PUSH_BUTTON;
     case UI_TOGGLE_BUTTON: return ATK_ROLE_TOGGLE_BUTTON;
     case UI_CHECK_BOX: case UI_SWITCH: return ATK_ROLE_CHECK_BOX;
     case UI_RADIO_BUTTON: return ATK_ROLE_RADIO_BUTTON;
@@ -129,7 +131,7 @@ void sunfleck_accessible_class_init(NodeClass* type)
             break;
         }
         if (value.checked) { atk_state_set_add_state(states, ATK_STATE_CHECKED); }
-        if (value.kind == UI_EXPANDER) {
+        if (value.kind == UI_EXPANDER || value.kind == UI_COMMAND_BAR) {
             atk_state_set_add_state(states, ATK_STATE_EXPANDABLE);
             if (value.expanded) { atk_state_set_add_state(states, ATK_STATE_EXPANDED); }
         }
@@ -142,7 +144,7 @@ void sunfleck_accessible_class_init(NodeClass* type)
 bool activatable(ui_node_kind kind)
 {
     switch (kind) {
-    case UI_BUTTON: case UI_EXPANDER: case UI_CHECK_BOX: case UI_SWITCH: case UI_RADIO_BUTTON:
+    case UI_COMMAND_BAR: case UI_BUTTON: case UI_EXPANDER: case UI_CHECK_BOX: case UI_SWITCH: case UI_RADIO_BUTTON:
     case UI_TOGGLE_BUTTON: case UI_TREE_ITEM: case UI_DATA_GRID_ROW: case UI_LIST_ITEM: case UI_TAB_ITEM:
         return true;
     default:

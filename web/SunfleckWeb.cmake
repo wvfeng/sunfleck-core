@@ -25,4 +25,6 @@ function(sunfleck_add_web_app target)
     configure_file("${input}" "${CMAKE_BINARY_DIR}/web/${asset}" COPYONLY)
   endforeach()
   configure_file("${CMAKE_BINARY_DIR}/SheenBidi-LICENSE.txt" "${CMAKE_BINARY_DIR}/web/SheenBidi-LICENSE.txt" COPYONLY)
+  configure_file("${SUNFLECK_WEB_ASSETS}/../tools/development/fluent-icons/LICENSE"
+    "${CMAKE_BINARY_DIR}/web/Microsoft-Fluent-System-Icons-LICENSE.txt" COPYONLY)
 endfunction()

@@ -3,6 +3,7 @@
 #include "resource_limits.h"
 #include "utf8_text.h"
 #include "ui_tree.h"
+#include "command_options.h"
 #include "dock.h"
 #include "fleck_schema.h"
 
@@ -1314,7 +1315,7 @@ private:
                 } else fail(UI_FLECK_ATTRIBUTE, "Unknown Style attribute");
             }
             int kind = UI_STACK_PANEL;
-            while (kind <= UI_DATA_GRID_ROW && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
+            while (kind <= UI_COMMAND_BAR && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
             if (!ui_node_kind_is_valid(kind)) fail(UI_FLECK_VALUE, "Style requires a built-in TargetType");
             const auto key = style.key.empty() ? "." + style.target_type : style.key;
             if (!style.key.empty() && !valid_binding_name(style.key)) fail(UI_FLECK_VALUE, "Invalid Style Key");
@@ -1552,8 +1553,8 @@ private:
             return {true,false,false};
         }
         int found = UI_STACK_PANEL;
-        while (found <= UI_EXPANDER && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
-        if ((!ui_node_kind_is_declarable(found) || found == UI_ICON) && !custom) {
+        while (found <= UI_COMMAND_BAR && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
+        if (!ui_node_kind_is_declarable(found) && !custom) {
             throw Failure{node.offset, UI_FLECK_ELEMENT, "Unknown Fleck element"};
         }
         if (custom) {
@@ -1657,7 +1658,7 @@ private:
                 else if (a.name == "SelectedItems") { property = UI_PROPERTY_SELECTED_ITEMS; }
                 else if (a.name == "Source") { property = UI_PROPERTY_SOURCE; }
                 else if (a.name == "DataContext") { property = UI_PROPERTY_DATA_CONTEXT; }
-                else if (properties::find(a.name, property) && (properties::text_box_property(property) || properties::expander_property(property) || property == UI_PROPERTY_LAYOUT_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN || property == UI_PROPERTY_OPACITY || properties::metric(property) || border::property(property) || visual_state::property(property) || text_format::property(property))) { }
+                else if (properties::find(a.name, property) && (command_options::property(node.kind, property) || properties::text_box_property(property) || properties::expander_property(property) || property == UI_PROPERTY_LAYOUT_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM || property == UI_PROPERTY_RENDER_TRANSFORM_ORIGIN || property == UI_PROPERTY_OPACITY || properties::metric(property) || border::property(property) || visual_state::property(property) || text_format::property(property))) { }
                 else { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Property does not support Binding"}; }
                 auto binding = parse_binding(a, property, &node);
                 ui_node probe{};
@@ -1672,6 +1673,12 @@ private:
                 BindingValue value;
                 if (!style_value(node.kind, a.name, a.value, property, value))
                     throw Failure{a.offset, UI_FLECK_VALUE, "Invalid property value"};
+                node.properties[std::string(a.name)] = a.value;
+            } else if (ui_property command; properties::find(a.name, command) && command_options::property(node.kind, command)) {
+                BindingValue parsed;
+                if (!style_value(node.kind, a.name, a.value, command, parsed))
+                    throw Failure{a.offset, UI_FLECK_VALUE, command == UI_PROPERTY_ICON || command == UI_PROPERTY_SOURCE
+                        ? "Unknown Fluent icon name. Use app: for registered images." : "Invalid command property value"};
                 node.properties[std::string(a.name)] = a.value;
             } else if (a.name == "Source") {
                 if (a.value.size() > 1024) throw Failure{a.offset, UI_FLECK_VALUE, "Image source key exceeds 1024 bytes"};
@@ -1767,7 +1774,8 @@ private:
                 node.dock = a.value == "Vertical" ? UI_DOCK_TOP : UI_DOCK_LEFT;
             } else if (node.kind == UI_DOCK_SPLIT && a.name == "Ratio") {
                 node.value = number(a, 1, 99); node.has_value = true;
-            } else if (container && (a.name == "Spacing" || a.name == "Padding")) {
+            } else if ((container && (a.name == "Spacing" || a.name == "Padding")) ||
+                       (node.kind == UI_TOGGLE_BUTTON && a.name == "Padding")) {
                 const bool spacing=a.name=="Spacing";
                 ui_binding_value value{};
                 if (spacing && a.value=="Theme") { value.kind=UI_VALUE_DOUBLE; value.number=-1; }
@@ -2211,6 +2219,8 @@ private:
             trivia();
         }
         close_tag(tag);
+        if (conflicting_icon_content(node))
+            throw Failure{node.offset, UI_FLECK_ELEMENT, "Button.Icon cannot be combined with a visual child or ContentTemplate"};
         if (has_content(node.kind) && (has_selector || node.properties.contains(".ItemTemplate"))) {
             if (!node.children.empty()) fail(UI_FLECK_ELEMENT,"Templated content cannot have a static child");
             for (auto it=node.bindings.begin(); it!=node.bindings.end(); ++it) {
@@ -2282,6 +2292,8 @@ bool dynamic_style_target(ui_node_kind kind, std::string_view name, std::string_
 bool style_value(ui_node_kind kind, std::string_view name, const std::string& literal, ui_property& property, BindingValue& value) {
     ui_property_descriptor descriptor{sizeof(descriptor), 1};
     if (!properties::find(name, property) || ui_property_describe(kind, property, &descriptor) != UI_OK) return false;
+    if (command_options::property(kind, property))
+        return binding_parse_value(literal, descriptor.kind, value) == UI_OK && command_options::valid(property, value.value);
     if (property == UI_PROPERTY_SEVERITY) {
         const auto severity = control_options::parse(name,literal);
         if (!severity) return false;

@@ -46,7 +46,8 @@ public abstract partial class FrameworkElement
         }
         object? value = property.Target switch {
             PropertyTarget.CommandParameter or PropertyTarget.SelectedItem or PropertyTarget.ItemsSource or PropertyTarget.SelectedItems => Node.GetProperty(property.Target.Value),
-            PropertyTarget.Source => Node.GetProperty(PropertyTarget.Source),
+            PropertyTarget.Source or PropertyTarget.Icon or PropertyTarget.Appearance or PropertyTarget.AccessibleName or
+                PropertyTarget.ToolTip or PropertyTarget.Overflow or PropertyTarget.IsEqualWidth => Node.GetProperty(property.Target.Value),
             PropertyTarget.Header => Node.GetProperty(PropertyTarget.Header),
             PropertyTarget.AcceptsReturn or PropertyTarget.PlaceholderText or PropertyTarget.IsClearButtonEnabled => Node.GetProperty(property.Target.Value),
             PropertyTarget.IsExpanded => Node.GetProperty(PropertyTarget.IsExpanded),
@@ -72,6 +73,12 @@ public abstract partial class FrameworkElement
             case PropertyTarget.SelectedItems:
             case PropertyTarget.ItemsSource:
             case PropertyTarget.Source:
+            case PropertyTarget.Icon:
+            case PropertyTarget.Appearance:
+            case PropertyTarget.AccessibleName:
+            case PropertyTarget.ToolTip:
+            case PropertyTarget.Overflow:
+            case PropertyTarget.IsEqualWidth:
             case PropertyTarget.Header:
             case PropertyTarget.AcceptsReturn:
             case PropertyTarget.PlaceholderText:

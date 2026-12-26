@@ -1,0 +1,34 @@
+<Window xmlns="urn:sunfleck:v1" Width="800" Height="520" Title="Sunfleck · 页签与共享表单">
+  <StackPanel Padding="24" Spacing="16">
+    <TextBlock Text="服务设置" FontSize="24" FontWeight="SemiBold"/>
+    <TabView IsEqualWidth="false" Spacing="8">
+      <TabItem Text="概览">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="Auto@Caption,*" Spacing="8">
+            <Label Text="名称"/>
+            <TextBox Grid.Column="1" Text="Sunfleck"/>
+          </Grid>
+          <Grid ColumnDefinitions="Auto@Caption,*" Spacing="8">
+            <Label Text="配置文件"/>
+            <TextBox Grid.Column="1" Text="service.config"/>
+          </Grid>
+          <Grid ColumnDefinitions="Auto@Caption,*" Spacing="8">
+            <Label Text="最后一次启动"/>
+            <Label Grid.Column="1" Text="服务已正常启动，所有后台任务均在运行。" TextTrimming="CharacterEllipsis"/>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Icon="Save" Content="保存" Appearance="Primary"/>
+            <Button Content="取消"/>
+          </StackPanel>
+        </StackPanel>
+      </TabItem>
+      <TabItem Text="运行日志、诊断信息与故障排查"><TextBlock Text="暂无错误记录。"/></TabItem>
+      <TabItem Text="高级设置"><Switch Text="自动启动"/></TabItem>
+    </TabView>
+    <TextBlock Text="等宽页签" FontSize="18" FontWeight="SemiBold"/>
+    <TabView>
+      <TabItem Text="本机"><TextBlock Text="未设置 IsEqualWidth 时保留等宽布局。"/></TabItem>
+      <TabItem Text="远程服务器"/>
+    </TabView>
+  </StackPanel>
+</Window>

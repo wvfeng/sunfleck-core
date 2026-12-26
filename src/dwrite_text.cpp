@@ -21,6 +21,8 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using Color = std::array<uint8_t,4>;
 thread_local RasterStats raster_stats{};
+thread_local size_t built_boundaries = 0;
+thread_local size_t opened_break_iterators = 0;
 thread_local LayoutStats layout_counts{};
 void checked(HRESULT result) { if (FAILED(result)) throw std::runtime_error("DirectWrite operation failed"); }
 IDWriteFactory2* factory() {
@@ -96,9 +98,12 @@ Layout make(std::wstring_view text, unsigned dpi, unsigned flags, double width, 
     const auto alignment=result.font.alignment==UI_TEXT_ALIGN_CENTER ? DWRITE_TEXT_ALIGNMENT_CENTER :
         result.font.alignment==UI_TEXT_ALIGN_JUSTIFY ? DWRITE_TEXT_ALIGNMENT_JUSTIFIED :
         (result.font.alignment==UI_TEXT_ALIGN_RIGHT)!=rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING;
-    checked(format->SetTextAlignment(alignment));
+    // At FLT_MAX a centered/right-aligned origin loses all glyph-width
+    // precision. Intrinsic measurement needs a physical zero origin, including RTL.
+    checked(format->SetTextAlignment(std::isfinite(width) ? alignment :
+        rtl ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING));
     const auto trimming=result.font.trimming_set ? result.font.trimming : single ? UI_TEXT_TRIM_CHARACTER_ELLIPSIS : UI_TEXT_TRIM_NONE;
-    if (trimming!=UI_TEXT_TRIM_NONE && !editor) {
+    if (trimming!=UI_TEXT_TRIM_NONE && !editor && std::isfinite(width)) {
         ComPtr<IDWriteInlineObject> ellipsis;
         checked(factory()->CreateEllipsisTrimmingSign(format.Get(),&ellipsis));
         const DWRITE_TRIMMING trim{trimming==UI_TEXT_TRIM_WORD_ELLIPSIS ? DWRITE_TRIMMING_GRANULARITY_WORD : DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
@@ -145,10 +150,35 @@ Layout make(std::wstring_view text, unsigned dpi, unsigned flags, double width, 
     checked(result.object->GetMetrics(&result.metrics));
     return result;
 }
+// Only remove stops reported by shaping. For all-ASCII and basic/Extension A
+// Han text, CR + LF is the only pair without a grapheme boundary. Check the
+// entire string: even a single combining mark can affect its preceding base.
+void keep_grapheme_boundaries(std::wstring_view text,std::vector<size_t>& positions) {
+    if (std::all_of(text.begin(),text.end(),[](wchar_t c) {
+        return c<=0x7f || (c>=0x3400 && c<=0x4dbf) || (c>=0x4e00 && c<=0x9fff);
+    })) {
+        std::erase_if(positions,[&](size_t i) {
+            return i>0 && i<text.size() && text[i-1]==L'\r' && text[i]==L'\n';
+        });
+        return;
+    }
+    UErrorCode error=U_ZERO_ERROR;
+    auto* breaks=ubrk_open(UBRK_CHARACTER,"",reinterpret_cast<const UChar*>(text.data()),int32_t(text.size()),&error);
+    if (U_FAILURE(error) || !breaks) throw std::runtime_error("Windows ICU character segmentation failed");
+    struct CloseBreaks { UBreakIterator* value; ~CloseBreaks() { ubrk_close(value); } } close{breaks};
+    ++opened_break_iterators;
+    std::erase_if(positions,[&](size_t boundary){return !ubrk_isBoundary(breaks,int32_t(boundary));});
+}
 // Measuring pages needs the editor's wrapping and trimming rules, but not
 // the shaping and grapheme boundaries for every offscreen character.
 const std::vector<size_t>& boundaries(Layout& result) {
     if (!result.boundaries.empty()) return result.boundaries;
+    // A blank editor has one insertion point and no clusters to segment.
+    // In particular, showing a placeholder need not open the ICU break iterator.
+    if (result.text.empty()) {
+        result.boundaries.push_back(0);
+        return result.boundaries;
+    }
     UINT32 count=0; result.object->GetClusterMetrics(nullptr,0,&count);
     std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
     if (count) checked(result.object->GetClusterMetrics(metrics.data(),count,&count));
@@ -158,11 +188,8 @@ const std::vector<size_t>& boundaries(Layout& result) {
     for (const auto& cluster : metrics) { position+=cluster.length; positions.push_back(position); }
     // Shaping clusters and user-perceived characters are different boundaries.
     // A fallback run can split a combining sequence; never expose that split to editing.
-    UErrorCode error=U_ZERO_ERROR;
-    auto* breaks=ubrk_open(UBRK_CHARACTER,"",reinterpret_cast<const UChar*>(result.text.data()),int32_t(result.text.size()),&error);
-    if (U_FAILURE(error) || !breaks) throw std::runtime_error("Windows ICU character segmentation failed");
-    struct CloseBreaks { UBreakIterator* value; ~CloseBreaks() { ubrk_close(value); } } close{breaks};
-    std::erase_if(positions,[&](size_t boundary){return !ubrk_isBoundary(breaks,int32_t(boundary));});
+    keep_grapheme_boundaries(result.text,positions);
+    ++built_boundaries;
     result.boundaries=std::move(positions);
     return result.boundaries;
 }
@@ -392,11 +419,11 @@ void discard_font_layouts(const FontResources& resources) {
     if (resources) std::erase_if(layouts,[&](const auto& layout){return layout.font.resources==resources;});
 }
 int width(std::wstring_view text,unsigned dpi,unsigned flags) {
-    return int(std::ceil(cached(text,dpi,flags,std::numeric_limits<double>::infinity(),true,true).metrics.widthIncludingTrailingWhitespace));
+    return int(std::ceil(cached(text,dpi,flags,std::numeric_limits<double>::infinity(),true,false).metrics.widthIncludingTrailingWhitespace));
 }
 int line_height(unsigned dpi,unsigned flags) {
     InlineTextScope plain({});
-    return int(std::ceil(cached(L"M",dpi,flags,std::numeric_limits<double>::infinity(),true,true).metrics.height));
+    return int(std::ceil(cached(L"M",dpi,flags,std::numeric_limits<double>::infinity(),true,false).metrics.height));
 }
 int height(std::wstring_view text,unsigned dpi,int width,unsigned flags) {
     return int(std::ceil(cached(text,dpi,flags,std::max(1,width),false,false).metrics.height));
@@ -410,14 +437,14 @@ size_t last_line_start(std::wstring_view text,unsigned dpi,double width) {
     return text.size()-lines.back().length;
 }
 double measure_width(std::wstring_view text,unsigned dpi) {
-    return cached(text,dpi,0,std::numeric_limits<double>::infinity(),true,true).metrics.widthIncludingTrailingWhitespace;
+    return cached(text,dpi,0,std::numeric_limits<double>::infinity(),true,false).metrics.widthIncludingTrailingWhitespace;
 }
 double measure_height(std::wstring_view text,unsigned dpi,double width) {
     return cached(text,dpi,0,std::max(0.0,width),false,false).metrics.height;
 }
 double measure_line_height(unsigned dpi) {
     InlineTextScope plain({});
-    return cached(L"M",dpi,0,std::numeric_limits<double>::infinity(),true,true).metrics.height;
+    return cached(L"M",dpi,0,std::numeric_limits<double>::infinity(),true,false).metrics.height;
 }
 std::vector<Fragment> fragments(std::wstring_view text,unsigned dpi,int width) {
     auto& layout=cached(text,dpi,0,std::max(1,width),false,true);
@@ -431,6 +458,7 @@ std::vector<Fragment> fragments(std::wstring_view text,unsigned dpi,int width) {
     return result;
 }
 std::vector<size_t> clusters(std::wstring_view text) {
+    if (text.empty()) return {0};
     return boundaries(cached(text,96,0,std::numeric_limits<double>::infinity(),true,true));
 }
 // The final line of a bounded probe may be incomplete. Its start is a
@@ -519,6 +547,8 @@ void reveal_editor(HostedEditor& view,layout::Rect bounds,layout::Box paragraph,
 void reset_layout_stats() { layout_counts={}; }
 LayoutStats layout_stats() { return layout_counts; }
 RasterStats last_raster() { return raster_stats; }
+size_t boundary_builds() { return built_boundaries; }
+size_t break_iterator_opens() { return opened_break_iterators; }
 void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::Rect clip,Color color,
     unsigned dpi,const wchar_t* text,bool single,EditorGeometry* editor,unsigned flags,const layout::Box* paragraph_bounds,
     bool viewport_editor,bool page_editor) {
@@ -559,6 +589,11 @@ void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::R
     const Interval all{0,layout.text.size()};
     Intervals visible;
     std::span<const Interval> intervals{&all,1};
+    const auto draw_caret=[&] {
+        if (!editor || !editor->show) return;
+        const int x=int(std::lround(origin_x+caret.x)),y=int(std::lround(origin_y+caret.y));
+        fill(commands,{x,y,x+std::max(1,int(dpi/96)),y+int(std::ceil(caret.metrics.height))},clip,color);
+    };
     if (editor) {
         if (viewport_editor && layout.text.size()>TextPages::page_size) {
             const layout::Box viewport{raster_x,raster_y,raster_x+width,raster_y+height};
@@ -566,6 +601,12 @@ void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::R
             intervals=visible;
         }
         append_stops(layout,editor->stops,origin_x,origin_y,0,intervals);
+        // Keep DirectWrite's aligned caret and reveal geometry, but skip
+        // allocating and scanning a viewport-sized mask without any glyphs.
+        if (layout.text.empty()) {
+            draw_caret();
+            return;
+        }
     }
     const auto ranges=[&](size_t first,size_t last) {
         std::vector<layout::Rect> output;
@@ -606,10 +647,7 @@ void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::R
         else commands.push_back({x,y,x+1,y+1,ink});
     }
     if (hosted && hosted->composing) for (auto r:ranges(hosted->composition_first,hosted->composition_last)) fill(commands,{r.left,r.bottom-1,r.right,r.bottom},clip,color);
-    if (editor && editor->show) {
-        const int x=int(std::lround(origin_x+caret.x)),y=int(std::lround(origin_y+caret.y));
-        fill(commands,{x,y,x+std::max(1,int(dpi/96)),y+int(std::ceil(caret.metrics.height))},clip,color);
-    }
+    draw_caret();
 }
 }
 #endif

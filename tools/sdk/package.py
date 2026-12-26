@@ -11,18 +11,35 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE_ROOTS = ('src/', 'include/', 'bindings/', 'build/', 'tools/', 'tests/', 'docs/', 'demos/', 'examples/', 'web/')
+SOURCE_ROOTS = ('src/', 'include/', 'bindings/', 'build/', 'resources/', 'tools/', 'tests/', 'docs/', 'demos/', 'examples/', 'web/')
+ROOT_FILES = ('LICENSE', 'CMakeLists.txt', 'CMakePresets.json', 'global.json', 'README.md')
 
 def sha(data): return hashlib.sha256(data).hexdigest()
 
 def write(path, value): path.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding='utf-8')
 
+def source_names():
+    if (ROOT / '.git').exists():
+        names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+                                        cwd=ROOT).decode('utf-8').split('\0')
+        return sorted({name for name in names if name.startswith(SOURCE_ROOTS) or name in ROOT_FILES})
+    # Keep --snapshot usable on an extracted source.zip without a Git checkout.
+    generated = {'bin', 'obj', 'node_modules', '__pycache__'}
+    names = [p.relative_to(ROOT).as_posix() for directory in SOURCE_ROOTS for p in (ROOT / directory).rglob('*')
+             if p.is_file() and not generated.intersection(p.relative_to(ROOT).parts)]
+    return sorted(names + list(ROOT_FILES))
+
 def build_inputs():
-    paths = [ROOT / 'CMakeLists.txt']
-    for directory in ('src', 'include', 'build', 'bindings/csharp', 'tools'):
-        paths += [p for p in (ROOT / directory).rglob('*') if p.suffix in ('.cpp', '.c', '.h', '.hpp', '.hlsl', '.cmake', '.in', '.cs', '.csproj')
-                  and not {'bin', 'obj', 'node_modules', '__pycache__'}.intersection(p.relative_to(ROOT).parts)]
-    return {p.relative_to(ROOT).as_posix(): sha(p.read_bytes()) for p in sorted(set(paths)) if p.is_file()}
+    # Use one inventory for both validation and source.zip. Embedded Fleck
+    # resources, icon tables, type catalogs and installed examples are inputs too.
+    result = {}
+    for name in source_names():
+        safe_name(name)
+        path = ROOT / name
+        if not path.is_file(): continue
+        if path.is_symlink() or not path.resolve().is_relative_to(ROOT): raise ValueError(f'External source path: {name}')
+        result[name] = sha(path.read_bytes())
+    return result
 
 def inventory(root):
     result = {}
@@ -66,10 +83,14 @@ def verify(output):
 def create(evidence, output, performance=None):
     result = json.loads((evidence / 'result.json').read_text(encoding='utf-8-sig'))
     if result['status'] != 'passed' or not result.get('files'): raise ValueError('Require passed SDK evidence with installed file hashes')
-    if result.get('buildInputs') != build_inputs(): raise ValueError('Build sources changed after validation')
+    sources = build_inputs()
+    if result.get('buildInputs') != sources: raise ValueError('Build sources changed after validation')
     sdk = Path(result['sdk'])
     if inventory(sdk) != result['files']: raise ValueError('SDK changed after validation')
     if not (sdk / 'share/sunfleck/LICENSE').read_text().startswith('MIT License'): raise ValueError('MIT license is missing')
+    icon_license = 'share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE'
+    if result['files'].get(icon_license) != sources.get('tools/development/fluent-icons/LICENSE') or icon_license not in result['files']:
+        raise ValueError('Missing or mismatched Microsoft Fluent System Icons license')
     output.mkdir(parents=True, exist_ok=False)
     write(output / 'validation.json', result)
     shutil.copyfile(evidence / 'consumers.xml', output / 'consumers.xml')
@@ -81,16 +102,9 @@ def create(evidence, output, performance=None):
     imports = json.loads((evidence / 'pe-dependencies.json').read_text(encoding='utf-8-sig'))
     write(output / 'dependencies.json', imports)
     sdk_files = archive_tree(sdk, output / 'sdk.zip')
-    names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT).decode('utf-8').split('\0')
-    sources = {}
     with zipfile.ZipFile(output / 'source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in sorted(set(names)):
-            if not (name.startswith(SOURCE_ROOTS) or name in ('LICENSE', 'CMakeLists.txt', 'CMakePresets.json', 'README.md')): continue
-            path = ROOT / name
-            if not path.is_file(): continue
-            safe_name(name)
-            if path.is_symlink() or not path.resolve().is_relative_to(ROOT): raise ValueError('External source path')
-            data = path.read_bytes(); sources[name] = sha(data); archive.writestr(name, data)
+        for name in sources:
+            archive.write(ROOT / name, name)
     verify_zip(output / 'source.zip', sources)
     source_identity = sha(json.dumps(sources, sort_keys=True).encode())
     created = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -106,6 +120,13 @@ def create(evidence, output, performance=None):
               'copyrightText': 'NOASSERTION'} for i, (name, digest) in enumerate(sdk_files.items())]
     relationships = [{'spdxElementId': 'SPDXRef-DOCUMENT', 'relationshipType': 'DESCRIBES', 'relatedSpdxElement': package_id}]
     relationships += [{'spdxElementId': package_id, 'relationshipType': 'CONTAINS', 'relatedSpdxElement': file['SPDXID']} for file in files]
+    icon_id = 'SPDXRef-Fluent-System-Icons'
+    packages.append({'SPDXID': icon_id, 'name': '@fluentui/svg-icons', 'versionInfo': '1.1.348',
+                     'downloadLocation': 'https://registry.npmjs.org/@fluentui/svg-icons/-/svg-icons-1.1.348.tgz',
+                     'filesAnalyzed': False, 'licenseDeclared': 'MIT', 'licenseConcluded': 'MIT',
+                     'copyrightText': 'Copyright (c) 2020 Microsoft Corporation',
+                     'comment': 'Selected Regular outlines compiled into Sunfleck libraries. License: ' + icon_license})
+    relationships.append({'spdxElementId': package_id, 'relationshipType': 'CONTAINS', 'relatedSpdxElement': icon_id})
     for index, name in enumerate(sorted({x for entries in imports.values() for x in entries} | {'.NET 10 Runtime'})):
         ref = f'SPDXRef-External-{index}'
         packages.append({'SPDXID': ref, 'name': name, 'downloadLocation': 'NOASSERTION', 'filesAnalyzed': False,

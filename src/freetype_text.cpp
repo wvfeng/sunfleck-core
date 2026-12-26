@@ -1,6 +1,7 @@
 #include "gallery.h"
 #include "inline_text.h"
 #include "harfbuzz_text.h"
+#include "text_trimming.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -364,8 +365,9 @@ Paragraph layout_text(std::wstring_view text, unsigned dpi, int width, bool sing
 #if defined(SUNFLECK_FRIBIDI) || defined(SUNFLECK_SHEENBIDI)
             if (bidi.reorder) { rtl = (bidi.levels[i] & 1) != 0; }
 #endif
+            // A trimmed prefix may end before the next original inline run.
             const auto format_end = run == end ? text.size() :
-                i < run->start ? size_t(run->start) : std::min(text.size(), size_t(run->start) + run->length);
+                std::min(text.size(), size_t(run->start) + (i < run->start ? 0 : run->length));
             auto span_end = i + 1;
             while (span_end < format_end && text[span_end] != L'\n' && text[span_end] != L'\r' &&
                    fonts.face_for(text[span_end], glyph_format) == face) {
@@ -534,7 +536,22 @@ void append_freetype_text(std::vector<FillRectCommand>& commands, layout::Rect b
         return;
     }
     const std::wstring_view text(value);
-    const auto paragraph = layout_text(text, dpi, width, single_line, true);
+    auto paragraph = layout_text(text, dpi, width, single_line, true);
+    if (!editor && paragraph.width > width && paragraph.lines.size() == 1) {
+        const auto trimming = text_trimming::mode(active_text_format(), single_line, false);
+        if (trimming != UI_TEXT_TRIM_NONE) {
+            std::wstring caption;
+            const auto shape = [&](size_t count, bool record) {
+                caption.assign(text.substr(0, count));
+                caption.push_back(L'\u2026');
+                return layout_text(caption, dpi, width, true, record);
+            };
+            const auto count = text_trimming::prefix(text.size(), trimming,
+                [&](size_t offset) { return text_trimming::next(text, offset); },
+                [&](size_t prefix) { return shape(prefix, false).width <= width; });
+            paragraph = shape(count, true);
+        }
+    }
     const auto& stops = paragraph.stops;
     const auto& trailing = paragraph.trailing_stops;
     const auto caret_index = editor ? std::min(editor->index, text.size()) : 0;

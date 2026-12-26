@@ -252,8 +252,10 @@ static int verify(ui_app* app)
     }
     uint32_t width = 0, height = 0;
     const uint8_t* pixels = ui_app_pixels(app, &width, &height);
-    if (!pixels || width != 400 || height != 240 ||
-        pixels[(100 * width + 35) * 4] != 136 ||
+    ui_theme palette;
+    if (!pixels || width != 400 || height != 240 || ui_theme_init(&palette, 0, 0) != UI_OK ||
+        pixels[(100 * width + 35) * 4] != (palette.colors[UI_THEME_CARD] >> 16) ||
+        pixels[(100 * width + 32) * 4] != (palette.colors[UI_THEME_DIVIDER] >> 16) ||
         ui_app_load_fleck(app, valid, sizeof(valid) - 1, &diagnostic) != UI_ERROR_INVALID_STATE) {
         return 5;
     }

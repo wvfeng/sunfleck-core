@@ -96,6 +96,8 @@ void validate_and_cancel()
     form.name = "valid";
     CHECK(label.validation(UI_PROPERTY_TEXT).status == UI_OK);
     app.activateButton();
+    // CanExecuteChanged already removed the running command from hit testing.
+    CHECK(ui_app_activate_button(app.nativeHandle()) == UI_OK);
     auto deadline = std::chrono::steady_clock::now()+3s;
     while (!form.started && std::chrono::steady_clock::now() < deadline) app.poll(1);
     CHECK(form.started && !app.findFleckNode("go").nativeHandle()->is_enabled());

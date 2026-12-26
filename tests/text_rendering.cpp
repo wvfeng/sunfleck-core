@@ -38,7 +38,7 @@ std::string page() {
         const auto label=latin_only?"Latin 14":size?std::to_string(size)+" DIP":"默认字号";
         xml+="<StackPanel Orientation='Horizontal' Padding='0' Spacing='0' Height='44'>"
              "<TextBlock Width='100' Text='"+label+"'/>"
-             "<ToggleButton Id='button"+id+"' Width='320' Height='44' Text='"+text+"'"+style+"/>"
+             "<ToggleButton Id='button"+id+"' Width='320' Height='44' TextAlignment='Left' Padding='4' Text='"+text+"'"+style+"/>"
              "<TextBlock Id='block"+id+"' Margin='16,0,0,0' Width='320' Height='44' Text='"+text+"'"+style+"/>"
              "</StackPanel>";
     }
@@ -157,9 +157,11 @@ void verify(sunfleck::App& app,const Reference& reference,unsigned dpi) {
         const layout::Rect button=app.findFleckNode((std::string("button")+id).c_str()).nativeHandle()->bounds;
         const layout::Rect block=app.findFleckNode((std::string("block")+id).c_str()).nativeHandle()->bounds;
         // Compare the same line box, excluding the button border and padding.
-        const int w=px(300),h=px(30);
-        const int bx=button.left+px(8),by=button.top+(button.bottom-button.top-px(20))/2;
+        const int w=px(300);
+        TextFormatScope font(app.findFleckNode((std::string("button")+id).c_str()).nativeHandle()->resolved_font);
+        const int bx=button.left+px(4),by=button.top+(button.bottom-button.top-text_line_height(dpi))/2;
         const int tx=block.left,ty=block.top+px(4);
+        const int h=std::min(px(30), button.bottom-px(4)-by);
         check(bx>=0 && tx>=0 && by>=0 && ty>=0 && std::max(bx,tx)+w<=int(width) &&
               std::max(by,ty)+h<=int(height),context+" outside image");
         const float em=(size?size:14)*dpi/96.f;
@@ -205,7 +207,7 @@ int main() {
         check(ui_theme_init(&theme,0,0)==UI_OK,"Initialize theme");
         theme.gap=8;
         theme.colors[UI_THEME_TEXT]=0;
-        theme.colors[UI_THEME_BACKGROUND]=theme.colors[UI_THEME_CONTROL]=0xffffff;
+        theme.colors[UI_THEME_BACKGROUND]=theme.colors[UI_THEME_CARD]=0xffffff;
         app.setTheme(theme);
         app.loadFleck(page());
         app.openWindow();

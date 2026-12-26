@@ -1,5 +1,6 @@
 #include "macos_text.h"
 #include "text_format.h"
+#include "text_trimming.h"
 
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
@@ -87,6 +88,7 @@ Paragraph shape(const wchar_t* input, unsigned dpi, unsigned flags, int width, b
     auto* newline = NSCharacterSet.newlineCharacterSet;
     Owned<const __CTTypesetter> typesetter(CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)attributed));
     const bool wrap = !single_line && format.wrapping == UI_TEXT_WRAP;
+    const auto trimming = text_trimming::mode(format, single_line, editing);
     for (NSUInteger start = 0;;) {
         const auto hard = [text rangeOfCharacterFromSet:newline options:0 range:NSMakeRange(start, text.length - start)];
         const NSUInteger end = hard.location == NSNotFound ? text.length : hard.location;
@@ -104,13 +106,24 @@ Paragraph shape(const wchar_t* input, unsigned dpi, unsigned flags, int width, b
                 line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)empty);
             }
             Line shaped{Owned<const __CTLine>(line), start, start + count};
-            if (!editing && format.trimming != UI_TEXT_TRIM_NONE && width > 0 && shaped.width() > width) {
-                auto* ellipsis = [[NSAttributedString alloc] initWithString:@"\u2026" attributes:attributes];
-                Owned<const __CTLine> token(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)ellipsis));
-                shaped.shaped.reset(CTLineCreateTruncatedLine(line, width, kCTLineTruncationEnd, token.get()));
-                if (!shaped.shaped) {
-                    shaped.shaped = std::move(token);
-                }
+            if (trimming != UI_TEXT_TRIM_NONE && width > 0 && shaped.width() > width) {
+                // Keep UTF-16 indices native to Core Text and cut only at
+                // composed sequence boundaries. Shape the sign in context
+                // so the paragraph direction decides its visual edge.
+                const auto shortened = [&](size_t length) {
+                    auto* part = [text substringWithRange:NSMakeRange(start, length)];
+                    auto* caption = [[NSAttributedString alloc] initWithString:[part stringByAppendingString:@"\u2026"]
+                                                                   attributes:attributes];
+                    return Owned<const __CTLine>(CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)caption));
+                };
+                const auto fit = text_trimming::prefix(count, trimming, [&](size_t at) {
+                    const auto range = [text rangeOfComposedCharacterSequenceAtIndex:start + at];
+                    return text_trimming::Cluster{NSMaxRange(range) - start, [text characterAtIndex:start + at]};
+                }, [&](size_t length) {
+                    const auto sample = shortened(length);
+                    return CTLineGetTypographicBounds(sample.get(), nullptr, nullptr, nullptr) <= width;
+                });
+                shaped.shaped = shortened(fit);
             } else if (wrap && format.alignment == UI_TEXT_ALIGN_JUSTIFY && start + count < end) {
                 if (auto* justified = CTLineCreateJustifiedLine(line, 1, width)) {
                     shaped.shaped.reset(justified);

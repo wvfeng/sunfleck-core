@@ -31,7 +31,7 @@ inline constexpr const char* visual_attributes[] = {
     "Spacing", "Padding", "Style", "Template", "ItemContainerStyle", "ItemsSource",
     "ItemModel", "SelectionMode", "SelectedItem", "SelectedItems", "RowDepthPath", "Height",
     "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment",
-    "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon",
+    "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth",
     "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background",
     "BorderBrush", "BorderThickness", "CornerRadius", "CornerMode", "ChildCornerMode", "Visibility",
     "LayoutTransform", "RenderTransform", "RenderTransformOrigin", "Opacity", "TabIndex", "IsFocusScope",

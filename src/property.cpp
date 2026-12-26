@@ -1,5 +1,6 @@
 #include "property.h"
 #include "ui_tree.h"
+#include "command_options.h"
 #include "utf8_text.h"
 #include <algorithm>
 #include <limits>
@@ -7,7 +8,8 @@
 namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
     "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled", "SelectedItems",
-    "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "X1", "Y1", "X2", "Y2", "StrokeThickness", "Fill", "Stroke", "Data", "CommandParameter", "SelectedItem"};
+    "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "X1", "Y1", "X2", "Y2", "StrokeThickness", "Fill", "Stroke", "Data", "CommandParameter", "SelectedItem",
+    "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -20,7 +22,7 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_SELECTED_ITEM; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_IS_EQUAL_WIDTH; }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
@@ -70,6 +72,7 @@ const char* properties::source_name(ui_property_source source) {
 ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_property_descriptor* descriptor) {
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
         !ui_node_kind_is_valid(kind) || !properties::valid(property) ||
+        (property >= UI_PROPERTY_ICON && !command_options::property(kind, property)) ||
         (!devtools::attribute_allowed(kind, names[property]) && property != UI_PROPERTY_DATA_CONTEXT && !(property == UI_PROPERTY_COMMAND && devtools::indexed(kind)))) return UI_ERROR_INVALID_ARGUMENT;
     ui_property_descriptor result{};
     result.struct_size = sizeof(result); result.version = 1; result.property = property; result.name = names[property];
@@ -99,6 +102,7 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
     }
     if (text_format::property(property)) {
         result.kind = text_format::kind(property); result.default_value = text_format::read(default_text_format(),property);
+        if (property == UI_PROPERTY_TEXT_ALIGNMENT) result.default_value.integer = text_format::default_alignment(kind);
         result.flags |= UI_PROPERTY_AFFECTS_RENDER;
         if (text_format::inherits(property)) result.flags |= UI_PROPERTY_INHERITS;
         if (property != UI_PROPERTY_FOREGROUND && property != UI_PROPERTY_TEXT_DECORATIONS) result.flags |= UI_PROPERTY_AFFECTS_MEASURE;
@@ -118,7 +122,21 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         *descriptor = result; return UI_OK;
     }
     switch (property) {
+    case UI_PROPERTY_IS_EQUAL_WIDTH:
+        result.default_value.kind = UI_VALUE_BOOL;
+        result.default_value.integer = kind == UI_TAB_VIEW;
+        result.flags |= UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_ICON: case UI_PROPERTY_OVERFLOW:
+        result.default_value = string(property == UI_PROPERTY_OVERFLOW ? "Auto" : "");
+        result.flags |= UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_APPEARANCE: case UI_PROPERTY_TOOL_TIP: case UI_PROPERTY_ACCESSIBLE_NAME:
+        result.default_value = string(property == UI_PROPERTY_APPEARANCE ? "Default" : "");
+        result.flags |= UI_PROPERTY_AFFECTS_RENDER;
+        break;
     case UI_PROPERTY_SOURCE:
+        if (kind == UI_ICON) result.flags |= UI_PROPERTY_AFFECTS_MEASURE;
         result.default_value = string("");
         result.flags |= UI_PROPERTY_AFFECTS_RENDER;
         break;
@@ -268,6 +286,12 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
         binding_app_dirty(node->owner);
         return UI_OK;
     }
+    if (command_options::property(node->kind, property)) {
+        command_options::assign(*node, property, *value);
+        if (descriptor.flags & UI_PROPERTY_AFFECTS_MEASURE) invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    }
     if (property == UI_PROPERTY_OPACITY) {
         if (!(value->number >= 0 && value->number <= 1)) return UI_ERROR_INVALID_ARGUMENT;
         node->opacity = value->number; binding_app_dirty(node->owner); return UI_OK;
@@ -385,7 +409,9 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
     if (property == UI_PROPERTY_OPACITY) { *value = floating(node->opacity); return UI_OK; }
     if (text_format::property(property)) {
         const auto* owner = text_format::owner(*node,property);
-        *value = text_format::read(owner ? owner->font : default_text_format(),property); return UI_OK;
+        *value = owner ? text_format::read(owner->font,property) : descriptor.default_value;
+        if (!owner && property==UI_PROPERTY_TEXT_ALIGNMENT) value->integer=text_format::default_alignment(*node);
+        return UI_OK;
     }
     if (visual_state::property(property)) {
         *value = {}; value->kind = visual_state::kind(property);
@@ -412,14 +438,25 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
             break;
         }
         case UI_PROPERTY_DATA: result.string = node->geometry ? node->geometry->data.c_str() : ""; break;
-        case UI_PROPERTY_SOURCE: result.string = node->image_source.c_str(); break;
+        case UI_PROPERTY_ICON: result.string = node->icon_name.c_str(); break;
+        case UI_PROPERTY_APPEARANCE: result.string = node->appearance.data(); break;
+        case UI_PROPERTY_OVERFLOW: result.string = node->overflow_mode.data(); break;
+        case UI_PROPERTY_IS_EQUAL_WIDTH: result.integer = node->equal_width; break;
+        case UI_PROPERTY_ACCESSIBLE_NAME: result.string = node->accessible_name.c_str(); break;
+        case UI_PROPERTY_TOOL_TIP:
+            node->property_text = utf8_text::encode(node->tool_tip); result.string = node->property_text.c_str(); break;
+        case UI_PROPERTY_SOURCE: result.string = node->kind == UI_ICON ? node->icon_name.c_str() : node->image_source.c_str(); break;
         case UI_PROPERTY_COMMAND_PARAMETER:
             if (node->command_parameter) result = node->command_parameter->value;
             break;
         case UI_PROPERTY_SELECTED_ITEM:
-            if (node->items_source && node->selected_identity)
-                for (const auto& row : node->items_source->collection->items)
+            if (node->items_source && node->selected_identity) {
+                const auto& rows = node->items_source->collection->items;
+                const auto index = node->table ? node->table->source_index(node->value) : node->value;
+                if (index < rows.size() && rows[index].identity == node->selected_identity) result.model = rows[index].model;
+                else for (const auto& row : rows)
                     if (row.identity == node->selected_identity) { result.model = row.model; break; }
+            }
             break;
         case UI_PROPERTY_SELECTED_ITEMS:
             result.model = nullptr;
@@ -473,6 +510,12 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
     if (visual_layout::property(property)) {
         auto layout = node.layout;
         return visual_layout::set(layout, property, value) && visual_layout::valid(layout) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    }
+    if (command_options::property(node.kind, property)) {
+        if (!command_options::valid(property, value)) return UI_ERROR_INVALID_ARGUMENT;
+        if (property == UI_PROPERTY_ICON && *value.string && !node.children.empty() && !node.component)
+            return UI_ERROR_INVALID_STATE;
+        return UI_OK;
     }
     switch (property) {
     case UI_PROPERTY_OVERLAY_OPACITY: return value.number >= 0 && value.number <= 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
@@ -590,7 +633,9 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
     }
     const bool needsApply = text_format::property(property) || (property >= UI_PROPERTY_X1 && property <= UI_PROPERTY_Y2) || (decoded ? node->display_text() != *decoded : !property_values::equal(current, effective)) ||
         (property == UI_PROPERTY_TEXT && node->text_source && precedence == UI_PRECEDENCE_LOCAL) ||
-        (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && !node->layout.horizontal_set && selected);
+        (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && !node->layout.horizontal_set && selected) ||
+        // Explicit zero removes the density inset, clearing it restores that inset.
+        (property == UI_PROPERTY_PADDING && (node->kind == UI_BUTTON || node->kind == UI_TOGGLE_BUTTON));
     if (!needsApply) return UI_OK;
     struct Guard {
         ui_node& node; bool property, binding;
@@ -648,6 +693,7 @@ ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence 
         auto fallback = descriptor.default_value;
         if (!selected && text_format::property(property)) {
             if (const auto* parent = text_format::owner(*node,property,true)) fallback = text_format::read(parent->font,property);
+            else if (property==UI_PROPERTY_TEXT_ALIGNMENT) fallback.integer=text_format::default_alignment(*node);
         }
         const auto& effective = selected ? selected->value : fallback;
         const bool selectedInput = input && selected && next.values.rbegin()->first == precedence;
@@ -712,6 +758,10 @@ ui_result properties::set_metric_pair(ui_node& node, ui_property first, double f
             }
             binding_detach(node, keys[i]); written(node, keys[i]);
         }
+        if (node.kind == UI_BUTTON) {
+            invalidate_layout(node,UI_PROPERTY_AFFECTS_MEASURE);
+            changed = true;
+        }
         if (changed) binding_app_dirty(node.owner);
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -724,7 +774,7 @@ ui_result properties::update_triggers(ui_node& node) {
         targets.set(properties::canonical(trigger.property));
         if (!trigger.data_path.empty() && !trigger.data_matches) continue;
         const auto matches = [&](const auto& condition) {
-            if (condition.first == UI_PROPERTY_IS_ENABLED) return node.is_enabled() == condition.second;
+            if (condition.first == UI_PROPERTY_IS_ENABLED) return unsigned(node.is_enabled()) == condition.second;
             ui_binding_value actual{};
             return ui_node_get_property(&node,condition.first,&actual) == UI_OK && actual.integer == condition.second;
         };
@@ -748,6 +798,13 @@ static ui_result update_enabled_triggers(ui_node& node) {
     for (auto* child : node.children)
         if (auto status = update_enabled_triggers(*child); status != UI_OK) return status;
     return UI_OK;
+}
+void ui_node::set_command_enabled(bool next) {
+    if (next == command_enabled) return;
+    command_enabled = next;
+    if (!next && visible.right > visible.left && visible.bottom > visible.top) reconcile_input_state(*this);
+    binding_app_error(owner, update_enabled_triggers(*this));
+    binding_app_dirty(owner);
 }
 static ui_result set_or_clear_layer(ui_node* node, ui_property property, ui_value_precedence precedence, const ui_binding_value* value) {
     auto status = change_layer(node,property,precedence,value);
@@ -781,7 +838,9 @@ ui_result ui_node_get_base_property(ui_node* node, ui_property property, ui_bind
     if (!base && property == UI_PROPERTY_DATA_CONTEXT) return ui_node_get_property(node, property, value);
     if (!base && text_format::property(property)) {
         const auto* parent = text_format::owner(*node,property,true);
-        *value = text_format::read(parent ? parent->font : default_text_format(),property); return UI_OK;
+        *value = parent ? text_format::read(parent->font,property) : descriptor.default_value;
+        if (!parent && property==UI_PROPERTY_TEXT_ALIGNMENT) value->integer=text_format::default_alignment(*node);
+        return UI_OK;
     }
     *value = base ? base->value : descriptor.default_value;
     return UI_OK;

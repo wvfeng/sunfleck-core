@@ -31,6 +31,8 @@ struct ThemeShape {
     ui_corner_mode popup_child_mode = UI_CORNER_INHERIT;
     ui_corner_mode card_child_mode = UI_CORNER_INHERIT;
     ui_corner_mode app_corner_mode = UI_CORNER_INHERIT;
+    // Per-render system accessibility setting. Never stored in a theme file.
+    bool high_contrast = false;
     bool operator==(const ThemeShape&) const = default;
 };
 

@@ -1,10 +1,95 @@
 # SDK 迁移
 
-当前契约为 **SDK 1.2.3 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+当前契约为 **SDK 1.3.0 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
 
-从 1.2.2 升级时，Windows TextBox 对超长单行和无硬换行的多行文本分块塑形，保留原文 UTF-16 位置。应用无须手动插入换行或修改控件声明。
+沿用 1.2.3 的 Windows TextBox 分块排版。超长单行和无硬换行的多行文本仍使用原文 UTF-16 位置。应用无须手动插入换行或修改声明。
 
-从 1.2.1 升级时，Windows TextBox 使用可见区域分配栅格缓冲，修复在 ScrollView 中显示超长文本时的 UI_ERROR_PLATFORM。原有 TextBox 和 TextBlock 的用法不变。
+## 从 1.2.x 升级到 1.3.0
+
+旧 v16 页面可在新版运行库加载。即使页面没有重编译，未指定的默认外观也会更新。使用 `ToggleButton.Padding`、`Icon.Source`、命令属性或 `CommandBar` 时，需同时升级编译器、运行库、头文件、类型目录和托管程序集。旧版的 API 握手无法识别所有新增属性，旧版编译器及运行库也不支持新页面。旧 `UI_ICON` 编号 28、位图设置函数和 Dock 的文字 `Icon` 语义保留。新增节点、属性及宿主按键均追加编号。
+
+### 命令与排版
+
+- 单次执行用 `Button`，保持状态用 `ToggleButton` 或 `Switch`，切换内容页面用 `TabView`。普通按钮使用中性底色和边框。键盘焦点有独立描边，选中标记在聚焦时仍可见。使用原生 `Appearance` 无需加载额外字典。现有 `SfAction`、`SfQuietAction` 可以继续使用。显式模板负责自己的外观，若要采用原生配色，请移除接管外观的模板。
+- `TextAlignment` 只在 Button、ToggleButton 以及代替它们显示纯文本的模板呈现器上默认居中。显式值、绑定、样式及祖先显式对齐仍按原有优先级工作。恢复旧版左侧排版可写 `TextAlignment="Left"`。这与改变控件槽位的 `HorizontalAlignment` 相互独立。
+- 在内置 Normal / Compact 密度下，原生命令的自然最小宽度为 64 / 56，基准高度为 36 / 28，左右默认各留 12 / 8，上下各留 4 / 2，单位为逻辑像素。字号变大时高度可增长。显式 `Padding` 按统一数值替代默认留白，零值也生效。清除属性恢复主题留白。读取未设置的标量 Padding 仍返回 0，主题留白仅参与原生布局。模板根负责模板内的 Padding。
+- 原生图文按钮默认整体居中。图标在 Normal / Compact 密度下为 20 / 16，纯图标按钮为 36 × 36 / 28 × 28。图文同时出现时才留 6 / 4 的间隔。设置 `FlowDirection="RightToLeft"` 时图标排在文字右侧。多元素组合可继续嵌套横向 StackPanel，子元素显式对齐优先。
+- 有限宽度的 Flex 仍按 Width 或 MinWidth 起算，剩余空间按 Weight 分配。两项同权且基础宽度相同时仍然等宽。内容宽度的命令组使用横向 StackPanel，需要填满槽位时显式写 `HorizontalAlignment="Stretch"`。还原旧的自然宽度下限可设置 `MinWidth="96"`。检查固定窄宽度、缩放、长译文和自定义模板，更新截图基线。
+
+```xml
+<StackPanel Orientation="Horizontal" Spacing="8">
+  <Button Content="停止"/>
+  <Button>
+    <StackPanel Orientation="Horizontal">
+      <Image Source="app.refresh" Stretch="Uniform"/>
+      <Label Text="刷新"/>
+    </StackPanel>
+  </Button>
+  <ToggleButton Text="固定" Value="true"/>
+</StackPanel>
+```
+
+### 页签、单行文字与数据表
+
+`TabView` 的 `IsEqualWidth` 默认为 `true`，已有页签继续等分。`CommandBar` 的同名属性仍默认为 `false`。`Flex` 的权重规则没有变化。下面的写法让页签按标题或模板内容确定宽度。
+
+```xml
+<TabView IsEqualWidth="false" Spacing="8">
+  <TabItem Text="概览"><TextBlock Text="服务状态"/></TabItem>
+  <TabItem Text="运行日志与诊断信息"><TextBlock Text="暂无记录"/></TabItem>
+  <TabItem Text="设置" Width="80"/>
+</TabView>
+```
+
+- 宽度充足时，页签不会平分尾部空白。窗口变窄时，先限制长标题的可用宽度，空间允许时保留指定宽度和最小宽度。若这些下限已超过整栏宽度，退回等分并按槽位裁切。保留完整文本、选择索引和点击身份。过窄时可能只能看到省略号，应用可设置窗口最小宽度。完整示例见安装包的 `share/sunfleck/examples/content-tabs.fleck`。
+- 该属性复用 `UI_PROPERTY_IS_EQUAL_WIDTH`。C 使用 `ui_TabView_IsEqualWidthProperty.target`，C++ 使用 `sunfleck::elements::TabView::IsEqualWidthProperty.target`，C# 使用 `TabView.IsEqualWidth`。含此属性的 TabView 要配套升级编译器、运行库和类型目录。
+- 常规单行标签与页签在溢出时按字符删节。可显式使用 `TextTrimming="None"` 保留裁切，或使用 `WordEllipsis` 按词删节。长段落请用 `TextBlock`。编辑器保留文本及光标边界。不同平台的字体、换行及分词边界可能不同。FreeType 的单行路径识别常见组合符、变体选择符和 emoji 序列，不能替代完整的 Unicode 分词器。
+- DataGrid 的 Auto 列使用本次生成的视口行和少量预取行。滚动时宽度仍可变化，离开横向视口的列保留已有宽度。需要固定宽度时可指定像素值。层级占位随数据顺序和深度快照更新。
+- 共享尺寸 Grid 的尺寸在成员、折叠状态和测量依赖不变时复用。检查器详细快照 `layoutWork` 的前五个计数仍为累计值。新字段 `constraintWidthPx`、`measuredWidthPx`、`measuredHeightPx`、`naturalWidthPx`、`naturalHeightPx`、`slotPx` 为当前有效的设备像素值，缺失、无穷或不适用时为 `null`。`slotPx` 依次记录左、上、右、下边缘。`dpi` 和 `widthDependent` 标示测量环境。查询本身不会执行测量。
+
+### 内置图标和命令外观
+
+```xml
+<StackPanel Spacing="12">
+  <Icon Source="Warning" AccessibleName="待处理警告"/>
+  <CommandBar AccessibleName="文件命令" Text="更多命令" Spacing="8">
+    <Button Icon="Save" Content="保存" Appearance="Primary" Overflow="Never"/>
+    <Button Icon="Refresh" AccessibleName="刷新列表" ToolTip="刷新列表"/>
+    <Separator/>
+    <ToggleButton Icon="Pin" Text="固定"/>
+    <Button Icon="Settings" Content="设置" HorizontalAlignment="Right"/>
+    <Button Icon="Delete" Appearance="Danger" Content="删除" Overflow="Always"/>
+  </CommandBar>
+</StackPanel>
+```
+
+| Appearance | 常规状态及用途 |
+|---|---|
+| Default | 中性底色与可见轮廓，适合多数命令 |
+| Primary | 强调色填充，标明主要操作 |
+| Secondary | 强调色轮廓和文字，适合辅助操作 |
+| Subtle | 弱化背景，悬停或按下时显示反馈 |
+| Transparent | 透明底色和强调文字 |
+| Danger | 用危险色突出破坏性操作，是否需要确认由业务决定 |
+
+`Appearance` 不改变单次执行和切换语义。停止任务不会自动使用危险色。紧凑尺寸沿用主题密度。自定义前景色时应重新检查深浅色及禁用态对比度。
+
+- `Icon.Source`、`Button.Icon` 和 `ToggleButton.Icon` 共用名称表，区分大小写。可以绑定字符串，例如 `Source="{Binding StatusIcon}"`。空字符串移除图标。未知内置名在编译时报告错误，运行时写入失败保留原值。自定义图片使用 `ui_app_register_image_rgba` 注册完整的 `app:Brand` 键并以同名引用，保留其原色。
+- 使用 `Button.Icon` 时，正文可用字符串 `Content` 或 `Text`。需要视觉子树或 ContentTemplate 时，移除便捷属性并在子树内放置 `Icon`。现有 `ui_node_set_image_rgba` 仍可给 `UI_ICON` 设置位图，设置位图会覆盖当前具名图标。
+- 为纯图标按钮填写本地化的 `AccessibleName`。命令名称依次采用显式名称、正文、可见内容中的标签、悬停提示和图标名。装饰性 `Icon` 不参与键盘焦点。独立图标需要读屏时请设置名称。`ToolTip` 是单行悬停提示，现有锚定的 Tooltip 优先。
+- `CommandBar` 接受 Button、ToggleButton 和 Separator。默认按内容排布，`IsEqualWidth="true"` 使用最宽主栏候选命令的槽宽。第一个 `HorizontalAlignment="Right"` 命令及其后续命令组成右侧分区。旧 ToolBar、Flex 的分配策略保持不变。
+- 默认 `Overflow="Auto"` 从末尾逐项收纳。`Always` 固定放入菜单，`Never` 留在主栏。极窄窗口会裁切保留项，请根据重要命令的最小尺寸给容器留出空间。弹出菜单复用原节点和命令，保持禁用、选中及绑定状态。通过 `CommandBar.Text` 本地化更多按钮名称。
+- Tab 将命令栏作为一个停靠点。方向键在当前区域移动，Home / End 到首末项。聚焦更多按钮后按上、下方向键或激活键打开。Enter 或空格激活，Esc 关闭并返回更多按钮。菜单过高可滚动。使用宿主 API 时传入 `UI_HOST_HOME`、`UI_HOST_END` 或 C# 的 `HostedKey.Home`、`HostedKey.End`。
+
+在 C 中可用 `ui_node_set_property` 设置 `UI_PROPERTY_ICON`、`UI_PROPERTY_APPEARANCE` 等字符串属性。C++ 类型目录提供 `sunfleck::elements::Button::IconProperty.target`。C# 直接使用 `new Sunfleck.Elements.Button(app) { Icon = "Save", Appearance = "Primary" }`。各语言可运行示例见安装目录的 `share/sunfleck/examples`。
+
+### 输入和选择
+
+- 直接命令与路由命令在切换值、写回模型和执行操作前检查可执行状态。条件变化后应通知命令系统重新查询。模态对话框限制后台快捷键和辅助功能操作。编辑提交引起焦点切换时，Enter 抬起不会再次激活新焦点。
+- 虚拟列表和表格的键盘移动按全局行索引定位，排序后按身份保留选择。多选表格中方向键移动焦点，激活键切换成员。显式清空单选后滚动仍保持空选择。
+- ScrollView 在 DPI 变化时保持逻辑偏移并受新滚动范围约束。滚动范围只包含项目间距。依赖原末尾空隙的页面可给末项增加 Margin。
+
+## 更早版本
 
 从 1.2.0 升级时请成套替换头文件、库和 fleckc。C++ 异步命令使用新增的 `ui_command_set_started` 入口，旧版原生库未导出该符号。旧版非模板 `sunfleck::RelayCommand` 继续可用，强类型命令在 `sunfleck::mvvm` 命名空间下。重新生成绑定头后可在编译错误中看到 SFCPP 代码及 Fleck 源位置。
 
@@ -13,7 +98,7 @@
 ## 重建顺序
 
 1. 使用同一源码候选重建并安装原生库、头文件、C# 程序集、fleckc、组件生成器和开发工具。
-2. 原生消费者使用 `find_package(Sunfleck 1.2.2 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
+2. 原生消费者使用 `find_package(Sunfleck 1.3.0 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
 3. 重新导出组件元数据并编译页面，更新 `.flkb`、生成 C/C++ 页面和内嵌组件资源。只重新链接旧生成页面不够。
 4. 重新编译应用并成套部署托管与原生产物。独立 Demos 的私有 SDK 和开发工具也需更新。
 5. 从安装后的 SDK 验证三语言消费，记录实际源码、库和资源身份；不要沿用旧候选的通过结论。
@@ -67,3 +152,7 @@ Windows 原生窗口向 UI Automation 提供控件名称、角色、焦点、屏
 ```
 
 原生应用在指针事件中调用 `ui_node_start_drag`，用 `ui_node_set_drop_handler` 注册接收的格式。C++ 对应 `Node::startDrag` 和 `setDropHandler`，C# 对应 `Node.StartDrag` 和 `SetDropHandler`。Windows OLE 支持复制 UTF-8 文本、多个文件路径，以及仅供同一应用使用的 64 位对象标识。C 回调中的路径和文本在回调期间有效。取消或未成功投放时 C 返回 `UI_CANCELLED`，C++ 和 C# 返回 false。使用拖放的宿主应在 STA 线程创建 Windows 原生窗口。
+
+1.3.0 按需注册原生拖放。开窗时已有接收目标的窗口会注册 OLE。开窗后添加的 `AllowDrop` 或接收处理器在渲染该树的 Poll 返回前生效。仅发起拖放的窗口在首次发起时初始化。宿主如需自行使用 COM，应显式初始化自己的线程，不能依赖普通窗口隐式初始化 OLE。
+
+通过启动令牌连接 Inspector 时仍立即检查授权。普通应用的按进程附加检查从首轮 Poll 起约 750 ms 后开始，后续轮询间隔不变。

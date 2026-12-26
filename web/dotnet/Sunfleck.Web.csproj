@@ -27,6 +27,7 @@
     <Content Include="../../web/message.txt" Link="wwwroot/message.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(SunfleckWebFont)" Link="wwwroot/font.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(SunfleckBidiLicense)" Condition="Exists('$(SunfleckBidiLicense)')" Link="wwwroot/SheenBidi-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../tools/development/fluent-icons/LICENSE" Link="wwwroot/Microsoft-Fluent-System-Icons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CheckSunfleckWebInputs" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(SunfleckNativeLibrary)')" Text="Build the core with the .NET Emscripten toolchain first; see docs/web.md." />

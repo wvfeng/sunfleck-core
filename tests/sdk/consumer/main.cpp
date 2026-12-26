@@ -1,4 +1,5 @@
 #include <sunfleck/property_model.hpp>
+#include <sunfleck/elements.hpp>
 #include <fstream>
 #include <stdexcept>
 class Counter {
@@ -13,6 +14,14 @@ int main(int argc, char** argv)
     std::ifstream file(argv[1]);
     std::string xml{std::istreambuf_iterator<char>(file), {}};
     sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::elements::TabView tabs(app);
+    if (!tabs.node().propertyValue(tabs.IsEqualWidthProperty.target).integer) return 3;
+    sunfleck::elements::ToggleButton pin(app);
+    ui_binding_value symbol{};
+    symbol.kind = UI_VALUE_STRING;
+    symbol.string = "Pin";
+    pin.node().setPropertyValue(pin.IconProperty.target, symbol);
+    if (std::string(pin.node().propertyValue(pin.IconProperty.target).string) != "Pin") return 2;
     sunfleck::PropertyModel rows(app);
     rows.enableTextCollection();
     const char* labels[] = {"first", "second"};

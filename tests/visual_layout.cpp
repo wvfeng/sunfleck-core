@@ -223,6 +223,67 @@ static void grid_tracks() {
                 grid.nativeHandle()->grid.columns.size()==2,"Invalid tracks preserve both axes");
     }
 }
+static void content_tabs() {
+    const std::string xml = R"(<Window xmlns="urn:sunfleck:v1" Width="900" Height="300">
+      <StackPanel Spacing="0">
+        <TabView Id="tabs" IsEqualWidth="false" Spacing="4">
+          <TabItem Id="one" Text="详情"><Button Id="inside" Content="OK"/></TabItem>
+          <TabItem Id="two" Text="Long configuration title" FontSize="22"/>
+          <TabItem Id="gone" Text="Hidden" Visibility="Collapsed"/>
+          <TabItem Id="three" Text="Logs" Width="52"/>
+        </TabView>
+        <TabView Id="old"><TabItem Id="x" Text="X"/><TabItem Id="y" Text="Long title"/></TabView>
+      </StackPanel>
+    </Window>)";
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    require(fleck::parse(xml,page,diagnostic),diagnostic.message);
+    const auto compiled = fleck::compile_resource(page);
+    for (bool binary : {false,true}) {
+        sunfleck::App app(UI_SOFTWARE,true);
+        if (binary) require(ui_app_load_fleck_resource(app.nativeHandle(),compiled.data(),compiled.size(),&diagnostic)==UI_OK,diagnostic.message);
+        else app.loadFleck(xml);
+        app.openWindow();
+        auto tabs=app.findFleckNode("tabs");
+        auto* a=app.findFleckNode("one").nativeHandle();
+        auto* b=app.findFleckNode("two").nativeHandle();
+        auto* c=app.findFleckNode("three").nativeHandle();
+        const auto width=[](ui_node* n) { return n->visible.right-n->visible.left; };
+        const auto resize=[&](int w,unsigned dpi) {
+            require(ui_host_resize(app.nativeHandle(),w,480,dpi)==UI_OK,"Tab resize");
+            app.poll(0);
+        };
+        for (unsigned dpi : {96u,120u,144u,192u}) {
+            resize(1400,dpi);
+            require(!tabs.nativeHandle()->equal_width && app.findFleckNode("old").nativeHandle()->equal_width &&
+                std::abs(width(app.findFleckNode("x").nativeHandle())-width(app.findFleckNode("y").nativeHandle()))<=1,
+                "TabView preserves equal headers by default");
+            require(width(a)>0 && width(a)<width(b) && width(c)==int(52*dpi/96) &&
+                c->bounds.right<tabs.nativeHandle()->bounds.right,"Content headers use intrinsic or explicit widths");
+            const int original=width(a);
+            resize(210*dpi/96,dpi);
+            require(width(a)>0 && width(a)<=original+1 && width(b)>0 && width(c)==int(52*dpi/96) &&
+                a->visible.right<=b->visible.left && b->visible.right<=c->visible.left &&
+                c->visible.right<=tabs.nativeHandle()->bounds.right,"Narrow header slots stay ordered and clipped");
+            require(app.findFleckNode("inside").nativeHandle()->bounds.top >= a->bounds.bottom,
+                    "Large title leaves space for selected content");
+            const int x=(b->visible.left+b->visible.right)/2, y=(b->visible.top+b->visible.bottom)/2;
+            require(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK &&
+                ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK,"Tab click");
+            app.poll(0);
+            require(tabs.value()==1,"Clipped header invokes original tab");
+            tabs.setValue(0);
+            resize(1400,dpi);
+            app.findFleckNode("one").setText("Details and properties"); app.poll(0);
+            require(width(a)>original,"Relocalizing a tab updates the header cache");
+            app.findFleckNode("one").setText("详情");
+        }
+        tabs.clearProperty(UI_PROPERTY_IS_EQUAL_WIDTH);
+        app.poll(0);
+        require(tabs.nativeHandle()->equal_width,"Tab reset restores type-specific default");
+    }
+}
+
 static void shared_grid_sizes() {
     const std::string xml = "<Window xmlns='urn:sunfleck:v1'><StackPanel Spacing='0'>"
         "<Grid Id='first' ColumnDefinitions='Auto@Label,*' RowDefinitions='Auto@Field' Spacing='0'><Border Width='18' Height='10'/><Border Id='one' Grid.Column='1'/></Grid>"
@@ -247,6 +308,27 @@ static void shared_grid_sizes() {
                     bounds.left == two.nativeHandle()->layout_cache.arranged.left, "Shared column uses largest member");
             require(bounds.bottom - bounds.top == 21.*dpi/96, "Shared row uses largest member");
         }
+        const auto rev = first.nativeHandle()->layout_cache.invalidations;
+        const auto work = first.nativeHandle()->layout_cache.measures;
+        one.setEnabled(false); app.poll(0);
+        one.setEnabled(true); app.poll(0);
+        require(first.nativeHandle()->layout_cache.invalidations==rev &&
+            first.nativeHandle()->layout_cache.measures==work,"Appearance changes reuse shared Grid measurements");
+        const auto snapshot = app.debugSnapshot();
+        require(snapshot.find("\"constraintWidthPx\":")!=std::string::npos &&
+                snapshot.find("\"naturalWidthPx\":")!=std::string::npos &&
+                snapshot.find("\"slotPx\":[")!=std::string::npos &&
+                first.nativeHandle()->layout_cache.measures==work, "Inspector must not cause measurement");
+        app.findFleckNode("wide").setWidth(49);
+        app.poll(0);
+        require(one.nativeHandle()->bounds.left-first.nativeHandle()->bounds.left==98,"Changed member expands group");
+        ui_binding_value hide{}; hide.kind=UI_VALUE_ENUM; hide.integer=UI_COLLAPSED;
+        second.setPropertyValue(UI_PROPERTY_VISIBILITY,hide);
+        app.poll(0);
+        require(one.nativeHandle()->bounds.left-first.nativeHandle()->bounds.left==36,"Collapsed member releases space");
+        second.clearProperty(UI_PROPERTY_VISIBILITY);
+        app.poll(0);
+        require(one.nativeHandle()->bounds.left-first.nativeHandle()->bounds.left==98,"Restored member rejoins group");
         second.setSharedSizeGroup(UI_HORIZONTAL, 0, "");
         app.poll(0);
         require(one.nativeHandle()->bounds.left-first.nativeHandle()->bounds.left == 36, "Removing member shrinks group");
@@ -565,6 +647,17 @@ static void two_axis_scroll() {
     require(view->horizontal_offset > 0 && view->offset > 0 &&
             target.nativeHandle()->visible.right == target.nativeHandle()->bounds.right &&
             target.nativeHandle()->visible.bottom == target.nativeHandle()->bounds.bottom, "BringIntoView reveals both axes");
+    scroll.scrollTo(54.25,60.5);
+    for (unsigned dpi : {144u,120u,192u,96u}) {
+        double left = 0, top = 0;
+        require(ui_host_resize(app.nativeHandle(), 640, 400, dpi) == UI_OK, "Move viewport to a different DPI");
+        require(ui_scroll_get_offset(view,&left,&top)==UI_OK && left==54.25 && top==60.5,
+                "Logical scroll offsets stay valid before layout");
+        app.poll(0);
+        require(ui_scroll_get_offset(view,&left,&top)==UI_OK && left==54.25 && top==60.5 &&
+                view->horizontal_offset==54.25*dpi/96 && view->offset==60.5*dpi/96,
+                "Both axes preserve fractional logical offsets across DPI changes");
+    }
     scroll.setScrollPolicies(UI_SCROLL_HIDDEN,UI_SCROLL_DISABLED);
     scroll.scrollTo(55.5,60); app.poll(0);
     require(view->offset == 0 && view->horizontal_offset == 55.5 && view->horizontal_bar.right == 0, "Hidden axis scrolls and disabled axis resets");
@@ -680,7 +773,7 @@ static void fractional_scroll() {
     for (unsigned dpi : {96u,144u,192u}) {
         ui_node root{nullptr,UI_SCROLL_VIEW}, child{nullptr,UI_TEXT_BLOCK};
         root.spacing=0;root.children={&child};child.parent=&root;child.height=70.25;
-        auto style=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);style.gap=0;
+        auto style=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
         const int height=50*dpi/96;
         auto draw=[&] {
             std::vector<FillRectCommand> commands;
@@ -697,6 +790,8 @@ static void fractional_scroll() {
         require(root.offset==limit,"Scroll clamps to exact content edge without ceil overscroll");
         require(child.bounds.bottom==height,"Final child edge meets viewport at maximum scroll");
         require(root.scrollbar_thumb.bottom==root.scrollbar.bottom,"Thumb reaches final track edge");
+        child.height=50;draw();
+        require(root.scroll_limit==0 && root.scrollbar.bottom==0,"Exactly fitting content has no trailing theme gap");
         child.height=10;draw();
         require(root.offset==0 && root.scroll_limit==0,"Shrinking content clears fractional scroll state");
     }
@@ -967,8 +1062,290 @@ static void expander_layout_and_input() {
         "Expander collapse restores the original layout");
 }
 
+static void command_bar_overflow() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    constexpr auto source = R"(<Window xmlns="urn:sunfleck:v1">
+        <StackPanel Id="root" IsFocusScope="true" Spacing="4">
+          <CommandBar Id="bar" Padding="4" Spacing="4" Text="更多命令">
+            <Button Id="keep" Content="Save" Width="80" Overflow="Never"/>
+            <Separator/>
+            <Button Id="disabled" Content="Print" Width="80" IsEnabled="false"/>
+            <ToggleButton Id="pin" Text="Pin" Width="80"/>
+            <Button Id="last" Content="Last" Width="80" HorizontalAlignment="Right"/>
+            <Button Id="extra" Content="Extra" Width="80" Overflow="Always"/>
+          </CommandBar>
+          <Button Id="after" Content="After"/>
+          <CommandBar Id="equal" Spacing="0" IsEqualWidth="true">
+            <Button Id="short" Content="S"/><Button Id="long" Content="A longer label"/>
+          </CommandBar>
+        </StackPanel></Window>)";
+    fleck::Page page;
+    ui_fleck_diagnostic diagnostic{};
+    require(fleck::parse(source,page,diagnostic),diagnostic.message);
+    const auto binary = fleck::compile_resource(page);
+    auto* host = app.nativeHandle();
+    require(ui_app_load_fleck_resource(host,binary.data(),binary.size(),&diagnostic)==UI_OK,diagnostic.message);
+    app.openWindow();
+    const auto get = [&](const char* id) { return app.findFleckNode(id).nativeHandle(); };
+    auto* bar = get("bar");
+    auto* pin = get("pin");
+    auto* extra = get("extra");
+    const auto resize = [&](unsigned width,unsigned height,unsigned dpi) {
+        require(ui_host_resize(host,width*dpi/96,height*dpi/96,dpi)==UI_OK,"CommandBar resize");
+        app.poll(0);
+    };
+    const auto key = [&](ui_host_key k) {
+        require(ui_host_key_event(host,k,0)==UI_OK,"CommandBar keyboard");
+        app.poll(0);
+    };
+    const auto focused = [&] {
+        ui_node* result = nullptr;
+        require(ui_node_get_logical_focus(get("root"),&result)==UI_OK,"CommandBar logical focus");
+        return result;
+    };
+    const auto click = [&](layout::Rect r) {
+        const int x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
+        require(ui_host_pointer(host,UI_POINTER_DOWN,x,y)==UI_OK &&
+                ui_host_pointer(host,UI_POINTER_UP,x,y)==UI_OK,"CommandBar pointer");
+        app.poll(0);
+    };
+    int calls = 0;
+    require(ui_node_set_action(extra,[](ui_node*,void* count){++*static_cast<int*>(count);},&calls)==UI_OK,
+            "Overflow keeps original action target");
+    for (unsigned dpi : {96u,120u,144u,192u}) {
+        resize(760,420,dpi);
+        require(!pin->in_overflow && extra->in_overflow && !extra->visible.right &&
+                get("last")->bounds.left > pin->bounds.right+100 &&
+                get("last")->bounds.right <= bar->viewport.left,"CommandBar trailing group and Always");
+        const auto a=get("short")->bounds, b=get("long")->bounds;
+        require(std::abs((a.right-a.left)-(b.right-b.left))<=1 && a.right==b.left,"Equal command slots");
+        require(ui_node_focus(pin)==UI_OK,"Focus inline pin");
+        resize(196,420,dpi);
+        require(!get("keep")->in_overflow && pin->overflow_hidden() && focused()==bar,
+                "Auto overflow redirects focus to More");
+        require(ui_node_focus(pin)==UI_ERROR_INVALID_STATE,"Closed commands cannot receive focus");
+        key(UI_HOST_DOWN);
+        require(bar->expanded && focused()==pin && pin->visible.top>=bar->bounds.bottom-5*int(dpi)/96,
+                "Open menu and skip disabled command");
+        key(UI_HOST_DOWN);
+        require(focused()==get("last"),"Arrow traverses original order");
+        key(UI_HOST_END);
+        require(focused()==extra,"End reaches last overflow command");
+        key(UI_HOST_HOME);
+        require(focused()==pin,"Home skips disabled overflow commands");
+        key(UI_HOST_ESCAPE);
+        require(!bar->expanded && focused()==bar && !pin->visible.right,"Escape restores More");
+        key(UI_HOST_ACTIVATE);
+        const auto previous=pin->value;
+        key(UI_HOST_ACTIVATE);
+        require(!bar->expanded && focused()==bar && pin->value!=previous,"Overflow toggle acts once");
+        key(UI_HOST_TAB);
+        require(focused()==get("after"),"Tab exits bar as one stop");
+        click(bar->viewport);
+        require(bar->expanded && extra->visible.right>extra->visible.left,"Click opens menu");
+        click(extra->visible);
+        require(!bar->expanded && calls==1,"Overflow action executes exactly once");
+        calls=0;
+        click(bar->viewport);
+        click({0,0,2,2});
+        require(!bar->expanded,"Outside press closes overflow");
+    }
+    resize(196,150,96);
+    require(ui_node_focus(bar)==UI_OK,"Focus More");
+    key(UI_HOST_UP);
+    require(bar->scroll_limit>0 && focused()==extra && extra->visible.bottom>extra->visible.top &&
+            bar->offset>0,"Menu scrolls to last keyboard target");
+    require(ui_host_scroll(host,extra->visible.left+2,extra->visible.top+2,-1000)==UI_OK,
+            "Scroll overflow surface");
+    app.poll(0);
+    require(bar->offset==0 && !extra->visible.right,"Wheel scroll reaches first command");
+    key(UI_HOST_ESCAPE);
+    resize(84,260,96);
+    require(get("keep")->visible.right>get("keep")->visible.left &&
+            get("keep")->visible.right<=bar->viewport.left && bar->viewport.right>bar->viewport.left,
+            "Narrow bar preserves disjoint Never and More targets");
+    resize(760,420,96);
+    require(ui_node_focus(get("keep"))==UI_OK,"Focus first command");
+    key(UI_HOST_RIGHT);
+    require(focused()==pin,"Horizontal navigation skips disabled command and separator");
+    key(UI_HOST_END);
+    require(focused()==bar,"End reaches More");
+    key(UI_HOST_HOME);
+    require(focused()==get("keep"),"Home reaches first command");
+    require(ui_node_focus(bar)==UI_OK,"Focus More before changing overflow policy");
+    ui_binding_value mode{};
+    mode.kind=UI_VALUE_STRING;
+    mode.string="Auto";
+    require(ui_node_set_property(extra,UI_PROPERTY_OVERFLOW,&mode)==UI_OK,"Change overflow policy");
+    app.poll(0);
+    require(!bar->viewport.right && !extra->in_overflow && focused()==get("keep"),
+            "Unneeded More disappears and restores keyboard navigation");
+    key(UI_HOST_LEFT);
+    require(focused()==extra,"Left wraps through the trailing group");
+}
+
+static void command_defaults() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" Width="1280" Height="800">
+        <Window.Resources><ResourceDictionary>
+          <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="sunfleck:Standard"/></ResourceDictionary.MergedDictionaries>
+          <Style Key="Align" TargetType="Button"><Setter Property="TextAlignment" Value="Left"/></Style>
+        </ResourceDictionary></Window.Resources>
+        <StackPanel Spacing="2" Id="root">
+          <Button Id="stop" Content="停"/>
+          <ToggleButton Id="pin" Text="Pin"/>
+          <Button Id="styled" Style="Align" Content="Left"/>
+          <Button Id="primary" Style="SfAction" Content="Primary action"/>
+          <Button Id="icon"><Image Stretch="Uniform"/></Button>
+          <Button Id="group" Width="146"><StackPanel Id="row" Orientation="Horizontal"><Image Id="glyph"/>
+            <Label Id="word" Text="停止"/></StackPanel></Button>
+          <Button Id="stretch" HorizontalAlignment="Stretch" Content="Stretch"/>
+          <Flex Width="686" Spacing="0"><Button Id="a" Content="A"/><Button Id="b" Content="Longer command"/></Flex>
+          <StackPanel Orientation="Horizontal"><Button Content="查看日志"/>
+            <Button Id="english" Content="Open configuration folder"/></StackPanel>
+          <Button Id="pad" Padding="0" Content="Longer command"/>
+          <ToggleButton Id="padToggle" Padding="3" Text="Longer command"/>
+          <Button Id="cap" MaxWidth="76" Content="Longer command"/>
+          <Button Id="min" MinWidth="108" Content="A"/>
+          <Label Id="regular" Text="Label"/>
+        </StackPanel></Window>)");
+    auto node = [&](const char* id) { return app.findFleckNode(id); };
+    auto bounds = [&](const char* id) { return node(id).nativeHandle()->bounds; };
+    auto width = [&](const char* id) { auto b=bounds(id); return b.right-b.left; };
+    auto alignment = [&](const char* id) { return node(id).propertyValue(UI_PROPERTY_TEXT_ALIGNMENT).integer; };
+    require(alignment("stop")==UI_TEXT_ALIGN_CENTER && alignment("pin")==UI_TEXT_ALIGN_CENTER &&
+            alignment("regular")==UI_TEXT_ALIGN_LEFT && alignment("styled")==UI_TEXT_ALIGN_LEFT,"Typed defaults and style");
+    ui_binding_value right{}; right.kind=UI_VALUE_ENUM; right.integer=UI_TEXT_ALIGN_RIGHT;
+    node("root").setPropertyValue(UI_PROPERTY_TEXT_ALIGNMENT,right);
+    require(alignment("pin")==UI_TEXT_ALIGN_RIGHT && alignment("styled")==UI_TEXT_ALIGN_LEFT,"Explicit parent wins over fallback");
+    node("root").clearProperty(UI_PROPERTY_TEXT_ALIGNMENT);
+    node("pin").setPropertyValue(UI_PROPERTY_TEXT_ALIGNMENT,right);
+    node("pin").clearProperty(UI_PROPERTY_TEXT_ALIGNMENT);
+    ui_binding_value base{};
+    require(ui_node_get_base_property(node("pin").nativeHandle(),UI_PROPERTY_TEXT_ALIGNMENT,&base)==UI_OK &&
+            base.integer==UI_TEXT_ALIGN_CENTER && alignment("pin")==UI_TEXT_ALIGN_CENTER,"Clear restores center");
+    app.openWindow();
+    for (int theme=0;theme<UI_BUILTIN_THEME_COUNT;++theme) for (int dark:{0,1}) for (int compact:{0,1}) {
+        require(ui_app_set_builtin_theme(app.nativeHandle(),ui_builtin_theme(theme),dark,compact)==UI_OK,"Palette");
+        for (unsigned dpi:{96u,120u,144u,192u}) {
+            const auto px=[&](int x){return int((x*dpi+48)/96);};
+            require(ui_host_resize(app.nativeHandle(),px(1280),px(800),dpi)==UI_OK,"Resize command page");
+            app.poll(0);
+            require(width("stop")==px(compact?56:64) && width("pin")==width("stop"),"Density minimum");
+            require(bounds("pin").bottom-bounds("pin").top==px(compact?28:36) &&
+                    width("icon")==px(compact?28:36),"Density height and icon-only square");
+            require(width("a")==px(343) && std::abs(width("b")-px(343))<=1 &&
+                    width("stretch")>px(1000),"Flex remains equal and explicit Stretch fills");
+            if (std::abs(width("padToggle")-width("pad")-px(6))>1 ||
+                width("cap")!=px(76) || width("min")!=px(108)) {
+                std::cerr<<"dpi "<<dpi<<" padding "<<width("padToggle")<<" vs "<<width("pad")
+                         <<" cap "<<width("cap")<<" minimum "<<width("min")<<'\n';
+                throw std::runtime_error("Padding once, min/max widths");
+            }
+#ifdef _WIN32
+            const auto* english=node("english").nativeHandle();
+            TextFormatScope scope(english->resolved_font);
+            require(english->text_bounds.right-english->text_bounds.left >=
+                    windows_text::measure_width(english->display_text(),dpi),"Auto width cannot trim a fractional advance");
+#endif
+            const auto group=bounds("group"), row=bounds("row");
+            require(std::abs(row.left+row.right-group.left-group.right)<=2 &&
+                    std::abs(row.top+row.bottom-group.top-group.bottom)<=2 &&
+                    std::abs(bounds("word").left-bounds("glyph").right-px(compact?4:6))<=1,"Command row alignment and gap");
+            const auto* primary=node("primary").nativeHandle();
+            require(primary->layout_children.size()==1 &&
+                    std::abs(primary->layout_cache.arranged.right-primary->layout_cache.arranged.left-
+                        primary->layout_children.front()->layout_cache.natural_width)<1,"Template padding counted once");
+        }
+    }
+    const auto narrow=width("stop");
+    node("stop").setText("Stop this service"); app.poll(0);
+    require(width("stop")>narrow,"Longer localization grows Auto");
+    node("stop").setText("停"); app.poll(0);
+    require(width("stop")==narrow,"Short localization restores Auto");
+    const auto unpadded=width("pad");
+    node("pad").clearProperty(UI_PROPERTY_PADDING); app.poll(0);
+    require(width("pad")==unpadded+32,"Clearing explicit zero restores Compact inset at 2x");
+}
+
+static void keyboard_command_ink() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    app.setTheme(UI_BUILTIN_FLUENT_2);
+    app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Foreground='#FFFFFF'>"
+                  "<ToggleButton Id='pin' Text='Pin' Width='146'/></StackPanel></Window>");
+    app.openWindow();
+    auto* host=app.nativeHandle();
+    app.poll(0);
+    require(ui_host_focus(host,1)==UI_OK && ui_host_key_event(host,UI_HOST_TAB,0)==UI_OK,"Focus toggle");
+    app.poll(0);
+    auto pin=app.findFleckNode("pin");
+    const auto b=pin.nativeHandle()->bounds;
+    const int cx=(b.left+b.right)/2;
+    auto pixel=[&](int x,int y) {
+        uint32_t width=0,height=0;
+        const auto* frame=ui_host_pixels(host,&width,&height);
+        require(frame && unsigned(x)<width && unsigned(y)<height,"Read focused command");
+        return frame[4*(y*width+x)];
+    };
+    const auto face=pixel(cx,b.bottom-4);
+    if (face>=80 || pixel(cx,b.top+2)<=220) {
+        std::cerr<<"Toggle frame R="<<int(face)<<" inner stroke R="<<int(pixel(cx,b.top+2))<<'\n';
+        throw std::runtime_error("Focus preserves the accent face and inner ring");
+    }
+    int ink=0;
+    for (int y=b.top+6;y<b.bottom-6;++y)
+        for (int x=cx-14;x<=cx+14;++x) ink+=pixel(x,y)>180;
+    require(ink>10,"Explicit white foreground is legible at center");
+    require(ui_host_key_event(host,UI_HOST_ACTIVATE,0)==UI_OK,"Toggle with keyboard");
+    app.poll(0);
+    require(pin.nativeHandle()->value && pixel(cx,b.bottom-4)>220,"Checked mark survives focus and inherited Foreground");
+}
+
+static void wrapped_host_cache() {
+    const auto palette=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
+    for (auto kind:{UI_INFO_BAR,UI_CONTENT_CONTROL,UI_CONTENT_PRESENTER}) {
+        ui_node parent{nullptr,UI_STACK_PANEL}, host{nullptr,kind};
+        parent.children={&host}; host.parent=&parent;
+        host.text=L"A wrapped text paragraph with several words across the available space. This line must reflow.";
+        auto height=[&](double width){return measure_tree_height(parent,width,palette,builtin_themes[0].shape,96);};
+        const auto wide=height(640);
+        require(height(140)>wide && height(640)==wide,"Text host caches include available width");
+        const auto work=host.layout_cache.measures;
+        require(height(640)==wide && host.layout_cache.measures==work,"Unchanged host reuses cached measurement");
+    }
+}
+
+static void indexed_fleck_names() {
+    const auto page = [](int count, const std::string& tail) {
+        std::string xml = "<Window xmlns='urn:sunfleck:v1'><StackPanel><Label Id='caption' Anchor='target'/>";
+        for (int i=0; i<count; ++i)
+            xml += "<Border Id='row" + std::to_string(i) + "' Height='1'/>";
+        return xml + tail + "</StackPanel></Window>";
+    };
+    sunfleck::App app(UI_SOFTWARE,true);
+    const std::string target = "<TextBox Id='target'/>";
+    app.loadFleck(page(30,target));
+    app.openWindow();
+    auto* input = app.findFleckNode("target").nativeHandle();
+    for (int count : {31, 255, 29}) {
+        app.refreshFleck(page(count,target));
+        require(app.findFleckNode("target").nativeHandle()==input &&
+                app.findFleckNode("caption").nativeHandle()->anchor==input, "Refresh preserves scoped anchor identity");
+        for (const auto& invalid : {page(40,target+target),page(40,""),page(40,target+"<Border Id='row0'/>")}) {
+            ui_fleck_diagnostic d{};
+            require(ui_app_refresh_fleck(app.nativeHandle(),invalid.data(),invalid.size(),nullptr,&d)==UI_ERROR_INVALID_ARGUMENT &&
+                    app.findFleckNode("caption").nativeHandle()->anchor==input, "Invalid named refresh preserves committed tree");
+        }
+    }
+}
+
 int main() {
     try {
+        indexed_fleck_names();
+        command_bar_overflow();
+        command_defaults();
+        keyboard_command_ink();
+        wrapped_host_cache();
         retired_node_kinds();
         compact_text_ink();
         hosted_combo_and_spinner();
@@ -976,6 +1353,7 @@ int main() {
         grid_layers();
         grid_tracks();
         shared_grid_sizes();
+        content_tabs();
         sibling_z_order();
         panel_orientation();
         canvas_offsets();

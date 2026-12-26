@@ -129,6 +129,11 @@ public:
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> IconProperty{"Icon", "string", true, false, UI_PROPERTY_ICON, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> AppearanceProperty{"Appearance", "string", true, false, UI_PROPERTY_APPEARANCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> AccessibleNameProperty{"AccessibleName", "string", true, false, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ToolTipProperty{"ToolTip", "string", true, false, UI_PROPERTY_TOOL_TIP, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> OverflowProperty{"Overflow", "string", true, false, UI_PROPERTY_OVERFLOW, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -300,6 +305,7 @@ public:
     inline static constexpr ElementProperty<std::string> ItemContainerStyleProperty{"ItemContainerStyle", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsEqualWidthProperty{"IsEqualWidth", "bool", true, false, UI_PROPERTY_IS_EQUAL_WIDTH, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -354,6 +360,8 @@ class Icon : public VisualElement {
 public:
     using VisualElement::VisualElement;
     explicit Icon(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(28))) {}
+    inline static constexpr ElementProperty<std::string> AccessibleNameProperty{"AccessibleName", "string", true, false, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> SourceProperty{"Source", "string", true, false, UI_PROPERTY_SOURCE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> StretchProperty{"Stretch", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
@@ -366,7 +374,13 @@ public:
     inline static constexpr ElementProperty<std::string> CommandParameterProperty{"CommandParameter", "string", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<double> PaddingProperty{"Padding", "number", true, false, UI_PROPERTY_PADDING, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> IconProperty{"Icon", "string", true, false, UI_PROPERTY_ICON, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> AppearanceProperty{"Appearance", "string", true, false, UI_PROPERTY_APPEARANCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> AccessibleNameProperty{"AccessibleName", "string", true, false, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ToolTipProperty{"ToolTip", "string", true, false, UI_PROPERTY_TOOL_TIP, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> OverflowProperty{"Overflow", "string", true, false, UI_PROPERTY_OVERFLOW, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
 };
@@ -703,6 +717,16 @@ public:
     inline static constexpr ElementProperty<std::string> HeaderProperty{"Header", "string", true, false, UI_PROPERTY_HEADER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<bool> IsExpandedProperty{"IsExpanded", "bool", true, true, UI_PROPERTY_IS_EXPANDED, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_expand_direction> ExpandDirectionProperty{"ExpandDirection", "expandDirection", true, false, UI_PROPERTY_EXPAND_DIRECTION, UI_BIND_ONE_WAY};
+};
+
+class CommandBar : public LayoutElement {
+public:
+    using LayoutElement::LayoutElement;
+    explicit CommandBar(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(67))) {}
+    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> AccessibleNameProperty{"AccessibleName", "string", true, false, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsEqualWidthProperty{"IsEqualWidth", "bool", true, false, UI_PROPERTY_IS_EQUAL_WIDTH, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
 class DocumentWindow : public Element {

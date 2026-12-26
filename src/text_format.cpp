@@ -31,14 +31,46 @@ const ui_node* owner(const ui_node& node,ui_property property,bool parent_only) 
     }
     return nullptr;
 }
+int default_alignment(const ui_node& node) {
+    // Only the plain template presenter substitutes for the command's own text.
+    // Projected visual children and unrelated controls keep their own defaults.
+    return default_alignment(node.presented_button && node.children.empty() ? node.presented_button->kind : node.kind);
+}
+static void apply_sources(const ui_node& node, TextFormat& result) {
+    result.alignment=default_alignment(node);
+    result.resources=windows_text::app_fonts(node.owner);
+    // Resolve the same sources as owner(), walking the inheritance chain
+    // once per node. A layout pass also visits nodes without any font properties.
+    static const auto font_mask=[] {
+        std::bitset<properties::count> bits;
+        for (int p=UI_PROPERTY_FONT_FAMILY;p<=UI_PROPERTY_FLOW_DIRECTION;++p) bits.set(p);
+        return bits;
+    }();
+    auto remaining=font_mask;
+    for (auto* n=&node;n && remaining.any();n=n->inheritance_parent()) {
+        auto present=n->applying_property ? remaining : (remaining & n->local_properties);
+        for (auto it=n->property_slots.lower_bound(UI_PROPERTY_FONT_FAMILY);
+             it!=n->property_slots.end() && it->first<=UI_PROPERTY_FLOW_DIRECTION;++it)
+            if (remaining.test(it->first) && !it->second.values.empty()) present.set(it->first);
+        if (present.none()) continue;
+        for (int p=UI_PROPERTY_FONT_FAMILY;p<=UI_PROPERTY_FLOW_DIRECTION;++p) {
+            const auto property=ui_property(p);
+            if (present.test(p) && (n==&node || inherits(property))) set(result,property,read(n->font,property));
+        }
+        remaining &= ~present;
+    }
+}
 TextFormat effective(const ui_node& node) {
     TextFormat result;
-    result.resources=windows_text::app_fonts(node.owner);
-    for (int p=UI_PROPERTY_FONT_FAMILY;p<=UI_PROPERTY_FLOW_DIRECTION;++p) {
-        const auto property=ui_property(p);
-        if (const auto* n=owner(node,property)) set(result,property,read(n->font,property));
-    }
+    apply_sources(node,result);
     return result;
+}
+void resolve_for_layout(ui_node& node) {
+    // Reuse the node's string storage even on a cache hit. The default family
+    // exceeds MSVC's small-string capacity. Reset all fields so that removing
+    // a local/inherited value also clears flags such as foreground_set.
+    node.resolved_font=default_text_format();
+    apply_sources(node,node.resolved_font);
 }
 bool parse(ui_property p,const std::string& text,ui_binding_value& value) {
     value={}; value.kind=kind(p);

@@ -1,10 +1,27 @@
 #include <sunfleck/ui.h>
+#include <sunfleck/elements.h>
 #include <string.h>
 int main(void)
 {
     const ui_app_options options = {sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
     ui_app* app = NULL;
     if (ui_app_create(&options, &app) != UI_OK) return 1;
+    ui_TabView tabs;
+    ui_binding_value mode = {0};
+    mode.kind = UI_VALUE_BOOL;
+    if (ui_TabView_create(app, &tabs) != UI_OK ||
+        ui_node_set_property(ui_TabView_node(&tabs), ui_TabView_IsEqualWidthProperty.target, &mode) != UI_OK) return 3;
+    ui_Icon icon;
+    ui_Button button;
+    ui_CommandBar bar;
+    ui_binding_value glyph = {0};
+    glyph.kind = UI_VALUE_STRING;
+    glyph.string = "Save";
+    if (ui_Icon_create(app, &icon) != UI_OK || ui_Button_create(app, &button) != UI_OK ||
+        ui_CommandBar_create(app, &bar) != UI_OK ||
+        ui_node_set_property(ui_Icon_node(&icon), ui_Icon_SourceProperty.target, &glyph) != UI_OK ||
+        ui_node_set_property(ui_Button_node(&button), ui_Button_IconProperty.target, &glyph) != UI_OK ||
+        ui_node_append(ui_CommandBar_node(&bar), ui_Button_node(&button)) != UI_OK) return 2;
     const char* xml = "<Window xmlns='urn:sunfleck:v1'><TextBlock Id='hello' TabIndex='7' Text='Installed C SDK'/></Window>";
     ui_result result = ui_app_load_fleck(app, xml, strlen(xml), NULL);
     ui_model* rows = NULL;

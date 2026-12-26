@@ -5,6 +5,7 @@
 #include "gallery.h"
 #include "dwrite_text.h"
 #include "ui_tree.h"
+#include "command_options.h"
 #include "template_states.h"
 #include "utf8_text.h"
 #include "input/hosted_text.h"
@@ -103,6 +104,33 @@ static bool editor_boundary(std::wstring_view text, size_t pos)
 }
 #endif
 
+std::wstring ui_node::accessible_label() const
+{
+    if (!accessible_name.empty()) return utf8_text::decode(accessible_name);
+    if (kind == UI_COMMAND_BAR) return utf8_text::decode(fleck_id);
+    if (kind == UI_EXPANDER) return header;
+    if (kind != UI_BUTTON && kind != UI_TOGGLE_BUTTON) return display_text();
+    if (!display_text().empty()) return display_text();
+    // Only descend through visual content. Do not expose nested editor values.
+    std::wstring label;
+    const auto collect = [&](auto&& self, const ui_node& child) -> void {
+        if (child.visibility != UI_VISIBLE || is_editor(child.kind) || child.presented_button) return;
+        if (child.kind == UI_LABEL || child.kind == UI_TEXT_BLOCK || !child.accessible_name.empty()) {
+            const auto text = child.accessible_label();
+            if (!text.empty()) {
+                if (!label.empty()) label += L' ';
+                label += text;
+            }
+        } else {
+            for (const auto* item : child.children) self(self, *item);
+        }
+    };
+    for (const auto* child : children) collect(collect, *child);
+    if (!label.empty()) return label;
+    if (!tool_tip.empty()) return tool_tip;
+    return utf8_text::decode(icon_name);
+}
+
 /* One context per native/headless window. App owns content; contexts only borrow it.
    The inherited context is the currently dispatched window. WindowScope exchanges
    contexts so existing input/editor/rendering paths stay identical for all windows. */
@@ -114,6 +142,8 @@ struct ui_window_context {
     bool opened = false, closing = false, dirty = true, render_failed = false;
     bool active = false, focused = false, keyboard_focus = false;
     bool host_pointer_down = false, pointer_down_handled = false;
+    bool editor_return = false, editor_escape = false;
+    uint64_t rendered_dialog_revision = 0;
     int pointer_x = 0, pointer_y = 0;
     bool hosted_input = false;
     bool animated_spinner = false;
@@ -133,6 +163,7 @@ struct ui_window_context {
     ui_node* dragged_control = nullptr;
     int scrollbar_grab_offset = 0;
     std::vector<ui_node*> interactive, scrollable;
+    uint64_t headless_button_id = 0;
     std::vector<UiOverlay> overlays;
     std::vector<ui_node*> debug_paint_order;
     uint64_t debug_hover = 0;
@@ -143,19 +174,19 @@ struct ui_window_context {
     bool maximized = false, custom_frame = false;
     bool native_dock_move = false;
     ui_dock_part chrome_hover = UI_DOCK_PART_COUNT, chrome_pressed = UI_DOCK_PART_COUNT;
-    std::vector<std::uint8_t> pixels;
+    FramePixels pixels;
     struct HostedRect { int32_t left,top,right,bottom; std::array<uint8_t,4> color; };
     std::vector<HostedRect> hosted_wire_commands;
     std::vector<FillRectCommand> hosted_commands;
 #ifdef _WIN32
     HWND window = nullptr;
     accessibility::Window accessibility_window;
-    bool drop_registered = false;
+    bool drop_registered = false, drop_attempted = false, drop_requested = false;
     POINT drag_origin{};
     bool native_caret = false;
     POINT ime_point{-1, -1};
     int ime_line_height = 0;
-    std::vector<std::uint8_t> dib;
+    FramePixels dib;
     POINT native_grab{};
     RECT native_move_origin{};
 #elif defined(SUNFLECK_X11)
@@ -196,6 +227,7 @@ struct ui_window_session {
     std::unique_ptr<ui_dock> workspace;
 #ifdef _WIN32
     HWND dock_overlay = nullptr;
+    bool may_accept_text_drop = false;
 #elif defined(SUNFLECK_X11)
     Display* dock_overlay_display = nullptr;
     Window dock_overlay = 0;
@@ -303,6 +335,7 @@ struct ui_app : ui_window_context, ui_window_session {
     std::map<std::string, GalleryImage> image_resources;
     int gallery_scroll = 0;
     std::vector<std::unique_ptr<ui_node>> nodes;
+    uint64_t dialog_revision = 0;
     struct Playback {
         ui_node* node;
         std::weak_ptr<char> lifetime;
@@ -436,21 +469,17 @@ struct ui_app : ui_window_context, ui_window_session {
 
     ui_command* find_routed_command(ui_node& source,const std::string& name,ui_model*& model)
     {
-        for (auto* owner = &source; owner; owner = owner->inheritance_parent()) {
-            auto binding = owner->command_bindings.find(name);
-            if (binding != owner->command_bindings.end()) return binding->second;
-            auto path = owner->command_paths.find(name);
-            if (path != owner->command_paths.end()) {
-                ui_command* result = nullptr;
-                model = binding_data_context(*owner);
-                binding_app_error(this,binding_read_command(*owner,path->second,result));
-                return result;
-            }
-        }
-        return nullptr;
+        ui_command* result = nullptr;
+        binding_app_error(this,source.resolve_command(name,result,model));
+        return result;
     }
 
     void invoke(ui_node& node, unsigned value)
+    {
+        invoke(node, value, [] { return true; });
+    }
+
+    template<class Prepare> void invoke(ui_node& node, unsigned value, Prepare prepare)
     {
         if (!node.is_enabled() || node.action_busy()) {
             return;
@@ -461,7 +490,17 @@ struct ui_app : ui_window_context, ui_window_session {
             command = find_routed_command(node,node.routed_command,model);
             if (!command) return;
         }
-        if (command && command->run) return;
+        // The query may have changed since the last notification. Authorize the
+        // whole interaction once, before changing selection or a two-way value.
+        if (!node.allows(command)) {
+            if (command && command->query) node.set_command_enabled(false);
+            return;
+        }
+        if (command && command->asynchronous() && node.command_mode == UI_COMMAND_SYNC) {
+            binding_app_error(this, UI_ERROR_INVALID_ARGUMENT);
+            return;
+        }
+        if (!prepare()) return;
         if (node.kind == UI_RADIO_BUTTON && value && node.parent) {
             for (auto* sibling : node.parent->children) {
                 if (sibling->kind == UI_RADIO_BUTTON) {
@@ -494,10 +533,6 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void execute_command(ui_node& node, ui_command* command,ui_model* model)
     {
-        if (!node.allows(command)) {
-            if (command == node.command) node.refresh_command();
-            return;
-        }
         if (command && command->asynchronous()) {
             const bool previous = std::exchange(dispatching, true);
             binding_app_error(this, async_command_start(node,*command,model));
@@ -524,9 +559,116 @@ struct ui_app : ui_window_context, ui_window_session {
         }
     }
 
+    ui_node* modal_scope() const
+    {
+        // A setter can open a dialog between two native events in the same
+        // poll. Until the next layout, the previous hit list is stale.
+        if (rendered_dialog_revision != dialog_revision) {
+            for (auto i = nodes.rbegin(); i != nodes.rend(); ++i) {
+                auto* node = i->get();
+                if (node->kind == UI_DIALOG && node->value && node->is_visible() && owns_input(node) &&
+                    in_scope(node,nullptr)) return node;
+            }
+            return nullptr;
+        }
+        for (auto i = overlays.rbegin(); i != overlays.rend(); ++i)
+            if (i->owner->kind == UI_DIALOG) return i->owner;
+        return nullptr;
+    }
+
+    static bool in_scope(const ui_node* node, const ui_node* dialog)
+    {
+        for (auto* current = node; current; current = current->parent) {
+            if (current->overflow_hidden()) return false;
+            if (is_popup(current->kind) && !current->value) return false;
+            if (current == dialog) return true;
+        }
+        return !dialog;
+    }
+
+    static ui_node* command_bar_of(ui_node* item) {
+        if (!item || item->kind == UI_COMMAND_BAR) return item;
+        return item->parent && item->parent->kind == UI_COMMAND_BAR ? item->parent : nullptr;
+    }
+
+    void close_commands(ui_node& bar) {
+        bar.expanded = false;
+        if (focus && focus->parent == &bar && focus->in_overflow) assign_focus(&bar);
+        dirty = true;
+    }
+
+    void dismiss_commands(int x, int y) {
+        for (const auto& overlay : overlays) {
+            auto& bar = *overlay.owner;
+            if (bar.kind == UI_COMMAND_BAR && bar.expanded &&
+                !contains(overlay.bounds,x,y) && !contains(bar.viewport,x,y)) close_commands(bar);
+        }
+    }
+
+    void command_edge(bool last) {
+        auto* bar = command_bar_of(focus);
+        if (bar && bar->is_enabled() && in_scope(bar,modal_scope()))
+            command_focus(*bar,bar->expanded,last,true);
+    }
+
+    void command_focus(ui_node& bar, bool menu, bool reverse, bool edge = false) {
+        // Do not use just the interactive list for menu navigation. A command
+        // can be below the fold and still needs to be reached by keyboard.
+        std::vector<ui_node*> items;
+        for (auto* child : bar.children) {
+            if (child->kind == UI_SEPARATOR || child->in_overflow != menu || !child->is_tab_stop ||
+                !child->is_visible() || !child->is_enabled()) continue;
+            if (menu || child->visible.right > child->visible.left) items.push_back(child);
+        }
+        if (!menu && bar.viewport.right > bar.viewport.left && bar.is_tab_stop) items.push_back(&bar);
+        if (items.empty()) return;
+        const auto it = edge ? items.end() : std::find(items.begin(),items.end(),focus);
+        const auto next = reverse ? (it == items.begin() || it == items.end() ? items.back() : *std::prev(it)) :
+                                    (it == items.end() || std::next(it) == items.end() ? items.front() : *std::next(it));
+        if (menu) bar.reveal_index = unsigned(std::find(bar.children.begin(),bar.children.end(),next)-bar.children.begin());
+        assign_focus(next);
+        keyboard_focus = true;
+        dirty = true;
+    }
+
+    void open_commands(ui_node& bar, bool navigate, bool reverse = false) {
+        if (bar.viewport.right <= bar.viewport.left) return;
+        for (const auto& overlay : overlays) {
+            if (overlay.owner->kind == UI_COMMAND_BAR && overlay.owner != &bar) close_commands(*overlay.owner);
+        }
+        bar.expanded = true;
+        bar.offset = 0;
+        if (navigate) command_focus(bar,true,reverse);
+        dirty = true;
+    }
+
+    void dismiss_overlay()
+    {
+        auto* dialog = modal_scope();
+        for (auto i = overlays.rbegin(); i != overlays.rend(); ++i) {
+            auto* node = i->owner;
+            if (!in_scope(node,dialog)) continue;
+            if (node->kind == UI_COMMAND_BAR) {
+                if (!node->expanded) continue;
+                close_commands(*node);
+            } else if (node->kind == UI_COMBO_BOX) {
+                if (!node->expanded) continue;
+                node->expanded = false;
+                assign_focus(node);
+            } else {
+                node->value = 0;
+                if (node->kind == UI_DIALOG) ++dialog_revision;
+                binding_user_changed(*node, UI_PROPERTY_VALUE);
+            }
+            dirty = true;
+            return;
+        }
+    }
+
     bool key_gesture(unsigned key, unsigned modifiers)
     {
-        auto* source = focus ? focus : root;
+        auto* dialog = modal_scope();
+        auto* source = focus && in_scope(focus,dialog) ? focus : dialog ? dialog : root;
         if (!source || !source->is_enabled() || !source->is_visible()) return false;
         bool matched = false;
         route_event(*source,[&](ui_node* scope, ui_event_phase phase) {
@@ -536,7 +678,7 @@ struct ui_app : ui_window_context, ui_window_session {
             auto* command = find_routed_command(*source, gesture->second.command, model);
             if (command) {
                 matched = true;
-                if (!command->run && !source->action_busy()) execute_command(*source,command,model);
+                if (!source->action_busy() && source->allows(command)) execute_command(*source,command,model);
             }
             return true;
         });
@@ -546,8 +688,13 @@ struct ui_app : ui_window_context, ui_window_session {
     template<class Handler> bool route_event(ui_node& source, Handler handled)
     {
         std::vector<ui_node*> route;
-        for (auto* current = &source; current; current = current->inheritance_parent())
+        auto* dialog = modal_scope();
+        if (!in_scope(&source,dialog)) return false;
+        for (auto* current = &source; current; current = current->inheritance_parent()) {
+            if (dialog && !in_scope(current,dialog)) break;
             route.push_back(current);
+            if (current == dialog) break;
+        }
         struct DispatchGuard {
             bool& flag;
             bool previous;
@@ -578,7 +725,7 @@ struct ui_app : ui_window_context, ui_window_session {
         if (action == UI_POINTER_CANCEL && !source) return false;
         if (!source) {
             const auto hit = std::find_if(interactive.rbegin(),interactive.rend(),[&](auto* node) {
-                return hit_allowed(node,x,y) && contains(node->visible,x,y);
+                return hit_allowed(node,x,y) && contains(node->input_bounds(),x,y);
             });
             if (hit != interactive.rend()) source = *hit;
         }
@@ -597,7 +744,7 @@ struct ui_app : ui_window_context, ui_window_session {
             ui_model* model = nullptr;
             auto* command = find_routed_command(*sender,binding->second,model);
             if (!command) return false;
-            if (!command->run && !source->action_busy()) execute_command(*source,command,model);
+            if (!source->action_busy() && source->allows(command)) execute_command(*source,command,model);
             return true;
         });
     }
@@ -613,6 +760,11 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void assign_focus(ui_node* target) {
         const bool changed=focus!=target;
+        if (auto* bar = command_bar_of(focus); bar && bar->expanded &&
+            target != bar && (!target || target->parent != bar || !target->in_overflow)) {
+            bar->expanded = false;
+            dirty = true;
+        }
         focus = target;
 #ifdef _WIN32
         if (changed && focused) accessibility::focus_changed(accessibility_window,target ? target->debug_id : 0);
@@ -621,34 +773,55 @@ struct ui_app : ui_window_context, ui_window_session {
             if (auto* scope = target->focus_scope()) scope->logical_focus_id = target->debug_id;
     }
 
+    bool select_grid_row(ui_node& grid, const ui_node& row, bool activate)
+    {
+        if (!grid.table || !row.collection_item_id) return true;
+        const auto id = row.collection_item_id;
+        ui_result status = UI_OK;
+        if (!grid.table->multiple) {
+            status = ui_data_grid_set_selected_items(&grid, &id, 1);
+        } else {
+            // In a multi-select grid arrows move the cursor. Only an explicit
+            // activation toggles membership and writes the bound collection.
+            if (activate) {
+                const auto& selected = grid.table->selected_rows;
+                std::vector<uint64_t> ids;
+                for (auto current : selected) if (current != id) ids.push_back(current);
+                if (!selected.contains(id)) ids.push_back(id);
+                status = ui_data_grid_set_selected_items(&grid, ids.data(), static_cast<uint32_t>(ids.size()));
+            }
+            if (status == UI_OK) grid.selected_identity = id;
+        }
+        if (status != UI_OK) binding_app_error(this, status);
+        return status == UI_OK;
+    }
+
     void activate_node(ui_node& node, std::optional<int> pointer_column_x = std::nullopt)
     {
+        if (!in_scope(&node,modal_scope())) return;
         if (!node.is_enabled() || !node.is_visible() || node.action_busy() || activation_handled(node)) { return; }
         if (!node.is_enabled() || !node.is_visible() || closing) return;
+        if (node.kind == UI_COMMAND_BAR) {
+            if (node.expanded) close_commands(node);
+            else open_commands(node,keyboard_focus);
+            return;
+        }
+        if (node.in_overflow && node.parent && node.parent->kind == UI_COMMAND_BAR) close_commands(*node.parent);
         if (node.kind == UI_COMBO_BOX) {
             node.expanded = !node.expanded;
             dirty = true;
         } else if (is_list_item_or_row(node.kind) || node.kind == UI_TAB_ITEM) {
             if (node.parent) {
                 auto& parent = *node.parent;
-                const auto index = std::find(parent.children.begin(), parent.children.end(), &node);
-                parent.expanded = false;
-                if (parent.kind == UI_COMBO_BOX) {
-                    assign_focus(&parent);
-                }
-                if (parent.table && node.collection_item_id) {
-                    std::vector<uint64_t> ids;
-                    if (parent.table->multiple) {
-                        const auto& selected = parent.table->selected_rows;
-                        for (auto id : selected) if (id != node.collection_item_id) ids.push_back(id);
-                        if (!selected.contains(node.collection_item_id)) ids.push_back(node.collection_item_id);
-                    } else ids.push_back(node.collection_item_id);
-                    const auto status = ui_data_grid_set_selected_items(&parent, ids.data(), static_cast<uint32_t>(ids.size()));
-                    if (status != UI_OK) { binding_app_error(this, status); return; }
-                }
-                if (parent.table && node.kind == UI_DATA_GRID_ROW && node.local_data_context) {
+                const auto item = std::find(parent.children.begin(), parent.children.end(), &node);
+                if (item == parent.children.end()) return;
+                const auto index = parent.first_realized + static_cast<unsigned>(item - parent.children.begin());
+                invoke(parent, index, [&] {
+                    if (!select_grid_row(parent, node, true)) return false;
+                    parent.expanded = false;
+                    if (parent.kind == UI_COMBO_BOX) assign_focus(&parent);
+                    if (!parent.table || node.kind != UI_DATA_GRID_ROW || !node.local_data_context) return true;
                     auto& table = *parent.table;
-                    parent.selected_identity = node.collection_item_id;
                     double left = table.left;
                     for (uint32_t i = table.first; i < table.first + table.visible; ++i) {
                         const auto& column = table.columns[i];
@@ -661,8 +834,8 @@ struct ui_app : ui_window_context, ui_window_session {
                         }
                         left = right;
                     }
-                }
-                invoke(parent, parent.first_realized + static_cast<unsigned>(index - parent.children.begin()));
+                    return true;
+                });
             }
         } else if (node.kind == UI_TREE_ITEM) {
             auto* tree = &node;
@@ -675,11 +848,14 @@ struct ui_app : ui_window_context, ui_window_session {
                     self(self, *child);
                 }
             };
-            clear_selection(clear_selection, *tree);
-            node.tree_selected = true;
-            node.expanded = node.item_count() > 0 && !node.expanded;
-            if (node.items_source) queue_items_refresh(node);
-            invoke(node, node.expanded);
+            const bool expand = node.item_count() > 0 && !node.expanded;
+            invoke(node, expand, [&] {
+                clear_selection(clear_selection, *tree);
+                node.tree_selected = true;
+                node.expanded = expand;
+                if (node.items_source) queue_items_refresh(node);
+                return true;
+            });
         } else if (node.kind == UI_SPIN_BOX) {
             invoke(node, std::min(100u, node.value + 1));
         } else if (!is_editor(node.kind) && node.kind != UI_SPLIT_VIEW) {
@@ -747,6 +923,7 @@ struct ui_app : ui_window_context, ui_window_session {
     ui_node* overlay_at(int x, int y) const
     {
         for (auto it = overlays.rbegin(); it != overlays.rend(); ++it) {
+            if (it->owner->kind == UI_COMMAND_BAR && !it->owner->expanded) continue;
             if (it->owner->accepts_input() && contains(it->bounds, x, y)) { return it->owner; }
         }
         return nullptr;
@@ -813,6 +990,7 @@ struct ui_app : ui_window_context, ui_window_session {
     static bool geometry_hit(const ui_node* node,int x,int y)
     {
         for (auto* ancestor = node; ancestor; ancestor = ancestor->parent) {
+            if (ancestor->kind == UI_COMMAND_BAR && ancestor != node && node->in_overflow) break;
             if (affine::trivial(ancestor->world_transform) || (ancestor != node && !ancestor->clip_to_bounds)) continue;
             auto inverse = affine::inverse(ancestor->world_transform);
             if (!inverse) return false;
@@ -825,7 +1003,8 @@ struct ui_app : ui_window_context, ui_window_session {
 
     bool hit_allowed(const ui_node* node, int x, int y) const
     {
-        if (!node->accepts_input()) { return false; }
+        if (!node->accepts_input() || node->overflow_hidden()) { return false; }
+        if (rendered_dialog_revision != dialog_revision && !in_scope(node,modal_scope())) return false;
         if (!geometry_hit(node,x,y)) return false;
         const auto* overlay = overlay_at(x, y);
         if (!overlay) { return true; }
@@ -833,6 +1012,11 @@ struct ui_app : ui_window_context, ui_window_session {
             if (ancestor == overlay) { return true; }
         }
         return false;
+    }
+
+    bool scroll_hit(const ui_node& node, int x, int y) const {
+        if (node.kind == UI_COMMAND_BAR) return node.expanded && overlay_at(x,y) == &node;
+        return hit_allowed(&node,x,y) && contains(node.visible,x,y);
     }
 
     bool owns_input(const ui_node* node) const
@@ -875,7 +1059,7 @@ struct ui_app : ui_window_context, ui_window_session {
         for (auto it = scrollable.rbegin(); it != scrollable.rend(); ++it) {
             auto& node = **it;
             const bool horizontal = contains(node.horizontal_bar, x, y);
-            if (hit_allowed(&node, x, y) && contains(node.visible, x, y) && (horizontal || contains(node.scrollbar, x, y))) {
+            if (scroll_hit(node,x,y) && (horizontal || contains(node.scrollbar, x, y))) {
                 if (horizontal) {
                     const auto bar = node.horizontal_bar;
                     node.horizontal_offset = (x-bar.left)*node.horizontal_limit/std::max(1,bar.right-bar.left-1);
@@ -889,7 +1073,7 @@ struct ui_app : ui_window_context, ui_window_session {
         }
         ui_node* target = nullptr;
         for (auto it = interactive.rbegin(); it != interactive.rend(); ++it) {
-            if (hit_allowed(*it, x, y) && contains((*it)->visible, x, y)) {
+            if (hit_allowed(*it, x, y) && contains((*it)->input_bounds(), x, y)) {
                 target = *it;
                 break;
             }
@@ -905,7 +1089,7 @@ struct ui_app : ui_window_context, ui_window_session {
         if (target) {
             auto& node = *target;
             if (node.kind == UI_LABEL && node.anchor) {
-                if (!node.anchor->is_visible() || !node.anchor->is_enabled()) return;
+                if (!node.anchor->is_visible() || !node.anchor->is_enabled() || !in_scope(node.anchor,modal_scope())) return;
                 assign_focus(node.anchor);
                 reset_caret();
                 return;
@@ -952,7 +1136,8 @@ struct ui_app : ui_window_context, ui_window_session {
             return;
         }
         if (is_editor(node.kind) || node.text_selectable) {
-            TextFormatScope font_scope(text_format::effective(node));
+            const auto font = text_format::effective(node);
+            TextFormatScope font_scope(font);
             const auto point = layout_point(node,x,y);
             if (const auto* stop=text_navigation::nearest(node.text_stops,int(std::round(point.x)),int(std::round(point.y)),text_line_height(dpi))) {
                 node.caret=stop->index; node.caret_trailing=stop->trailing; node.select_all=false; node.caret_column.reset();
@@ -994,6 +1179,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void begin_drag(int x, int y)
     {
+        dismiss_commands(x,y);
         pointer_down_handled = pointer_handled(UI_POINTER_DOWN,x,y);
         if (pointer_down_handled) { pressed_control = nullptr; dirty = true; return; }
         if (workspace && !overlay_at(x, y) && docking::pointer(*workspace, dock_window, UI_POINTER_DOWN, x, y)) { return; }
@@ -1032,7 +1218,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 }
             }
             const bool horizontal = contains(node.horizontal_bar, x, y);
-            if (hit_allowed(&node, x, y) && contains(node.visible, x, y) && (horizontal || contains(node.scrollbar, x, y))) {
+            if (scroll_hit(node,x,y) && (horizontal || contains(node.scrollbar, x, y))) {
                 const auto thumb = horizontal ? node.horizontal_thumb : node.scrollbar_thumb;
                 if (contains(thumb, x, y)) {
                     node.dragging_horizontal = horizontal;
@@ -1045,7 +1231,7 @@ struct ui_app : ui_window_context, ui_window_session {
             }
         }
         const auto hit = std::find_if(interactive.rbegin(), interactive.rend(), [&](const ui_node* node) {
-            return hit_allowed(node, x, y) && contains(node->visible, x, y);
+            return hit_allowed(node, x, y) && contains(node->input_bounds(), x, y);
         });
         if (hit != interactive.rend() && (is_editor((*hit)->kind) || (*hit)->text_selectable)) {
             auto* node=*hit;
@@ -1173,13 +1359,24 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             return;
         }
+        const auto* dialog = modal_scope();
         if (tab && !interactive.empty()) {
             auto stops = interactive;
-            std::erase_if(stops, [](const ui_node* node) { return node->text_selectable || !node->is_tab_stop || !node->is_enabled() || !node->is_visible(); });
+            std::erase_if(stops, [dialog](const ui_node* node) { return node->in_overflow || node->text_selectable || !node->is_tab_stop || !node->is_enabled() || !node->is_visible() || !in_scope(node,dialog); });
+            // A bar is a single Tab stop. Arrows traverse its commands.
+            auto* current = focus;
+            if (auto* bar = command_bar_of(focus)) {
+                if (bar->expanded) close_commands(*bar);
+                const auto it = std::find_if(stops.begin(),stops.end(),[&](auto* item){return command_bar_of(item)==bar;});
+                if (it != stops.end()) current = *it;
+            }
+            stops.erase(std::unique(stops.begin(),stops.end(),[](auto* a,auto* b) {
+                return command_bar_of(a) && command_bar_of(a)==command_bar_of(b);
+            }),stops.end());
             if (stops.empty()) return;
             std::stable_sort(stops.begin(), stops.end(), [](const ui_node* a, const ui_node* b) { return a->tab_index < b->tab_index; });
             keyboard_focus = true;
-            auto next = std::find(stops.begin(), stops.end(), focus);
+            auto next = std::find(stops.begin(), stops.end(), current);
             if (reverse) {
                 assign_focus(next == stops.begin() || next == stops.end()
                     ? stops.back() : *std::prev(next));
@@ -1188,7 +1385,12 @@ struct ui_app : ui_window_context, ui_window_session {
                     ? stops.front() : *next);
             }
             reset_caret();
-        } else if (!tab && focus &&
+        } else if (adjustment && command_bar_of(focus) && in_scope(focus,dialog)) {
+            auto& bar = *command_bar_of(focus);
+            if (vertical && focus == &bar && !bar.expanded) open_commands(bar,true,adjustment<0);
+            else if (!vertical && bar.expanded) close_commands(bar);
+            else command_focus(bar,bar.expanded,adjustment<0);
+        } else if (!tab && focus && in_scope(focus,dialog) &&
                    std::find(interactive.begin(), interactive.end(), focus) != interactive.end()) {
             if (focus->kind == UI_DOCUMENT_VIEW && adjustment) {
                 focus->offset = std::clamp(focus->offset + adjustment * 12, 0.0, focus->scroll_limit); dirty = true;
@@ -1199,15 +1401,32 @@ struct ui_app : ui_window_context, ui_window_session {
             } else if (adjustment && (focus->kind == UI_COMBO_BOX || focus->kind == UI_TAB_ITEM ||
                                       is_list_item_or_row(focus->kind))) {
                 auto* selection = focus->kind == UI_COMBO_BOX ? focus : focus->parent;
-                if (selection && !selection->children.empty()) {
-                    const int step = adjustment > 0 ? 1 : -1;
-                    int next = static_cast<int>(selection->value) + step;
-                    while (next >= 0 && next < static_cast<int>(selection->children.size()) &&
-                        (!selection->children[next]->is_visible() || !selection->children[next]->is_enabled())) next += step;
-                    if (next >= 0 && next < static_cast<int>(selection->children.size())) {
-                        if (focus != selection) assign_focus(selection->children[next]);
-                        invoke(*selection, next);
-                    }
+                if (!selection || selection->children.empty()) return;
+                const auto& rows = selection->children;
+                const bool virtual_list = selection->items_source &&
+                    (selection->kind == UI_LIST_VIEW || selection->kind == UI_DATA_GRID);
+                int64_t current = selection->value;
+                if (virtual_list) {
+                    // Focus can enter a scrolled viewport by Tab without changing
+                    // the selection. The realized row, not Value, is our origin.
+                    const auto it = std::find(rows.begin(), rows.end(), focus);
+                    if (it == rows.end()) return;
+                    current = it - rows.begin();
+                }
+                const int64_t stride = vertical ? selection->items_columns : 1;
+                const int64_t step = adjustment > 0 ? stride : -stride;
+                for (auto next = current + step; next >= 0 && next < int64_t(rows.size()); next += step) {
+                    auto* row = rows[static_cast<size_t>(next)];
+                    if (!row->is_visible() || !row->is_enabled()) continue;
+                    const auto index = selection->first_realized + static_cast<unsigned>(next);
+                    invoke(*selection, index, [&] {
+                        if (!select_grid_row(*selection, *row, false)) return false;
+                        if (virtual_list) selection->reveal_index = index;
+                        if (focus != selection) assign_focus(row);
+                        keyboard_focus = true;
+                        return true;
+                    });
+                    break;
                 }
             } else if (directional && !is_editor(focus->kind)) {
                 move_directional_focus(adjustment, vertical);
@@ -1224,7 +1443,7 @@ struct ui_app : ui_window_context, ui_window_session {
             if (docking::pointer(*workspace, dock_window, UI_POINTER_MOVE, overlay ? -1 : x, overlay ? -1 : y) && !overlay) { return; }
         }
         const auto hit = std::find_if(interactive.rbegin(), interactive.rend(), [&](const ui_node* node) {
-            return hit_allowed(node, x, y) && contains(node->visible, x, y);
+            return hit_allowed(node, x, y) && contains(node->input_bounds(), x, y);
         });
         auto* next = hit == interactive.rend() ? nullptr : *hit;
         dirty = dirty || hovered_control != next;
@@ -1316,7 +1535,7 @@ struct ui_app : ui_window_context, ui_window_session {
     }
     bool editor_key(EditKey key, bool extend=false, bool document_edge=false)
     {
-        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() ||
+        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() || !in_scope(focus,modal_scope()) ||
             std::find(interactive.begin(),interactive.end(),focus)==interactive.end()) return false;
         auto& node=*focus;
 #ifdef _WIN32
@@ -1355,8 +1574,11 @@ struct ui_app : ui_window_context, ui_window_session {
                     node.caret=anchor;
                     node.caret_trailing=anchor_trailing;
                 }
-            } else if (document_edge && (key==EditKey::home || key==EditKey::end)) {
-                node.caret=key==EditKey::home?0:node.text.size(); node.caret_trailing=key==EditKey::end;
+            } else if ((document_edge || !node.accepts_return) && (key==EditKey::home || key==EditKey::end)) {
+                // A single-line editor has no soft breaks. Its edges are known
+                // even after setText cleared the old stops and before repaint.
+                node.caret=key==EditKey::home?0:node.text.size();
+                node.caret_trailing=key==EditKey::end && (document_edge || !node.text.empty());
             } else {
                 const int dx=(left || key==EditKey::home)?-1:1;
                 const int dy=key==EditKey::up?-1:key==EditKey::down?1:0;
@@ -1430,7 +1652,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void edit(HWND hwnd, wchar_t character)
     {
-        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() ||
+        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() || !in_scope(focus,modal_scope()) ||
             std::find(interactive.begin(), interactive.end(), focus) == interactive.end()) {
             return;
         }
@@ -1471,6 +1693,8 @@ struct ui_app : ui_window_context, ui_window_session {
                 return;
             }
             if (character == 13) {
+                editor_return = true;
+                if (node.grid_cell_editor) return;
                 if (!node.accepts_return || GetKeyState(VK_CONTROL) < 0) {
                     invoke(node, 0);
                 } else {
@@ -1667,7 +1891,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void edit_x11(XKeyEvent& event)
     {
-        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() ||
+        if (!focus || !is_editor(focus->kind) || !focus->is_enabled() || !in_scope(focus,modal_scope()) ||
             std::find(interactive.begin(), interactive.end(), focus) == interactive.end()) {
             return;
         }
@@ -1691,6 +1915,13 @@ struct ui_app : ui_window_context, ui_window_session {
         const bool commit = first >= ' ' && first != 127 &&
             (lookup == XLookupChars || (lookup == XLookupBoth &&
                 (!event.keycode || first >= 0x80 || size > 1)));
+        const bool enter = key == XK_Return || key == XK_KP_Enter;
+        if (enter) editor_return = true;
+        if (key == XK_Escape && (commit || node.grid_cell_editor)) editor_escape = true;
+        if (!commit && node.grid_cell_editor && (enter || key == XK_Escape)) {
+            binding_app_error(this, ui_data_grid_finish_edit(&node,enter));
+            return;
+        }
         if (!commit) {
             switch (key) {
             case XK_Left: editor_key(EditKey::left,(event.state & ShiftMask)!=0,(event.state & ControlMask)!=0); return;
@@ -1770,7 +2001,7 @@ struct ui_app : ui_window_context, ui_window_session {
     {
         for (auto it = scrollable.rbegin(); it != scrollable.rend(); ++it) {
             auto& node = **it;
-            if (hit_allowed(&node, x, y) && contains(node.visible, x, y)) {
+            if (scroll_hit(node,x,y)) {
                 double& offset = horizontal ? node.horizontal_offset : node.offset;
                 const double limit = horizontal ? node.horizontal_limit : node.scroll_limit;
                 const double next = std::clamp(offset + delta, 0.0, limit);
@@ -2082,6 +2313,11 @@ struct ui_app : ui_window_context, ui_window_session {
             const int padding = (logical_padding * dpi + 48) / 96;
             const int caption = paint_caption ? window_frame().height : 0;
             const auto clear = [&](const auto& self, ui_node& node) -> void {
+#ifdef _WIN32
+                // This walk includes the contents of the current floating
+                // window, even when they moved since the previous frame.
+                drop_requested |= node.allow_text_drop || node.drop_handler != nullptr;
+#endif
                 update_item_states(node);
                 if (node.items_presenter) node.items_presenter->spacing = node.spacing;
                 // Content in another Dock window has its own visible geometry.
@@ -2124,11 +2360,32 @@ struct ui_app : ui_window_context, ui_window_session {
             clear(clear, *root);
             auto paint_shape = theme_shape;
             paint_shape.app_corner_mode = corner_mode;
+#ifdef _WIN32
+            paint_shape.high_contrast = contrast_colors.has_value();
+#endif
             render_tree_with_pick_order(*root, {padding, padding + caption, width - padding, height - padding},
                         palette, paint_shape, dpi, focused ? focus : nullptr, keyboard_focus, caret_visible,
                         hovered_control, pressed_control == hovered_control ? pressed_control : nullptr,
                         commands, interactive, scrollable, &overlays, (debug_picking || debug_highlight || track_drop_targets) ? &debug_paint_order : nullptr,recording,
                         [&](ui_node& content) { clear(clear, content); });
+            headless_button_id = 0;
+            rendered_dialog_revision = dialog_revision;
+            // Shrinking moves focus to More. Growing restores a reachable
+            // command when the More button itself has disappeared.
+            if (auto* bar = command_bar_of(focus); bar && in_scope(bar,modal_scope())) {
+                if (focus->overflow_hidden()) assign_focus(bar);
+                if (focus == bar && std::find(interactive.begin(),interactive.end(),bar)==interactive.end()) {
+                    auto first = std::find_if(interactive.begin(),interactive.end(),[bar](auto* child) {
+                        return child->parent == bar && child->is_tab_stop;
+                    });
+                    assign_focus(first == interactive.end() ? nullptr : *first);
+                }
+            }
+            if (focus && !in_scope(focus,modal_scope())) {
+                assign_focus(nullptr);
+                host_text.observe(nullptr);
+                ime_composing = false;
+            }
         } else {
             commands.push_back(button());
         }
@@ -2211,7 +2468,7 @@ struct ui_app : ui_window_context, ui_window_session {
         bool rasterized = false;
 #ifdef _WIN32
         if (window) {
-            rasterize(dib, width, height, commands, PixelOrder::Bgra);
+            dib.render(width, height, commands, PixelOrder::Bgra);
             rasterized = true;
             if (notify_window) {
                 // WM_PAINT should present this DIB, not render the same frame again.
@@ -2241,10 +2498,10 @@ struct ui_app : ui_window_context, ui_window_session {
             };
             std::unique_ptr<XImage, decltype(destroy)> guard(image, destroy);
             if (native_bgra) {
-                rasterize(pixels, width, height, commands, PixelOrder::Bgra);
+                pixels.render(width, height, commands, PixelOrder::Bgra);
                 image->data = reinterpret_cast<char*>(pixels.data());
             } else {
-                rasterize(pixels, width, height, commands);
+                pixels.render(width, height, commands);
                 image->data = static_cast<char*>(std::calloc(image->bytes_per_line, height));
                 if (!image->data) {
                     throw std::bad_alloc{};
@@ -2264,11 +2521,11 @@ struct ui_app : ui_window_context, ui_window_session {
         }
 #endif
         if (!rasterized) {
-            rasterize(pixels, width, height, commands);
+            pixels.render(width, height, commands);
         }
 #ifdef SUNFLECK_MACOS
         if (window && notify_window) {
-            window->present(width, height, pixels);
+            window->present(width, height, {pixels.data(), pixels.size()});
         }
 #endif
         dirty = false;
@@ -2380,6 +2637,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             return true;
         case Event::focus:
             app.focused = event.value != 0;
+            if (!app.focused) app.dismiss_commands(-1,-1);
             if (!app.focused && app.host_pointer_down) {
                 app.cancel_pointer(app.pointer_x, app.pointer_y);
             }
@@ -2430,7 +2688,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             return true;
         }
 
-        auto* editor = app.focused && app.focus && is_editor(app.focus->kind) &&
+        auto* editor = app.focused && app.focus && is_editor(app.focus->kind) && app.in_scope(app.focus,app.modal_scope()) &&
                        app.focus->is_enabled() ? app.focus : nullptr;
         if (event.kind == Event::copy || event.kind == Event::cut) {
             if (!editor || editor->kind == UI_PASSWORD_BOX) {
@@ -2472,11 +2730,14 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             }
             if (key == 27) {
                 app.cancel_pointer(app.pointer_x, app.pointer_y);
+                app.dismiss_overlay();
                 return true;
             }
             if (key >= macos::left && key <= macos::forward_delete) {
                 const auto edit_key = static_cast<ui_app::EditKey>(key - macos::left);
-                if (!app.editor_key(edit_key, shift, control) && key <= macos::down) {
+                if (!editor && (key == macos::home || key == macos::end)) {
+                    app.command_edge(key == macos::end);
+                } else if (!app.editor_key(edit_key, shift, control) && key <= macos::down) {
                     app.key(false, false, key == macos::left || key == macos::up ? -5 : 5, true, key >= macos::up);
                 }
                 return true;
@@ -2544,6 +2805,7 @@ bool has_value(ui_node_kind kind);
 
 bool accepts_child(const ui_node& parent, ui_node_kind child)
 {
+    if (parent.kind == UI_BUTTON && !parent.icon_name.empty() && !parent.component) return false;
     return devtools::accepts_child(parent.kind, parent.children.size(), child);
 }
 
@@ -2568,6 +2830,12 @@ static ui_result apply_column_size(ui_node& grid, uint32_t index, const grid_lay
         queue_items_refresh(grid);
         if (changed) notify_grid_change(grid, UI_GRID_COLUMN_WIDTH_CHANGED, index);
     } else {
+        // Reactivating a zero-width column must replace its collapsed placeholder
+        // before Auto can measure the real cell. Its last pixel width is still zero.
+        if (!col.width) {
+            grid.table->visible_cells.reset();
+            queue_items_refresh(grid);
+        }
         invalidate_layout(grid, UI_PROPERTY_AFFECTS_MEASURE);
         binding_app_dirty(grid.owner);
     }
@@ -2828,8 +3096,60 @@ static ui_node* content_destination(ui_node& host)
     return presenter;
 }
 
+// Preserve declaration order for public lookup and refresh. Small templates
+// use a linear scan. Only build an index while staging larger trees.
+struct FleckNames {
+    struct Key {
+        std::string_view id;
+        const ui_component* scope;
+        bool operator==(const Key&) const = default;
+    };
+    struct Hash {
+        size_t operator()(const Key& key) const noexcept {
+            return std::hash<std::string_view>{}(key.id) ^ std::hash<const ui_component*>{}(key.scope);
+        }
+    };
+    std::vector<ui_node*> ordered;
+    std::optional<std::unordered_map<Key, ui_node*, Hash>> index;
+
+    static Key key(const ui_node& node) { return {node.fleck_id, node.component_scope.get()}; }
+
+    ui_node* find(Key target) const {
+        if (index) {
+            const auto it = index->find(target);
+            return it == index->end() ? nullptr : it->second;
+        }
+        for (auto* node : ordered) if (key(*node) == target) return node;
+        return nullptr;
+    }
+
+    void add(ui_node& node) {
+        constexpr size_t threshold = 32;
+        if (ordered.size() == threshold) {
+            index.emplace();
+            index->reserve(threshold * 2);
+            for (auto* previous : ordered) index->emplace(key(*previous), previous);
+        }
+        const auto id = key(node);
+        if (index ? !index->emplace(id, &node).second : find(id) != nullptr)
+            throw std::range_error("Duplicate Fleck Id");
+        ordered.push_back(&node);
+    }
+
+    bool resolve(const FleckAnchor& anchor) const {
+        auto* target = find({*anchor.id, anchor.node->component_scope.get()});
+        if (!target || target == anchor.node) return false;
+        anchor.node->anchor = target;
+        return true;
+    }
+
+    // Discard borrowed keys before refresh moves strings into reused nodes.
+    void finish_lookup() { index.reset(); }
+    void clear() { finish_lookup(); ordered.clear(); }
+};
+
 ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* parent,
-                          std::vector<std::unique_ptr<ui_node>>& staged, std::vector<ui_node*>& named,
+                          std::vector<std::unique_ptr<ui_node>>& staged, FleckNames& named,
                           std::vector<FleckAnchor>& anchors, std::size_t& offset, ui_model* model = nullptr,
                           std::shared_ptr<ui_component> scope = {})
 {
@@ -2851,6 +3171,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->source_uri = element.source_uri;
     node->scope_path = scope ? scope->host->scope_path + "/" + (scope->host->fleck_id.empty() ? "@" + std::to_string(scope->host->debug_id) : scope->host->fleck_id) + ":" + scope->type->key.first + ":" + scope->type->key.second : "";
     node->kind = element.kind;
+    node->equal_width = element.kind == UI_TAB_VIEW;
     node->enabled = element.enabled;
     const bool template_root = scope && scope->host == parent && fleck::native_template(scope->declaration);
     if (parent && !(template_root ? devtools::accepts_child(UI_PANEL, 0, node->kind) : accepts_child(*parent, node->kind))) {
@@ -2864,6 +3185,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->text = decode_ui_text(element.text.c_str());
     node->caret = node->text.size();
     node->value = element.has_value ? element.value : node->kind == UI_SPLIT_VIEW || node->kind == UI_DOCK_SPLIT ? 50 : 0;
+    if (node->kind == UI_DIALOG && node->value) ++app->dialog_revision;
     node->fleck_value = node->value;
     node->dock_title = element.text;
     node->dock_capabilities = element.dock_capabilities;
@@ -3005,7 +3327,13 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             continue;
         }
         if (name == "DragText") { node->drag_text = text; continue; }
-        if (name == "AllowDrop") { node->allow_text_drop = text=="true"; continue; }
+        if (name == "AllowDrop") {
+            node->allow_text_drop = text == "true";
+#ifdef _WIN32
+            app->may_accept_text_drop |= node->allow_text_drop;
+#endif
+            continue;
+        }
         if (name == ".StyleKey") { node->style_key = text; continue; }
         if (auto key = fleck::pointer_binding(name)) { node->pointer_commands.emplace(*key,text); continue; }
         if (auto key = fleck::key_binding_code(name)) { node->input_bindings[*key] = {text, false}; continue; }
@@ -3178,6 +3506,14 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             properties::written(*node, property);
             continue;
         }
+        if (command_options::property(node->kind, property)) {
+            BindingValue parsed;
+            if (!fleck::style_value(node->kind, name, text, property, parsed))
+                throw std::range_error("Invalid command property");
+            command_options::assign(*node, property, parsed.value);
+            properties::written(*node, property);
+            continue;
+        }
         if (property == UI_PROPERTY_SOURCE) {
             (void)utf8_text::decode(text);
             node->image_source = text;
@@ -3263,13 +3599,8 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->children.reserve(element.children.size());
     auto* result = node.get();
     if (!element.id.empty()) {
-        if (std::any_of(named.begin(), named.end(), [&](const ui_node* item) {
-                return item->fleck_id == element.id && item->component_scope == scope;
-            })) {
-            throw std::range_error("Duplicate Fleck Id");
-        }
         node->fleck_id = element.id;
-        named.push_back(result);
+        named.add(*result);
     }
     if (!element.anchor.empty()) {
         if (!is_popup(node->kind) && node->kind != UI_LABEL) {
@@ -3366,7 +3697,7 @@ static bool x11_accessible_action(void* raw, uint64_t id, x11_accessibility::Act
     const auto found = std::find_if(app.interactive.begin(), app.interactive.end(), [id](const ui_node* node) {
         return node->debug_id == id && node->is_enabled() && node->is_visible();
     });
-    if (found == app.interactive.end()) { return false; }
+    if (found == app.interactive.end() || !app.in_scope(*found,app.modal_scope())) { return false; }
     auto& node = **found;
     if (action == x11_accessibility::Action::focus) {
         XSetInputFocus(app.display, app.window, RevertToParent, CurrentTime);
@@ -3392,12 +3723,28 @@ static void update_x11_accessibility(ui_app& app)
     elements.push_back({0, 0, {}, app.window_title_utf8, {}, origin_x, origin_y, app.width, app.height});
     elements.back().active = app.focused;
     const auto visit = [&](auto& self, ui_node& node, uint64_t parent) -> void {
-        if (!node.is_visible()) { return; }
+        if (!node.is_visible() || (is_popup(node.kind) && !node.value)) { return; }
         const auto r = node.visible;
+        if (node.overflow_hidden()) return;
+        if (node.kind == UI_COMMAND_BAR && app.owns_input(&node) && r.right > r.left && r.bottom > r.top) {
+            // The strip groups commands. Its More button is the actual focus
+            // and action target and keeps the same id as the native input.
+            elements.push_back({~node.debug_id,parent,UI_TOOL_BAR,utf8_text::encode(node.accessible_label()),{},
+                origin_x+r.left,origin_y+r.top,r.right-r.left,r.bottom-r.top,node.is_enabled()});
+            parent = ~node.debug_id;
+            const auto b = node.viewport;
+            if (b.right > b.left && b.bottom > b.top) {
+                elements.push_back({node.debug_id,parent,UI_COMMAND_BAR,
+                    node.display_text().empty() ? "More commands" : utf8_text::encode(node.display_text()),{},
+                    origin_x+b.left,origin_y+b.top,b.right-b.left,b.bottom-b.top,node.is_enabled(),
+                    node.is_enabled(),app.focused && app.focus==&node});
+                elements.back().expanded = node.expanded;
+            }
+        }
         if (app.owns_input(&node) && r.right > r.left && r.bottom > r.top &&
-            (is_interactive(node.kind) || node.kind == UI_LABEL || node.kind == UI_TEXT_BLOCK ||
+            (is_interactive(node.kind) || (node.kind == UI_ICON && !node.accessible_name.empty()) || node.kind == UI_LABEL || node.kind == UI_TEXT_BLOCK ||
              node.kind == UI_PROGRESS_BAR || node.kind == UI_TREE_VIEW || node.kind == UI_TAB_VIEW || node.kind == UI_LIST_VIEW)) {
-            auto label = is_editor(node.kind) ? node.fleck_id : utf8_text::encode(node.kind == UI_EXPANDER ? node.header : node.display_text());
+            auto label = is_editor(node.kind) ? node.fleck_id : utf8_text::encode(node.accessible_label());
             if (label.empty()) { label = node.fleck_id; }
             if (label.empty() && is_editor(node.kind)) { label = node.kind == UI_PASSWORD_BOX ? "Password" : "Text"; }
             const bool focusable = std::find(app.interactive.begin(), app.interactive.end(), &node) != app.interactive.end();
@@ -3413,7 +3760,8 @@ static void update_x11_accessibility(ui_app& app)
         }
         for (auto* child_node : node.children) { self(self, *child_node, parent); }
     };
-    if (app.root) { visit(visit, *app.root, 0); }
+    auto* dialog = app.modal_scope();
+    if (app.root) { visit(visit, dialog ? *dialog : *app.root, 0); }
     x11_accessibility::update(app.accessibility_window, std::move(elements));
 }
 #endif
@@ -3425,6 +3773,30 @@ static bool receive_drop(void* owner, POINT p, ui_drop_kind kind, const ui_drop_
     auto& app = *context->application;
     WindowScope scope(app, context);
     return deliver_drop(app, p.x, p.y, kind, data);
+}
+
+// OLE registration is per HWND. Most windows never accept drops. Avoid
+// initializing the UI thread's apartment until a target or drag source needs it.
+static bool ensure_drop_registration(ui_app& app)
+{
+    if (!app.drop_attempted) {
+        app.drop_attempted = true;
+        app.drop_registered = SUCCEEDED(win_drop::attach(app.window, app.current, receive_drop));
+    }
+    return app.drop_registered;
+}
+
+static void register_drop_targets(ui_app& app)
+{
+    if (app.drop_attempted || !(app.may_accept_text_drop || app.track_drop_targets)) return;
+    // Only committed nodes in this window count. An aborted Fleck refresh
+    // or a handler in another window must not initialize OLE here.
+    for (const auto& node : app.nodes) {
+        if ((node->allow_text_drop || node->drop_handler) && app.owns_input(node.get())) {
+            ensure_drop_registration(app);
+            return;
+        }
+    }
 }
 
 static HRESULT access_window(void* context, accessibility::Request& request)
@@ -3449,11 +3821,35 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     }
     ui_node* target=nullptr;
     const auto visit = [&](auto& self, ui_node& node, uint64_t parent) -> void {
-        if (!node.is_visible()) return;
+        if (!node.is_visible() || (is_popup(node.kind) && !node.value)) return;
         const auto r=node.visible;
+        if (node.overflow_hidden()) return;
         if (r.right>r.left && r.bottom>r.top) {
             const bool focusable=std::find(app.interactive.begin(),app.interactive.end(),&node)!=app.interactive.end();
-            if (is_interactive(node.kind) || node.kind==UI_LABEL || node.kind==UI_TEXT_BLOCK || node.kind==UI_PROGRESS_BAR ||
+            if (node.kind == UI_COMMAND_BAR) {
+                accessibility::Element group;
+                group.id=~node.debug_id; group.parent=parent; group.kind=UI_TOOL_BAR;
+                group.name=node.accessible_label(); group.enabled=node.is_enabled();
+                group.automation_id=utf8_text::decode(node.fleck_id);
+                group.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
+                parent=group.id;
+                if (inspect) request.elements.push_back(std::move(group));
+                const auto b=node.viewport;
+                if (b.right>b.left && b.bottom>b.top) {
+                    if (request.target==node.debug_id) target=&node;
+                    if (inspect) {
+                        accessibility::Element more;
+                        more.id=node.debug_id; more.parent=parent; more.kind=UI_COMMAND_BAR;
+                        more.name=node.display_text().empty() ? L"More commands" : node.display_text();
+                        more.automation_id=utf8_text::decode(node.fleck_id)+L".More";
+                        more.screen={origin.x+b.left,origin.y+b.top,origin.x+b.right,origin.y+b.bottom};
+                        more.expanded=node.expanded; more.focusable=focusable;
+                        more.enabled=node.is_enabled(); more.focused=app.focused && app.focus==&node;
+                        request.elements.push_back(std::move(more));
+                    }
+                }
+            }
+            if (is_interactive(node.kind) || (node.kind == UI_ICON && !node.accessible_name.empty()) || node.kind==UI_LABEL || node.kind==UI_TEXT_BLOCK || node.kind==UI_PROGRESS_BAR ||
                 node.kind==UI_TREE_VIEW || node.kind==UI_TAB_VIEW || node.kind==UI_LIST_VIEW || node.kind==UI_DOCUMENT_VIEW) {
                 if (node.debug_id==request.target) target=&node;
                 if (inspect) {
@@ -3465,7 +3861,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                         (is_list_item_or_row(node.kind) || node.kind==UI_TAB_ITEM) && node.is_selected_item();
                     e.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
                     e.automation_id=utf8_text::decode(node.fleck_id);
-                    e.name=is_editor(node.kind) ? e.automation_id : node.kind == UI_EXPANDER ? node.header : node.display_text();
+                    e.name=is_editor(node.kind) ? e.automation_id : node.accessible_label();
                     if (e.name.empty()) e.name=e.automation_id;
                     if (is_editor(node.kind) && node.kind!=UI_PASSWORD_BOX) e.value=node.display_text();
                     request.elements.push_back(std::move(e));
@@ -3473,9 +3869,21 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                 parent=node.debug_id;
             }
         }
-        for(auto* child:node.children) self(self,*child,parent);
+        for(auto* child:node.children) {
+            if (!child->in_overflow) self(self,*child,parent);
+        }
     };
-    if(app.root) visit(visit,*app.root,0);
+    auto* dialog = app.modal_scope();
+    if(app.root) visit(visit,dialog ? *dialog : *app.root,0);
+    // Hit testing enumerates the accessibility tree in reverse paint order.
+    // A menu can cover controls declared after its owning CommandBar.
+    for (const auto& overlay : app.overlays) {
+        auto* bar = overlay.owner;
+        if (bar->kind != UI_COMMAND_BAR || !bar->expanded || !app.in_scope(bar,dialog) || !bar->is_visible()) continue;
+        for (auto* child : bar->children) {
+            if (child->in_overflow) visit(visit,*child,~bar->debug_id);
+        }
+    }
     if(inspect) return S_OK;
     if(!target) return UIA_E_ELEMENTNOTAVAILABLE;
     if(!target->is_enabled()) return UIA_E_ELEMENTNOTENABLED;
@@ -3486,6 +3894,11 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     case Action::invoke: case Action::toggle: case Action::select:
         app.activate_node(*target); break;
     case Action::expand: case Action::collapse:
+        if (target->kind == UI_COMMAND_BAR) {
+            if (request.action == Action::expand) app.open_commands(*target,false);
+            else app.close_commands(*target);
+            break;
+        }
         if (target->kind == UI_EXPANDER) {
             app.invoke(*target, request.action == Action::expand);
             break;
@@ -3564,6 +3977,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return accessibility::dispatch(app->accessibility_window,wparam,app,access_window);
     case WM_NCDESTROY:
         if (std::exchange(app->drop_registered,false)) win_drop::detach(window);
+        app->drop_attempted = false;
         app->accessibility_window.reset();
         SetWindowLongPtrW(window,GWLP_USERDATA,0);
         return DefWindowProcW(window,message,wparam,lparam);
@@ -3785,7 +4199,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         app->reset_caret();
         return 0;
     case WM_KILLFOCUS:
+        app->dismiss_commands(-1,-1);
         app->ime_composing = false;
+        app->editor_return = app->editor_escape = false;
         app->focused = false;
         app->dirty = true;
         app->place_ime();
@@ -3803,7 +4219,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         if (message == WM_SYSKEYDOWN) return DefWindowProcW(window,message,wparam,lparam);
         switch (wparam) {
         case VK_RETURN: case VK_ESCAPE:
-            if (app->focus && app->focus->grid_cell_editor) {
+            if (wparam == VK_RETURN && !(lparam & (1L << 30))) {
+                app->editor_return = app->focus && is_editor(app->focus->kind);
+            }
+            if (app->focus && app->focus->grid_cell_editor && app->in_scope(app->focus,app->modal_scope())) {
+                (wparam == VK_RETURN ? app->editor_return : app->editor_escape) = true;
+                if (app->ime_composing) return DefWindowProcW(window,message,wparam,lparam);
                 binding_app_error(app,ui_data_grid_finish_edit(app->focus,wparam==VK_RETURN));
                 return 0;
             }
@@ -3819,6 +4240,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return DefWindowProcW(window, message, wparam, lparam);
     case WM_KEYUP:
         if (app->focused) {
+            if ((wparam == VK_RETURN && std::exchange(app->editor_return,false)) ||
+                (wparam == VK_ESCAPE && std::exchange(app->editor_escape,false))) return 0;
             if (wparam == VK_ESCAPE) {
                 if (app->native_dock_move) {
                     app->native_dock_move = false;
@@ -3826,20 +4249,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
                     if (GetCapture() == window) { ReleaseCapture(); }
                 }
                 if (app->workspace) { docking::cancel(*app->workspace); }
-                for (const auto& node : app->nodes) {
-                    if (!app->owns_input(node.get())) { continue; }
-                    if ((node->expanded && node->kind != UI_EXPANDER) || (is_popup(node->kind) && node->value)) {
-                        node->expanded = false;
-                        if (is_popup(node->kind)) {
-                            node->value = 0;
-                        }
-                        app->dirty = true;
-                    }
-                }
+                app->dismiss_overlay();
             } else if (wparam == VK_SPACE || wparam == VK_RETURN) {
                 app->key(false, false, 0);
             } else if (wparam == VK_TAB) {
                 app->key(true, GetKeyState(VK_SHIFT) < 0, 0);
+            } else if (wparam == VK_HOME || wparam == VK_END) {
+                app->command_edge(wparam == VK_END);
             } else if (wparam == VK_LEFT || wparam == VK_RIGHT || wparam == VK_UP || wparam == VK_DOWN) {
                 app->key(false, false, wparam == VK_LEFT || wparam == VK_UP ? -5 : 5, true, wparam == VK_UP || wparam == VK_DOWN);
             }
@@ -4041,7 +4457,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
         components::expand(app->component_registry, page.root);
         auto title = decode_ui_text(page.title.c_str());
         std::vector<std::unique_ptr<ui_node>> staged;
-        std::vector<ui_node*> named;
+        FleckNames named;
         std::vector<FleckAnchor> anchors;
         auto* root = stage_fleck_node(app, page.root, nullptr, staged, named, anchors, offset, model);
         if (model && !root->has_local_data_context) {
@@ -4060,14 +4476,9 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
         for (const auto& node : staged) { node->source = source; page_nodes.push_back(node.get()); }
         for (const auto& anchor : anchors) {
             offset = anchor.offset;
-            const auto target = std::find_if(named.begin(), named.end(), [&](const ui_node* node) {
-                return node->fleck_id == *anchor.id && node->component_scope == anchor.node->component_scope;
-            });
-            if (target == named.end() || *target == anchor.node) {
-                throw std::range_error("Invalid Fleck anchor target");
-            }
-            anchor.node->anchor = *target;
+            if (!named.resolve(anchor)) throw std::range_error("Invalid Fleck anchor target");
         }
+        named.finish_lookup();
         if (refresh) {
             std::map<std::pair<std::string, std::string>, const ui_node*> edited_contexts;
             for (auto* old : app->fleck_page.nodes) {
@@ -4326,7 +4737,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
             const auto added = staged.size() - reused.size();
             if (added > app->nodes.max_size() - app->nodes.size()) { throw std::bad_alloc(); }
             app->nodes.reserve(app->nodes.size() + added);
-            for (auto*& node : named) { node = remap.at(node); }
+            for (auto*& node : named.ordered) { node = remap.at(node); }
             for (auto*& node : page_nodes) { node = remap.at(node); }
             for (auto* existing : app->fleck_page.nodes) {
                 if (retired(existing) && std::any_of(existing->bindings.begin(), existing->bindings.end(),
@@ -4375,6 +4786,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 next.dock_window = remove_dock ? 0 : existing.dock_window;
                 next.offset = existing.offset;
                 next.horizontal_offset = existing.horizontal_offset;
+                next.scroll_dpi = existing.scroll_dpi;
                 if (next.fleck_value == existing.fleck_value) {
                     next.expanded = existing.expanded;
                     if (!value_bound(next) && !value_bound(existing)) {
@@ -4460,6 +4872,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
             if (retired(app->paste_target)) { app->paste_target = nullptr; }
 #endif
             app->interactive.clear();
+            app->headless_button_id = 0;
             app->scrollable.clear();
             app->overlays.clear();
             app->debug_paint_order.clear();
@@ -4472,6 +4885,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 if (retired(window->paste_target)) { window->paste_target = nullptr; }
 #endif
                 window->interactive.clear();
+                window->headless_button_id = 0;
                 window->scrollable.clear();
                 window->overlays.clear();
                 window->debug_paint_order.clear();
@@ -4509,7 +4923,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                     if (auto& source=page_nodes[i]->element_property_source) source->node=page_nodes[i];
                 }
             }
-            app->fleck_page.named = std::move(named);
+            app->fleck_page.named = std::move(named.ordered);
             app->root = remap.at(root);
             app->fleck_page.root = app->root;
             app->fleck_page.nodes = std::move(page_nodes);
@@ -4544,6 +4958,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 app->workspace = std::move(declared_dock);
             }
             for (auto* node : app->fleck_page.nodes) {
+                if (!node->routed_command.empty()) node->refresh_command();
                 try { components::mount(*node); } catch (...) { binding_app_error(app, UI_ERROR_INVALID_STATE); }
             }
             app->dirty = true;
@@ -4567,7 +4982,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
             app->nodes.push_back(std::move(node));
         }
         app->window_title = std::move(title);
-        app->fleck_page.named = std::move(named);
+        app->fleck_page.named = std::move(named.ordered);
         app->fleck_page.nodes = std::move(page_nodes);
         app->fleck_page.source = std::move(source);
         app->window_title_utf8 = std::move(page.title);
@@ -4927,7 +5342,7 @@ ui_result ui_app_open_window(ui_app* app)
         if (!app->window) {
             return UI_ERROR_PLATFORM;
         }
-        app->drop_registered=SUCCEEDED(win_drop::attach(app->window,app->current,receive_drop));
+        register_drop_targets(*app);
         app->dpi = GetDpiForWindow(app->window);
         app->sync_window_frame();
         ShowWindow(app->window, SW_SHOW);
@@ -5250,7 +5665,9 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                     event.xfocus.detail == NotifyInferior) {
                     break;
                 }
+                app->dismiss_commands(-1,-1);
                 app->focused = false;
+                app->editor_return = app->editor_escape = false;
                 app->dirty = true;
                 app->sync_xim_focus();
                 break;
@@ -5324,21 +5741,19 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
             }
             case KeyRelease: {
                 const auto key = XLookupKeysym(&event.xkey, 0);
+                const bool enter = key == XK_Return || key == XK_KP_Enter;
+                if ((enter && std::exchange(app->editor_return,false)) ||
+                    (key == XK_Escape && std::exchange(app->editor_escape,false))) break;
                 if (app->focused && key == XK_Escape) {
                     app->cancel_frame_drag();
                     if (app->workspace) { docking::cancel(*app->workspace); }
-                    for (const auto& node : app->nodes) {
-                        if (!app->owns_input(node.get())) { continue; }
-                        node->expanded = node->kind == UI_COMBO_BOX ? false : node->expanded;
-                        if (is_popup(node->kind)) {
-                            node->value = 0;
-                        }
-                    }
-                    app->dirty = true;
-                } else if (app->focused && (key == XK_space || key == XK_Return)) {
+                    app->dismiss_overlay();
+                } else if (app->focused && (key == XK_space || enter)) {
                     app->key(false, false, 0);
                 } else if (app->focused && key == XK_Tab) {
                     app->key(true, (event.xkey.state & ShiftMask) != 0, 0);
+                } else if (app->focused && (key == XK_Home || key == XK_End)) {
+                    app->command_edge(key == XK_End);
                 } else if (app->focused && (key == XK_Left || key == XK_Right || key == XK_Up || key == XK_Down)) {
                     app->key(false, false, key == XK_Left || key == XK_Up ? -5 : 5, true, key == XK_Up || key == XK_Down);
                 }
@@ -5461,7 +5876,8 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
         const bool visible = view.composing || (elapsed / 500) % 2 == 0;
         if (view.first == view.last && visible != app->caret_visible) { app->caret_visible = visible; app->dirty = true; }
     }
-    if (app->dirty && app->width > 0 && app->height > 0) {
+    const bool redraw = app->dirty && app->width > 0 && app->height > 0;
+    if (redraw) {
         try {
             if (!app->render()) {
                 app->closing = true;
@@ -5476,8 +5892,14 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
         } catch (...) {
             return UI_ERROR_PLATFORM;
         }
-        return UI_OK;
     }
+#ifdef _WIN32
+    // The frame may also have been rendered inside WM_PAINT. Register
+    // outside the paint/input callbacks, before returning from this poll.
+    if (app->window && !app->closing && app->drop_requested && !app->drop_attempted)
+        ensure_drop_registration(*app);
+#endif
+    if (redraw) return UI_OK;
     if (app->headless && timeout_ms) {
         std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
     }
@@ -6236,6 +6658,7 @@ ui_result ui_node_create(ui_app* app, ui_node_kind kind, ui_node** out_node)
         node->owner = app;
         node->window_owner = app->active_session;
         node->kind = kind;
+        node->equal_width = kind == UI_TAB_VIEW;
         if (kind == UI_SPLIT_VIEW || kind == UI_DOCK_SPLIT) {
             node->value = 50;
         }
@@ -6494,7 +6917,8 @@ ui_result ui_scroll_set_policies(ui_node* node, ui_scroll_policy horizontal, ui_
 ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
     if (!node || node->kind != UI_SCROLL_VIEW || !left || !top) { return UI_ERROR_INVALID_ARGUMENT; }
     if (auto status = check(node->owner); status != UI_OK) { return status; }
-    const double scale = node->owner->dpi / 96.;
+    // A resize can precede the next layout, and a docked view may use its own DPI.
+    const double scale = (node->scroll_dpi ? node->scroll_dpi : node->owner->dpi) / 96.;
     *left = node->horizontal_offset / scale;
     *top = node->offset / scale;
     return UI_OK;
@@ -6503,7 +6927,8 @@ ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
 ui_result ui_scroll_to(ui_node* node, double left, double top) {
     if (!node || node->kind != UI_SCROLL_VIEW || !std::isfinite(left) || !std::isfinite(top)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
-    const double scale = node->owner->dpi/96.;
+    node->scroll_dpi = node->owner->dpi;
+    const double scale = node->scroll_dpi/96.;
     node->horizontal_offset = std::max(0.,left*scale);
     node->offset = std::max(0.,top*scale);
     binding_app_dirty(node->owner);
@@ -6653,6 +7078,7 @@ ui_result ui_app_set_root(ui_app* app, ui_node* root)
     app->focus = nullptr;
     app->keyboard_focus = false;
     app->interactive.clear();
+    app->headless_button_id = 0;
     app->scrollable.clear();
     app->overlays.clear();
     app->debug_paint_order.clear();
@@ -6663,6 +7089,7 @@ ui_result ui_app_set_root(ui_app* app, ui_node* root)
 
 static bool accepts_text(ui_node_kind kind)
 {
+    if (kind == UI_COMMAND_BAR) return true;
     return (has_content(kind) || !is_container(kind) || kind == UI_COMBO_BOX || kind == UI_TAB_ITEM || kind == UI_TREE_ITEM || kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL) &&
         kind != UI_IMAGE && kind != UI_ICON && kind != UI_SEPARATOR &&
         kind != UI_SLIDER && kind != UI_PROGRESS_BAR;
@@ -6818,7 +7245,7 @@ void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count)
     for (uint32_t i=0;i<count;++i) {
         const auto& column = table.columns[first+i];
         fleck::Element cell;
-        if (!column.width) {
+        if (column.hidden()) {
             // Preserve column indices without running hidden templates or bindings.
             cell.kind = UI_TEXT_BLOCK;
             cell.properties["Visibility"] = "Collapsed";
@@ -6981,11 +7408,19 @@ ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, 
         if (count) next.insert(items, items+count);
         if (next.size() != count) return UI_ERROR_INVALID_ARGUMENT;
         const auto& rows = grid->items_source->collection->items;
-        // A click on a realized row should not scan a large source collection.
-        const bool realized = count == 1 && grid->realized_source_id == grid->items_source->debug_id &&
-            !grid->items_refresh_pending && std::any_of(grid->children.begin(), grid->children.end(),
+        // A click or arrow on a realized row already identifies its display
+        // index. Reuse it for sorted grids instead of scanning from row zero.
+        uint32_t realized = UINT32_MAX;
+        if (count == 1 && grid->realized_source_id == grid->items_source->debug_id && !grid->items_refresh_pending) {
+            const auto found = std::find_if(grid->children.begin(), grid->children.end(),
                 [&](const auto* row) { return row->collection_item_id == items[0]; });
-        if (count && !realized) {
+            if (found != grid->children.end()) {
+                const auto index = grid->first_realized + static_cast<uint32_t>(found - grid->children.begin());
+                const auto source = table.source_index(index);
+                if (source < rows.size() && rows[source].identity == items[0]) realized = index;
+            }
+        }
+        if (count && realized == UINT32_MAX) {
             auto remaining = count;
             for (const auto& row : rows)
                 if (next.contains(row.identity) && --remaining == 0) break;
@@ -6999,9 +7434,12 @@ ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, 
         table.selection_revision = grid->items_source->collection->revision;
         if (!table.multiple) {
             grid->selected_identity = current;
-            for (uint32_t i = 0; i < grid->item_count(); ++i) {
-                const auto index = table.source_index(i);
-                if (index < rows.size() && rows[index].identity == current) { grid->value = i; break; }
+            if (realized != UINT32_MAX) grid->value = realized;
+            else if (current) {
+                for (uint32_t i = 0; i < grid->item_count(); ++i) {
+                    const auto index = table.source_index(i);
+                    if (index < rows.size() && rows[index].identity == current) { grid->value = i; break; }
+                }
             }
         }
         if (table.single_binding) binding_user_changed(*grid, UI_PROPERTY_SELECTED_ITEM);
@@ -7152,6 +7590,7 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
 {
     if ((table.sort_path.empty() && table.depth_path.empty()) || table.sorted_revision==rows.revision) return UI_OK;
     std::vector<uint32_t> depths;
+    uint32_t levels = 0;
     std::set<uint64_t> branches;
     std::vector<BindingValue> keys(rows.items.size());
     std::set<uint64_t> models;
@@ -7167,6 +7606,7 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
                 depth.value.integer > (depths.empty() ? 0u : depths.back()+1)) return UI_ERROR_INVALID_ARGUMENT;
             models.insert(row.model->debug_id);
             depths.push_back(static_cast<uint32_t>(depth.value.integer));
+            levels = std::max(levels, depths.back() + 1);
         }
         if (row.model && row.model->properties.contains(table.sort_path)) {
             models.insert(row.model->debug_id);
@@ -7209,6 +7649,8 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
     }
     table.branches.swap(branches);
     table.depths.swap(depths);
+    // Commit with the validated source snapshot, including collapsed descendants.
+    table.hierarchy_levels = levels;
     table.order=std::move(order);
     table.sorted_models.swap(models);
     table.sorted_revision=rows.revision;
@@ -7436,7 +7878,7 @@ static ui_result refresh_content(ui_node& host)
             if (++depth>64 || (scope->content_template && scope->content_template->visual==visual &&
                                scope->content_template->model_id==identity)) return UI_ERROR_INVALID_ARGUMENT;
         }
-        std::vector<ui_node*> named;
+        FleckNames named;
         std::vector<FleckAnchor> anchors;
         size_t offset=0;
         auto* root=stage_fleck_node(app,*visual,nullptr,staged,named,anchors,offset,model);
@@ -7444,11 +7886,7 @@ static ui_result refresh_content(ui_node& host)
         root->local_data_context=model;
         children.push_back(root);
         for (const auto& anchor : anchors) {
-            auto found=std::find_if(named.begin(),named.end(),[&](auto* candidate) {
-                return candidate->fleck_id==*anchor.id && candidate->component_scope==anchor.node->component_scope;
-            });
-            if (found==named.end() || *found==anchor.node) return UI_ERROR_INVALID_ARGUMENT;
-            anchor.node->anchor=*found;
+            if (!named.resolve(anchor)) return UI_ERROR_INVALID_ARGUMENT;
         }
         size_t index=0;
         auto bind = [&](auto& self,const fleck::Element& element) -> ui_result {
@@ -7482,6 +7920,8 @@ static ui_result refresh_content(ui_node& host)
     state.model_id=identity;
     host.items_refresh_pending=false;
     for (auto& node : staged) {
+        // The detached template could not see commands on the content host.
+        if (!node->routed_command.empty()) node->refresh_command();
         if (page) page->nodes.push_back(node.get());
         app->nodes.push_back(std::move(node));
     }
@@ -7700,7 +8140,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     const auto& table = *host.table;
                     for (size_t index = 0; index < visual->children.size(); ++index) {
                         const auto& column = table.columns[table.first+index];
-                        if (!column.width) continue;
+                        if (column.hidden()) continue;
                         if (found != existing.end() && found->second->cell_edit &&
                             found->second->cell_edit->column == table.first+index) {
                             if (!selected) selected = std::make_unique<ui_node::CellTemplates>(visual->children.size());
@@ -7766,7 +8206,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             templates.resize(additions.size());
             for (size_t i=0; i<additions.size(); ++i) {
                 auto& parts = templates[i];
-                std::vector<ui_node*> named;
+                FleckNames named;
                 std::vector<FleckAnchor> anchors;
                 size_t offset = 0;
                 auto* model = additions[i].context;
@@ -7779,7 +8219,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     app->reading_cell = true;
                     for (size_t j = 0; j < row->children.size(); ++j) {
                         auto& cell = row->children[j];
-                        if (!table.columns[table.first + j].width || table.columns[table.first + j].cell_template) continue;
+                        if (table.columns[table.first + j].hidden() || table.columns[table.first + j].cell_template) continue;
                         const auto* value = table.provider(table.provider_context, additions[i].identity,
                                                            additions[i].index, table.columns[table.first + j].path.c_str());
                         cell.bindings.clear();
@@ -7792,7 +8232,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     for (size_t index=0;index<editable->children.size();++index) {
                         auto& cell=editable->children[index];
                         const auto& col=host.table->columns[host.table->first+index];
-                        if (!col.width) continue;
+                        if (col.hidden()) continue;
                         if (additions[i].cells && (*additions[i].cells)[index]) {
                             cell = *(*additions[i].cells)[index];
                             cell.properties["Grid.Column"] = std::to_string(index);
@@ -7832,9 +8272,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     root->local_data_context = model;
                     parts.content.push_back(root);
                     for (const auto& anchor : anchors) {
-                        auto found = std::find_if(named.begin(),named.end(),[&](auto* n){return n->fleck_id==*anchor.id && n->component_scope==anchor.node->component_scope;});
-                        if (found == named.end() || *found == anchor.node) return UI_ERROR_INVALID_ARGUMENT;
-                        anchor.node->anchor = *found;
+                        if (!named.resolve(anchor)) return UI_ERROR_INVALID_ARGUMENT;
                     }
                     size_t at = start;
                     auto bind = [&](auto& self,const fleck::Element& visual) -> ui_result {
@@ -7925,10 +8363,16 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             (!source || source->debug_id != host.table->selection_source || host.table->selection_revision != source->collection->revision ||
              (selection && host.table->selected_revision != selection->collection->revision));
         if (reconcile_selection && source && host.table->single_binding) {
-            for (const auto& row : source->collection->items) {
-                if (row.model && row.model->debug_id == host.table->selected_model) {
-                    retained_selection.insert(row.identity);
-                    break;
+            const auto& items = source->collection->items;
+            const auto cursor = host.table->source_index(index);
+            if (cursor < items.size() && items[cursor].model && items[cursor].model->debug_id == host.table->selected_model) {
+                retained_selection.insert(items[cursor].identity);
+            } else if (host.table->selected_model) {
+                for (const auto& row : items) {
+                    if (row.model && row.model->debug_id == host.table->selected_model) {
+                        retained_selection.insert(row.identity);
+                        break;
+                    }
                 }
             }
         } else if (reconcile_selection && source && selection) {
@@ -7959,6 +8403,8 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 container.tree_header = parts.nodes.empty() ? nullptr : container.children.front();
             for (auto* root : container.children) root->parent = &container;
             for (auto& part : parts.nodes) {
+                // The full logical route only exists after attaching the row.
+                if (!part->routed_command.empty()) part->refresh_command();
                 if (page) page->nodes.push_back(part.get());
                 app->nodes.push_back(std::move(part));
             }
@@ -8007,16 +8453,22 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         if (host.kind != UI_TREE_ITEM) {
             host.value = source ? index : 0;
             const auto position = host.table && !host.table->order.empty() ? host.table->order[index] : index;
-            host.selected_identity = source && !source->collection->items.empty() ? source->collection->items[position].identity : 0;
+            // An unbound grid also supports an explicit empty selection. Keep
+            // its cursor for keyboard navigation without reselecting on scroll.
+            const bool cleared = host.table && !host.table->multiple && source &&
+                host.table->selection_source == source->debug_id && !host.selected_identity && host.table->selected_rows.empty();
+            host.selected_identity = !cleared && source && !source->collection->items.empty()
+                ? source->collection->items[position].identity : 0;
         }
         host.realized_source_id = source ? source->debug_id : 0;
         host.items_source = source;
         host.items_refresh_pending = false;
         if (host.table && (selection || host.table->single_binding) && !host.table->multiple) {
-            host.selected_identity = host.table->selected_rows.empty() ? 0 : *host.table->selected_rows.begin();
-            if (host.selected_identity && source)
+            const auto selected = host.table->selected_rows.empty() ? 0 : *host.table->selected_rows.begin();
+            if (selected && host.selected_identity != selected && source)
                 for (uint32_t i = 0; i < host.item_count(); ++i)
-                    if (source->collection->items[host.table->source_index(i)].identity == host.selected_identity) { host.value = i; break; }
+                    if (source->collection->items[host.table->source_index(i)].identity == selected) { host.value = i; break; }
+            host.selected_identity = selected;
         }
         if (selection_changed) {
             if (host.table->single_binding && host.table->selected_model && host.table->selected_rows.empty())
@@ -8395,6 +8847,14 @@ ui_result ui_node_set_effect(ui_node* node,const ui_effect_desc* effect)
     return UI_OK;
 }
 
+const GalleryImage& resolved_icon_image(const ui_node& node)
+{
+    static const GalleryImage missing;
+    if (!node.owner) return missing;
+    const auto found = node.owner->image_resources.find(node.icon_name);
+    return found == node.owner->image_resources.end() ? missing : found->second;
+}
+
 const GalleryImage& resolved_image(const ui_node& node)
 {
     if (node.image_source.empty()) { return node.image; }
@@ -8432,7 +8892,15 @@ static ui_result set_image_pixels(ui_node* node, const uint8_t* rgb, uint32_t wi
         return status;
     }
     try {
-        node->image.rgb.assign(rgb, rgb + width * height * channels);
+        GalleryImage replacement;
+        replacement.rgb.assign(rgb, rgb + width * height * channels);
+        if (node->kind == UI_ICON && !node->icon_name.empty()) {
+            ui_binding_value clear{};
+            clear.kind = UI_VALUE_STRING;
+            clear.string = "";
+            if (auto status = ui_node_set_property(node, UI_PROPERTY_SOURCE, &clear); status != UI_OK) return status;
+        }
+        node->image.rgb.swap(replacement.rgb);
         node->image.channels = channels;
         node->image.width = width;
         node->image.height = height;
@@ -8531,6 +8999,7 @@ ui_result ui_node_set_value(ui_node* node, uint32_t value)
     properties::written(*node, UI_PROPERTY_VALUE);
     const bool changed = node->value != value;
     node->value = value;
+    if (changed && node->kind == UI_DIALOG) ++node->owner->dialog_revision;
     if (node->items_source && indexed(node->kind)) {
         const auto source = node->table ? node->table->source_index(value) : value;
         if (source >= node->items_source->collection->items.size()) return UI_ERROR_INVALID_STATE;
@@ -8585,7 +9054,12 @@ ui_result ui_node_set_routed_command(ui_node* node, const char* name)
 {
     if (!node || !is_interactive(node->kind) || (name && !fleck::valid_binding_name(name))) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
-    try { node->routed_command = name ? name : ""; node->local_routed_command = name != nullptr; return UI_OK; }
+    try {
+        node->routed_command = name ? name : "";
+        node->local_routed_command = name != nullptr;
+        node->refresh_command();
+        return UI_OK;
+    }
     catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
@@ -8597,6 +9071,8 @@ ui_result ui_node_set_command_binding(ui_node* node, const char* name, ui_comman
     try {
         if (command) node->command_bindings.insert_or_assign(name,command);
         else node->command_bindings.erase(name);
+        for (const auto& source : node->owner->nodes)
+            if (source->routed_command == name) source->refresh_command();
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
@@ -8605,7 +9081,7 @@ ui_result ui_node_set_drop_handler(ui_node* node,uint32_t kinds,ui_drop_handler 
 {
     if (!node || (kinds & ~(UI_DROP_TEXT|UI_DROP_FILES|UI_DROP_OBJECT)) || (handler && !kinds)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=check(node->owner);status!=UI_OK) return status;
-    if (handler && !node->owner->track_drop_targets) {
+    if (handler && (!node->owner->track_drop_targets || !node->drop_handler)) {
         node->owner->track_drop_targets=true;
         binding_app_dirty(node->owner);
     }
@@ -8621,9 +9097,10 @@ ui_result ui_node_start_drag(ui_node* node,const ui_drop_data* data)
     auto* app=node->owner;
     if (auto status=check(app);status!=UI_OK) return status;
 #ifdef _WIN32
-    if(!app->window || !app->drop_registered) return UI_ERROR_UNSUPPORTED;
+    if(!app->window) return UI_ERROR_UNSUPPORTED;
     if(app->closing || !app->owns_input(node) || !node->accepts_input()) return UI_ERROR_INVALID_STATE;
     struct Restore { bool& flag; bool previous; ~Restore(){flag=previous;} } guard{app->dispatching,std::exchange(app->dispatching,true)};
+    if (!ensure_drop_registration(*app)) return UI_ERROR_UNSUPPORTED;
     try {return win_drop::drag(app->window,app,*data);}
     catch (const std::bad_alloc&) {return UI_ERROR_OUT_OF_MEMORY;}
     catch (...) {return UI_ERROR_INVALID_ARGUMENT;}
@@ -8676,6 +9153,7 @@ ui_result ui_node_set_action_with_concurrency(ui_node* node, ui_node_action acti
     node->action = action;
     node->context = context;
     node->command = nullptr;
+    node->refresh_command();
     properties::capture(*node, UI_PROPERTY_COMMAND);
     if (was_busy != node->action_busy()) { binding_app_dirty(node->owner); }
     return UI_OK;
@@ -8922,7 +9400,7 @@ ui_result ui_command_notify_can_execute_changed(ui_command* command)
     if (!command) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(command->owner); status != UI_OK) return status;
     for (const auto& node : command->owner->nodes)
-        if (node->command == command) node->refresh_command();
+        if (node->command == command || !node->routed_command.empty()) node->refresh_command(command);
     return UI_OK;
 }
 
@@ -8950,12 +9428,13 @@ ui_result ui_command_destroy(ui_command* command)
     for (auto& model : app->models) {
         for (auto& adapter : model->adapters) { if (adapter->command == command) { adapter->command = nullptr; } }
     }
-    for (const auto& node : app->nodes) {
+    for (const auto& node : app->nodes)
         std::erase_if(node->command_bindings,[&](const auto& entry){ return entry.second == command; });
+    for (const auto& node : app->nodes) {
         if (node->command == command) {
             node->command = nullptr;
             node->refresh_command();
-        }
+        } else if (!node->routed_command.empty()) node->refresh_command();
     }
     components::clear_reference(app, UI_VALUE_COMMAND, command);
     std::erase_if(app->commands, [&](const auto& item) { return item.get() == command; });
@@ -9271,9 +9750,21 @@ ui_result ui_app_activate_button(ui_app* app)
     if (app->root) {
         const auto button = std::find_if(app->interactive.begin(), app->interactive.end(),
             [](const ui_node* node) { return node->kind == UI_BUTTON; });
+        // CanExecuteChanged can remove the first command from hit testing during
+        // activation. A second headless click in this frame still targets it,
+        // never the next button. Resolve by ID only on this uncommon path.
+        if (app->headless_button_id &&
+            (button == app->interactive.end() || (*button)->debug_id != app->headless_button_id)) {
+            ui_node* previous = nullptr;
+            if (ui_app_find_debug_node(app, app->headless_button_id, &previous) == UI_OK &&
+                previous->is_visible() && !previous->command_enabled) {
+                return UI_OK;
+            }
+        }
         if (button == app->interactive.end()) {
             return UI_ERROR_INVALID_STATE;
         }
+        app->headless_button_id = (*button)->debug_id;
         app->activate_node(**button);
     } else {
         app->activate();
@@ -9737,7 +10228,7 @@ ui_result ui_app_attach_fleck_source_map(ui_app* app, const char* text, size_t s
         locations.reserve(entries.size());
         for (size_t i = 0; i < entries.size(); ++i) {
             const auto& entry = entries[i];
-            if (entry.at("kind").number(0, UI_EXPANDER) != app->fleck_page.nodes[i]->kind || entry.at("id").string() != app->fleck_page.nodes[i]->fleck_id) { throw std::range_error("Source map node mismatch"); }
+            if (entry.at("kind").number(0, UI_COMMAND_BAR) != app->fleck_page.nodes[i]->kind || entry.at("id").string() != app->fleck_page.nodes[i]->fleck_id) { throw std::range_error("Source map node mismatch"); }
             const auto& location = entry.at("location");
             devtools::Location next;
             if (location.has("uri")) { next.source_uri = location.at("uri").string(); }
@@ -9824,6 +10315,9 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output, uint64
 {
     try {
         using docking::json::quote;
+        const auto measurement = [](bool valid, double value) {
+            return valid && std::isfinite(value) ? std::to_string(value) : std::string("null");
+        };
         const auto rectangle = [](layout::Rect r) { return "[" + std::to_string(r.left) + "," + std::to_string(r.top) + "," + std::to_string(r.right) + "," + std::to_string(r.bottom) + "]"; };
         std::ostringstream json;
         const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -9938,7 +10432,16 @@ ui_result devtools::debug_snapshot_json(ui_app* app, std::string& output, uint64
                 << ",\"arrange\":" << node->layout_cache.arranges
                 << ",\"measureHits\":" << node->layout_cache.measure_hits
                 << ",\"arrangeHits\":" << node->layout_cache.arrange_hits
-                << ",\"invalidations\":" << node->layout_cache.invalidations << "}"
+                << ",\"invalidations\":" << node->layout_cache.invalidations
+                << ",\"widthDependent\":" << (node->layout_cache.width_dependent_height ? "true" : "false")
+                << ",\"constraintWidthPx\":" << measurement(node->layout_cache.height_valid &&
+                    node->layout_cache.width_dependent_height,node->layout_cache.height_constraint)
+                << ",\"measuredWidthPx\":" << measurement(node->layout_cache.width_valid,node->layout_cache.width)
+                << ",\"measuredHeightPx\":" << measurement(node->layout_cache.height_valid,node->layout_cache.height)
+                << ",\"naturalWidthPx\":" << measurement(node->layout_cache.natural_width_valid,node->layout_cache.natural_width)
+                << ",\"naturalHeightPx\":" << measurement(node->layout_cache.natural_height_valid,node->layout_cache.natural_height)
+                << ",\"slotPx\":" << (node->layout_cache.arrange_valid ? rectangle(node->layout_cache.slot) : "null")
+                << ",\"dpi\":" << node->layout_cache.inputs.dpi << "}"
                 << (node->items_source ? ",\"items\":{\"count\":" + std::to_string(node->item_count()) +
                     ",\"firstRealized\":" + std::to_string(node->first_realized) + ",\"realized\":" + std::to_string(node->children.size()) + "}" : "")
                 << ",\"properties\":" << devtools::node_properties_json(*node);
@@ -10071,7 +10574,9 @@ void reconcile_input_state(ui_node& changed)
 #endif
         std::erase_if(window.interactive,unavailable);
         std::erase_if(window.scrollable,pointer_unavailable);
-        std::erase_if(window.overlays,[&](const auto& overlay) { return unavailable(overlay.owner); });
+        std::erase_if(window.overlays,[&](const auto& overlay) {
+            return overlay.owner->kind == UI_DIALOG ? !overlay.owner->is_visible() : unavailable(overlay.owner);
+        });
         window.dirty = true;
     };
     const auto session = [&](ui_window_session& value) {
@@ -10118,6 +10623,7 @@ ui_result ui_node_focus(ui_node* node)
     auto select = [&](ui_window_context& window) {
         if (std::find(window.interactive.begin(),window.interactive.end(),node) == window.interactive.end()) return false;
         WindowScope context(app,&window == &app ? app.current : &window);
+        if (!ui_app::in_scope(node,app.modal_scope())) return false;
         app.assign_focus(node);
         app.keyboard_focus = true;
         app.reset_caret();
@@ -10328,7 +10834,7 @@ ui_result ui_host_semantic_action(ui_app* app, uint64_t id, uint32_t action)
     if (action > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         auto found = std::find_if(app->interactive.begin(), app->interactive.end(), [&](auto* n) { return n->debug_id == id; });
-        if (found == app->interactive.end() || !(*found)->is_enabled()) { return UI_ERROR_INVALID_STATE; }
+        if (found == app->interactive.end() || !(*found)->is_enabled() || !app->in_scope(*found,app->modal_scope())) { return UI_ERROR_INVALID_STATE; }
         auto* node = *found;
         if (node->visible.right <= node->visible.left || node->visible.bottom <= node->visible.top) { return UI_ERROR_INVALID_STATE; }
         app->assign_focus(node); app->focused = true; app->keyboard_focus = true; app->dirty = true;
@@ -10360,35 +10866,55 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
             json << "{\"id\":" << id << ",\"x\":" << x << ",\"y\":" << y
                  << ",\"width\":" << app->width << ",\"height\":" << app->height << ",\"dpi\":" << app->dpi << ",\"nodes\":[";
             bool node_comma = false;
-            auto semantic_nodes = app->interactive;
-            const auto collect_text = [&](auto&& self, ui_node* node) -> void {
-                if (!node) { return; }
-                if ((node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR) &&
-                    (!node->text_selectable || !node->is_enabled() || node->display_text().empty())) { semantic_nodes.push_back(node); }
-                for (auto* child : node->children) { self(self, child); }
+            // Accessible nodes include disabled controls. Input remains gated by
+            // the interactive list and the active modal scope in semantic_action.
+            struct Semantic { ui_node* node; bool toolbar; };
+            std::vector<Semantic> semantic_nodes;
+            std::set<ui_node*> seen;
+            const auto include = [&](ui_node* node) {
+                if (!seen.insert(node).second) return;
+                if (node->kind == UI_COMMAND_BAR) {
+                    semantic_nodes.push_back({node, true});
+                    if (node->viewport.right <= node->viewport.left) return;
+                }
+                semantic_nodes.push_back({node, false});
             };
-            collect_text(collect_text, app->root);
-            for (auto* node : semantic_nodes) {
-                const auto& r = node->visible;
+            const auto collect = [&](auto&& self, ui_node* node) -> void {
+                if (!node || node->visibility != UI_VISIBLE || (is_popup(node->kind) && !node->value) ||
+                    (node->in_overflow && node->parent && !node->parent->expanded)) return;
+                if (is_interactive(node->kind) || node->kind == UI_COMMAND_BAR ||
+                    (node->kind == UI_ICON && !node->accessible_name.empty()) ||
+                    node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR)
+                    include(node);
+                for (auto* child : node->children) self(self, child);
+            };
+            auto* dialog = app->modal_scope();
+            collect(collect, dialog ? dialog : app->root);
+            for (auto* item : app->interactive) include(item);
+            for (auto [node, toolbar] : semantic_nodes) {
+                if (!app->in_scope(node,dialog) || !node->is_visible() || node->overflow_hidden()) continue;
+                const bool more = !toolbar && node->kind == UI_COMMAND_BAR;
+                const auto& r = more ? node->viewport : node->visible;
                 if (r.right <= r.left || r.bottom <= r.top) { continue; }
-                const char* role = node->kind == UI_DOCUMENT_VIEW ? "article" : node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR ? "status" : is_editor(node->kind) ? "textbox" :
+                const char* role = toolbar ? "toolbar" : node->kind == UI_ICON ? "img" :
+                    node->kind == UI_DOCUMENT_VIEW ? "article" : node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR ? "status" : is_editor(node->kind) ? "textbox" :
                     node->kind == UI_CHECK_BOX || node->kind == UI_SWITCH || node->kind == UI_TOGGLE_BUTTON ? "checkbox" :
                     node->kind == UI_RADIO_BUTTON ? "radio" : node->kind == UI_SLIDER ? "slider" :
                     node->kind == UI_TREE_ITEM ? "treeitem" : node->kind == UI_DATA_GRID_ROW ? "row" : node->kind == UI_LIST_ITEM ? "option" :
                     node->kind == UI_TAB_ITEM ? "tab" : "button";
-                uint32_t length = 0;
-                if (ui_node_get_text(node, nullptr, &length) != UI_OK) { continue; }
-                std::string label(length, '\0');
-                if (ui_node_get_text(node, label.data(), &length) != UI_OK) { continue; }
-                if (!label.empty()) { label.pop_back(); }
-                if (node->kind == UI_EXPANDER) label = utf8_text::encode(node->header);
-                if(node->kind == UI_DOCUMENT_VIEW && node->document) label = node->fleck_id;
+                std::string label;
+                if (more) label = node->display_text().empty() ? "More commands" : utf8_text::encode(node->display_text());
+                else if (node->kind == UI_DOCUMENT_VIEW && node->document) label = node->fleck_id;
+                else if (node->kind != UI_PASSWORD_BOX) label = utf8_text::encode(node->accessible_label());
+                const auto parent = more ? ~node->debug_id : !node->parent ? uint64_t{} :
+                    node->parent->kind == UI_COMMAND_BAR ? ~node->parent->debug_id : node->parent->debug_id;
                 if (std::exchange(node_comma, true)) { json << ','; }
-                json << "{\"id\":\"" << node->debug_id << "\",\"parent\":\"" << (node->parent ? node->parent->debug_id : 0)
+                json << "{\"id\":\"" << (toolbar ? ~node->debug_id : node->debug_id) << "\",\"parent\":\"" << parent
                      << "\",\"role\":" << quote(role) << ",\"name\":" << quote(is_editor(node->kind) ? (node->fleck_id.empty() ? "Text" : node->fleck_id) : label)
                      << ",\"value\":" << quote(node->kind == UI_PASSWORD_BOX ? "" : label)
                      << ",\"enabled\":" << (node->is_enabled() ? "true" : "false")
-                     << ",\"focused\":" << (app->focus == node && app->focused ? "true" : "false")
+                     << ",\"focused\":" << (!toolbar && app->focus == node && app->focused ? "true" : "false")
+                     << (more ? ",\"hasPopup\":true" : "")
                      << ",\"checked\":" << (node->value ? "true" : "false")
                      << ",\"number\":" << node->value << ",\"expanded\":" << (node->expanded ? "true" : "false")
                      << ",\"selected\":" << ((node->kind == UI_TREE_ITEM ? node->tree_selected : node->is_selected_item()) ? "true" : "false")
@@ -10637,19 +11163,24 @@ ui_result ui_host_key_event(ui_app* app, ui_host_key key, uint32_t shift)
     HostedViewScope view(app);
     if (!view.valid) { return UI_ERROR_INVALID_STATE; }
     if (const auto status = check_host(app); status != UI_OK) { return status; }
-    if (key < UI_HOST_TAB || key > UI_HOST_DOWN || shift > 1) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (key < UI_HOST_TAB || key > UI_HOST_END || shift > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         if (app->dirty && !app->render(false)) { return UI_ERROR_PLATFORM; }
         if (app->focus && app->focus->grid_cell_editor && (key == UI_HOST_ESCAPE || key == UI_HOST_ACTIVATE))
             return ui_data_grid_finish_edit(app->focus, key == UI_HOST_ACTIVATE);
-        if (key == UI_HOST_ESCAPE) { return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0); }
+        if (key == UI_HOST_ESCAPE) {
+            app->dismiss_overlay();
+            return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0);
+        }
         if (key == UI_HOST_ACTIVATE && app->focused && app->focus && app->focus->kind == UI_TEXT_BOX &&
             !app->focus->accepts_return && !app->focus->hosted_editor.composing && app->focus->is_enabled() &&
             std::find(app->interactive.begin(), app->interactive.end(), app->focus) != app->interactive.end()) {
             app->invoke(*app->focus, 0);
             return UI_OK;
         }
-        if (key >= UI_HOST_LEFT) {
+        if (key == UI_HOST_HOME || key == UI_HOST_END) {
+            app->command_edge(key == UI_HOST_END);
+        } else if (key >= UI_HOST_LEFT) {
             app->key(false,false,key == UI_HOST_LEFT || key == UI_HOST_UP ? -5 : 5,true,key == UI_HOST_UP || key == UI_HOST_DOWN);
         } else {
             app->key(key == UI_HOST_TAB, shift != 0, key == UI_HOST_PREVIOUS ? -5 : key == UI_HOST_NEXT ? 5 : 0);
@@ -10672,7 +11203,10 @@ ui_result ui_host_focus(ui_app* app, uint32_t focused)
         auto found = std::find_if(floating.begin(), floating.end(), [&](const auto& w) { return w.id == app->dock_window; });
         if (found != floating.end()) { std::rotate(found, std::next(found), floating.end()); }
     }
-    if (!focused) { return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0); }
+    if (!focused) {
+        app->dismiss_commands(-1,-1);
+        return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0);
+    }
     return UI_OK;
 }
 
@@ -10919,7 +11453,7 @@ const uint8_t* dock_app_pixels(ui_app* app, unsigned window, uint32_t* width, ui
     auto* context = find_window(*app, window);
     if (!context) { return nullptr; }
     if (app->hosted_command_rendering && context->pixels.empty() && !context->hosted_commands.empty()) {
-        try { rasterize(context->pixels, context->width, context->height, context->hosted_commands); }
+        try { context->pixels.render(context->width, context->height, context->hosted_commands); }
         catch (...) { return nullptr; }
     }
     if (context->pixels.empty()) { return nullptr; }
@@ -11086,15 +11620,13 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         declaration.template_namespace = namespace_uri; declaration.template_name = name;
         components::expand(app->component_registry, declaration);
         std::vector<std::unique_ptr<ui_node>> staged;
-        std::vector<ui_node*> named;
+        FleckNames named;
         std::vector<FleckAnchor> anchors;
         std::size_t offset = 0;
         auto* root = stage_fleck_node(app, declaration.children.front(), host, staged, named, anchors, offset,
                                      binding_data_context(*component->host), component->shared_from_this());
         for (const auto& anchor : anchors) {
-            auto found = std::find_if(named.begin(), named.end(), [&](auto* node) { return node->component_scope == anchor.node->component_scope && node->fleck_id == *anchor.id; });
-            if (found == named.end() || *found == anchor.node) { throw std::range_error("Invalid template anchor"); }
-            anchor.node->anchor = *found;
+            if (!named.resolve(anchor)) throw std::range_error("Invalid template anchor");
         }
         size_t index = 0;
         auto bind = [&](auto& self, const fleck::Element& element) -> void {
@@ -11134,7 +11666,7 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             page = found == app->inactive_fleck_pages.end() ? nullptr : &*found;
         }
         app->nodes.reserve(app->nodes.size() + staged.size());
-        if (page) { page->nodes.reserve(page->nodes.size() + staged.size()); page->named.reserve(page->named.size() + named.size()); }
+        if (page) { page->nodes.reserve(page->nodes.size() + staged.size()); page->named.reserve(page->named.size() + named.ordered.size()); }
         if (transfer) {
             new_presenter->children.swap(host->items_presenter->children);
             for (auto* child : new_presenter->children) child->parent = new_presenter;
@@ -11143,7 +11675,7 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         for (auto* node : old) { components::shutdown(*node); }
         retire_visual_nodes(app, old, page);
         for (auto& node : staged) { node->source = host->source; if (page) { page->nodes.push_back(node.get()); } app->nodes.push_back(std::move(node)); }
-        if (page) { page->named.insert(page->named.end(), named.begin(), named.end()); }
+        if (page) { page->named.insert(page->named.end(), named.ordered.begin(), named.ordered.end()); }
         declaration.children = transfer ? std::move(component->declaration.children)
                                         : std::move(declaration.supplied_content);
         component->declaration = std::move(declaration);
@@ -11173,9 +11705,11 @@ ui_result ui_component_create(ui_app* app, const char* namespace_uri, const char
     try {
         fleck::Element element;element.type_namespace=namespace_uri;element.type_name=name;element.kind=UI_PANEL;
         components::expand(app->component_registry,element);
-        std::vector<std::unique_ptr<ui_node>> staged;std::vector<ui_node*> named;std::vector<FleckAnchor> anchors;size_t offset=0;
+        std::vector<std::unique_ptr<ui_node>> staged;FleckNames named;std::vector<FleckAnchor> anchors;size_t offset=0;
         auto* root=stage_fleck_node(app,element,nullptr,staged,named,anchors,offset,model);
-        for(const auto& anchor:anchors){auto found=std::find_if(named.begin(),named.end(),[&](auto* node){return node->component_scope==anchor.node->component_scope&&node->fleck_id==*anchor.id;});if(found==named.end()||*found==anchor.node){throw std::range_error("Invalid component anchor");}anchor.node->anchor=*found;}
+        for (const auto& anchor : anchors) {
+            if (!named.resolve(anchor)) throw std::range_error("Invalid component anchor");
+        }
         size_t index=0;
         auto bind=[&](auto& self,const fleck::Element& declaration)->void{
             auto& node=*staged[index++];auto* context=model;

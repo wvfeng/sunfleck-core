@@ -9,6 +9,7 @@
 
 #include "dwrite_text.h"
 #include "text_format.h"
+#include "text_trimming.h"
 #ifdef SUNFLECK_MACOS
 #include "macos_text.h"
 #endif
@@ -128,20 +129,25 @@ void append_rotated_text(std::vector<FillRectCommand>& commands, layout::Rect bo
             const auto v = inverse(r); horizontal.push_back({v.left, v.top, v.right, v.bottom, command.color});
         }
     }
-    std::wstring label(text);
-    if (text_width(label.c_str(), dpi) > height) {
-        const std::wstring ellipsis = L"\u2026";
-        do {
-            const auto last = label.back(); label.pop_back();
-            if constexpr (sizeof(wchar_t) == 2) {
-                if (last >= 0xdc00 && last <= 0xdfff && !label.empty()) { label.pop_back(); }
-            }
-        } while (!label.empty() && text_width((label + ellipsis).c_str(), dpi) > height);
-        label += ellipsis;
+    int advance = text_width(text, dpi);
+    std::wstring label;
+    const auto trimming = text_trimming::mode(active_text_format(), true, false);
+    if (advance > height && trimming != UI_TEXT_TRIM_NONE) {
+        const std::wstring_view source(text);
+        const auto measure = [&](size_t count) {
+            label.assign(source.substr(0, count));
+            label.push_back(L'\u2026');
+            return text_width(label.c_str(), dpi);
+        };
+        const auto count = text_trimming::prefix(source.size(), trimming,
+            [&](size_t at) { return text_trimming::next(source, at); },
+            [&](size_t end) { return measure(end) <= height; });
+        advance = measure(count);
+        text = label.c_str();
     }
     const auto first = horizontal.size();
-    const int inset = std::max(0, (height - text_width(label.c_str(), dpi)) / 2);
-    append_centered_text(horizontal, {inset, 0, height, width}, inverse(clip), color, dpi, label.c_str());
+    const int inset = std::max(0, (height - advance) / 2);
+    append_centered_text(horizontal, {inset, 0, height, width}, inverse(clip), color, dpi, text);
     for (size_t i = first; i < horizontal.size(); ++i) {
         const auto& command = horizontal[i]; const auto r = rotate({command.left, command.top, command.right, command.bottom});
         commands.push_back({r.left, r.top, r.right, r.bottom, command.color});

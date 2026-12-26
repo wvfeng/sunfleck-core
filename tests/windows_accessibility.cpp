@@ -19,7 +19,7 @@ static int accept_payload(ui_node* node,const ui_drop_data* data,void*)
 
 int main()
 {
-    constexpr char page[] = R"(<Window xmlns="urn:sunfleck:v1" Title="Sunfleck UIA acceptance" Width="480" Height="560">
+    constexpr char page[] = R"(<Window xmlns="urn:sunfleck:v1" Title="Sunfleck UIA acceptance" Width="480" Height="630">
       <StackPanel>
         <Button Id="apply" Content="Apply" DragText="dropped text"/>
         <CheckBox Id="enabled" Text="Enabled"/>
@@ -30,6 +30,16 @@ int main()
         <Button Id="fileDrag" Content="Drag two paths"/>
         <Button Id="objectDrag" Content="Drag object"/>
         <Button Id="dropTarget" Content="Drop here"/>
+        <Button Id="openDialog" Content="Open"/>
+        <CommandBar Id="tools" Text="More actions" AccessibleName="Document commands">
+          <Button Id="save" Icon="Save" AccessibleName="Save file"/>
+          <Button Id="refresh"><StackPanel Orientation="Horizontal">
+            <Icon Source="Refresh"/><Label Text="Reload"/>
+          </StackPanel></Button>
+          <ToggleButton Id="pin" Text="Pin" Icon="Pin" Overflow="Always"/>
+        </CommandBar>
+        <Icon Id="state" Source="Check" AccessibleName="Ready"/>
+        <Dialog Id="modal"><Button Id="closeDialog" Content="Close"/></Dialog>
       </StackPanel></Window>)";
     const ui_app_options options{sizeof(options), UI_API_VERSION, UI_SOFTWARE, 0};
     ui_app* app=nullptr;
@@ -45,6 +55,12 @@ int main()
     if(status==UI_OK) status=ui_node_set_pointer_handler(file_node,UI_POINTER_DOWN,UI_EVENT_DIRECT,start_payload,&files);
     if(status==UI_OK) status=ui_node_set_pointer_handler(object_node,UI_POINTER_DOWN,UI_EVENT_DIRECT,start_payload,&object);
     if(status==UI_OK) status=ui_node_set_drop_handler(target,UI_DROP_FILES|UI_DROP_OBJECT,accept_payload,nullptr);
+    ui_node *open=nullptr, *close=nullptr, *dialog=nullptr;
+    if(status==UI_OK) status=ui_app_find_fleck_node(app,"openDialog",&open);
+    if(status==UI_OK) status=ui_app_find_fleck_node(app,"closeDialog",&close);
+    if(status==UI_OK) status=ui_app_find_fleck_node(app,"modal",&dialog);
+    if(status==UI_OK) status=ui_node_set_action(open,[](ui_node*,void* node){ ui_node_set_value(static_cast<ui_node*>(node),1); },dialog);
+    if(status==UI_OK) status=ui_node_set_action(close,[](ui_node*,void* node){ ui_node_set_value(static_cast<ui_node*>(node),0); },dialog);
     if(status==UI_OK) status=ui_app_open_window(app);
     if(status==UI_OK) status=ui_app_run(app);
     ui_app_destroy(app);

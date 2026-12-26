@@ -1,0 +1,43 @@
+<Window xmlns="urn:sunfleck:v1" Width="1280" Height="800">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="sunfleck:Standard"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+  <StackPanel Padding="24" Spacing="16">
+    <TextBlock Text="服务管理" FontSize="24" FontWeight="SemiBold"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button Content="新建服务" Style="SfAction"/>
+      <Button Content="停止"/>
+      <Button Content="刷新"/>
+      <Button Content="导出" IsEnabled="false"/>
+      <ToggleButton Text="固定" Value="true"/>
+    </StackPanel>
+    <TextBlock Text="详情" FontSize="18" FontWeight="SemiBold"/>
+    <TabView Height="180">
+      <TabItem Text="概览">
+        <StackPanel Padding="12" Spacing="8">
+          <TextBlock Text="服务已启动，正在等待请求。"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="查看日志"/>
+            <Button Content="Open configuration folder"/>
+          </StackPanel>
+        </StackPanel>
+      </TabItem>
+      <TabItem Text="设置"><Switch Text="自动启动"/></TabItem>
+    </TabView>
+    <TextBlock Text="新建服务" FontSize="18" FontWeight="SemiBold"/>
+    <TextBox PlaceholderText="服务名称" Width="343"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button Content="保存" Style="SfAction"/>
+      <Button Content="取消"/>
+    </StackPanel>
+    <TextBlock Text="等宽操作" FontSize="18" FontWeight="SemiBold"/>
+    <Flex Width="300" Spacing="8">
+      <Button Content="上一步"/>
+      <Button Content="下一步"/>
+    </Flex>
+  </StackPanel>
+</Window>

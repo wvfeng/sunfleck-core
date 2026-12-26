@@ -1,0 +1,43 @@
+<Window xmlns="urn:sunfleck:v1" Width="1280" Height="800" Title="Sunfleck · 命令与图标">
+  <StackPanel Padding="24" Spacing="16">
+    <TextBlock Text="服务管理" FontSize="24" FontWeight="SemiBold"/>
+    <CommandBar Id="actions" AccessibleName="服务命令" Text="更多命令" Spacing="8">
+      <Button Icon="Add" Content="新建服务" Appearance="Primary" Overflow="Never"/>
+      <Button Icon="Play" Content="启动" IsEnabled="false"/>
+      <Button Icon="Stop" Content="停止"/>
+      <Separator/>
+      <Button Icon="Refresh" AccessibleName="刷新服务" ToolTip="刷新服务"/>
+      <ToggleButton Icon="Pin" Text="固定" Value="true"/>
+      <Button Icon="Settings" Content="设置" Appearance="Secondary" HorizontalAlignment="Right"/>
+      <Button Icon="Export" Content="导出配置" Overflow="Always"/>
+      <Button Icon="Delete" Content="删除服务" Appearance="Danger" Overflow="Always"/>
+    </CommandBar>
+    <Grid ColumnDefinitions="Auto,*" Spacing="8">
+      <Icon Source="Info" VerticalAlignment="Center"/>
+      <Label Grid.Column="1" Text="窗口变窄时，次要命令移入更多菜单。按 Esc 返回。" VerticalAlignment="Center"/>
+    </Grid>
+    <TextBlock Text="按钮外观" FontSize="18" FontWeight="SemiBold"/>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Button Icon="Open" Content="打开"/>
+      <Button Icon="Save" Content="保存" Appearance="Primary"/>
+      <Button Icon="Back" Content="返回" Appearance="Secondary"/>
+      <Button Icon="Search" Content="查找" Appearance="Subtle"/>
+      <Button Icon="Help" Content="帮助" Appearance="Transparent"/>
+      <Button Icon="Delete" Content="删除" Appearance="Danger"/>
+    </StackPanel>
+    <TextBlock Text="命令栏收纳" FontSize="18" FontWeight="SemiBold"/>
+    <CommandBar Width="338" HorizontalAlignment="Left" Text="更多编辑命令" AccessibleName="编辑" Spacing="8">
+      <Button Icon="Edit" Content="编辑" Overflow="Never"/>
+      <Button Icon="Copy" Content="复制"/>
+      <Button Icon="Paste" Content="粘贴"/>
+      <Separator/>
+      <Button Icon="Undo" Content="撤销"/>
+      <Button Icon="Redo" Content="重做"/>
+    </CommandBar>
+    <TextBlock Text="等宽操作" FontSize="18" FontWeight="SemiBold"/>
+    <Flex Width="338" HorizontalAlignment="Left" Spacing="8">
+      <Button Icon="Back" Content="上一步"/>
+      <Button Icon="Forward" Content="下一步" Appearance="Primary"/>
+    </Flex>
+  </StackPanel>
+</Window>

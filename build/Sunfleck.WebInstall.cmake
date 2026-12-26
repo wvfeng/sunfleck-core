@@ -21,3 +21,6 @@ install(FILES "${PROJECT_SOURCE_DIR}/web/host.js" "${PROJECT_SOURCE_DIR}/web/ren
   "${PROJECT_BINARY_DIR}/SheenBidi-LICENSE.txt"
   DESTINATION "${sunfleck_web_dir}")
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${sunfleck_web_dir}" RENAME Sunfleck-LICENSE.txt)
+include("${CMAKE_CURRENT_LIST_DIR}/Sunfleck.IconInstall.cmake")
+install(FILES "${PROJECT_SOURCE_DIR}/tools/development/fluent-icons/LICENSE"
+  DESTINATION "${sunfleck_web_dir}" RENAME Microsoft-Fluent-System-Icons-LICENSE.txt)

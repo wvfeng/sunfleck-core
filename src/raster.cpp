@@ -3,11 +3,10 @@
 #include <algorithm>
 #include <cstring>
 
-void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
-               std::span<const FillRectCommand> commands, PixelOrder order)
+static void draw_rects(std::uint8_t* pixels, int width, int height,
+                       std::span<const FillRectCommand> commands, PixelOrder order)
 {
     const auto stride = static_cast<std::size_t>(width) * 4;
-    pixels.assign(stride * height, 0);
     for (const auto& rect : commands) {
         const int left = std::max(rect.left, 0);
         const int right = std::min(rect.right, width);
@@ -20,7 +19,7 @@ void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
         if (order == PixelOrder::Bgra) {
             std::swap(color[0], color[2]);
         }
-        auto* first = pixels.data() + stride * top + static_cast<std::size_t>(left) * 4;
+        auto* first = pixels + stride * top + static_cast<std::size_t>(left) * 4;
         const auto row_size = static_cast<std::size_t>(right - left) * 4;
         if (color[3] != 255) {
             const unsigned alpha = color[3];
@@ -44,6 +43,29 @@ void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
             std::memcpy(first + stride * (y - top), first, row_size);
         }
     }
+}
+
+void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
+               std::span<const FillRectCommand> commands, PixelOrder order)
+{
+    pixels.assign(static_cast<std::size_t>(width) * height * 4, 0);
+    draw_rects(pixels.data(), width, height, commands, order);
+}
+
+void FramePixels::render(int width, int height, std::span<const FillRectCommand> commands, PixelOrder order)
+{
+    std::uint32_t background = 0;
+    if (!commands.empty()) {
+        const auto& rect = commands.front();
+        if (rect.left <= 0 && rect.top <= 0 && rect.right >= width && rect.bottom >= height && rect.color[3] == 255) {
+            auto color = rect.color;
+            if (order == PixelOrder::Bgra) std::swap(color[0], color[2]);
+            std::memcpy(&background, color.data(), sizeof(background));
+            commands = commands.subspan(1);
+        }
+    }
+    storage.assign(static_cast<std::size_t>(width) * height, background);
+    draw_rects(reinterpret_cast<std::uint8_t*>(storage.data()), width, height, commands, order);
 }
 
 void drawing::transform(std::vector<FillRectCommand>& commands, size_t first,

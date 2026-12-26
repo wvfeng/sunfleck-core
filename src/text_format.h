@@ -27,10 +27,15 @@ inline const TextFormat& active_text_format() { return current_text_format ? *cu
 struct TextFormatScope {
     const TextFormat* previous;
     explicit TextFormatScope(const TextFormat& value):previous(current_text_format) { current_text_format=&value; }
+    TextFormatScope(const TextFormat&&) = delete; // The scoped pointer must outlive the full expression.
     ~TextFormatScope() { current_text_format=previous; }
 };
 struct ui_node;
 namespace text_format {
+inline int default_alignment(ui_node_kind kind) {
+    return kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON ? UI_TEXT_ALIGN_CENTER : UI_TEXT_ALIGN_LEFT;
+}
+int default_alignment(const ui_node& node);
 inline bool property(ui_property p) { return p >= UI_PROPERTY_FONT_FAMILY && p <= UI_PROPERTY_FLOW_DIRECTION; }
 inline bool inherits(ui_property p) { return p != UI_PROPERTY_TEXT_WRAPPING && p != UI_PROPERTY_TEXT_TRIMMING; }
 inline ui_value_kind kind(ui_property p) { return p == UI_PROPERTY_FONT_FAMILY ? UI_VALUE_STRING : p == UI_PROPERTY_FOREGROUND ? UI_VALUE_COLOR : p == UI_PROPERTY_FONT_SIZE || p == UI_PROPERTY_LINE_HEIGHT ? UI_VALUE_DOUBLE : UI_VALUE_ENUM; }
@@ -77,6 +82,7 @@ inline void set(TextFormat& f,ui_property p,const ui_binding_value& v) {
 }
 const ui_node* owner(const ui_node& node,ui_property property,bool parent_only=false);
 TextFormat effective(const ui_node& node);
+void resolve_for_layout(ui_node& node);
 bool parse(ui_property property,const std::string& text,ui_binding_value& value);
 std::string literal(const TextFormat& format,ui_property property);
 }

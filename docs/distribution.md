@@ -31,6 +31,7 @@ Sunfleck 自有源码采用 [MIT](../LICENSE)。MIT 不替代外部依赖、操�
 | 组件 | 用途与是否打包 | 许可／交付处理 |
 | --- | --- | --- |
 | Sunfleck 原生库、头文件、工具、C# 绑定 | SDK 内包含 | MIT，附 LICENSE |
+| Microsoft Fluent System Icons | 编入桌面与 Web 库的 [@fluentui/svg-icons 1.1.348 轮廓子集](../tools/development/fluent-icons/README.md) | MIT，分发时一并附上 `share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE` |
 | Windows 系统 DLL（user32、gdi32、imm32、dwmapi、advapi32、D3D11 等） | 系统提供，不复制 | Microsoft Windows 许可；按实际 PE 导入表记录 |
 | MSVC / Universal CRT | Windows 的 /MD 库、C# 原生依赖和 fleckc 需要动态 CRT。/MT 库静态链接 CRT，不单独分发 CRT DLL | 使用 Microsoft 官方 Visual C++ Redistributable；依赖扫描记录实际 DLL，不能以 SDK 的 MIT 覆盖 |
 | .NET 10 runtime | C# 消费应用运行依赖，不随 SDK 复制 | .NET Runtime 的 MIT 及第三方 notices，应用自行选择 framework-dependent 或合规自包含发布 |
@@ -55,4 +56,4 @@ python tools/sdk/package.py out/sdk-candidates/local-001 --evidence out/sdk-vali
 python tools/sdk/package.py out/sdk-candidates/local-001 --verify
 ```
 
-第二条命令创建新候选，已存在时拒绝覆盖；重跑应选择新目录。test_package.py 检查内容篡改、清单遗漏／额外成员、重复成员与越界路径。生成候选包含 `sdk.zip`、`source.zip`、`candidate.json`、`validation.json`、`consumers.xml`、`dependencies.json`、`sbom.spdx.json` 及 `performance.json`。本机验证没有对外发布，也没有加入 Windows 字体、MSVC 或 .NET 运行时二进制。
+第二条命令创建新候选，已存在时拒绝覆盖。重跑应选择新目录。test_package.py 检查内容篡改、清单遗漏／额外成员、重复成员、越界路径、源码快照及图标许可。生成候选包含 `sdk.zip`、`source.zip`、`candidate.json`、`validation.json`、`consumers.xml`、`dependencies.json` 和 `sbom.spdx.json`。只有传入 `--performance` 时才包含 `performance.json`。本机验证没有对外发布，也没有加入 Windows 字体、MSVC 或 .NET 运行时二进制。

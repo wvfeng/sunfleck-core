@@ -39,6 +39,12 @@ static void follow_slider(ui_node* slider, void* context)
     }
 }
 
+static void focus_after_submit(ui_node* editor, void* context)
+{
+    (void)editor;
+    ui_node_focus(context);
+}
+
 static ui_node* make(ui_app* app, ui_node* parent, ui_node_kind kind)
 {
     ui_node* node = NULL;
@@ -440,6 +446,20 @@ static int verify_extensions(ui_app* app)
         !has_value(dialog, 0) || !click(app, window, 30, 100) || !has_value(branch, 1)) {
         return 38;
     }
+    SendMessageW(window, WM_KEYUP, VK_ESCAPE, 0);
+    const ui_result escape = ui_app_poll(app,0);
+    if ((escape!=UI_OK && escape!=UI_TIMEOUT) || !has_value(branch,1)) return 45;
+    ui_node* submit_root = make(app, NULL, UI_STACK_PANEL);
+    ui_node* editor = make(app, submit_root, UI_TEXT_BOX);
+    ui_node* next = make(app, submit_root, UI_BUTTON);
+    if (!submit_root || !editor || !next || ui_node_set_action(editor,focus_after_submit,next)!=UI_OK ||
+        ui_app_set_root(app,submit_root)!=UI_OK || ui_app_poll(app,0)!=UI_OK || ui_node_focus(editor)!=UI_OK) return 46;
+    SendMessageW(window,WM_KEYDOWN,VK_RETURN,0);
+    SendMessageW(window,WM_CHAR,13,0);
+    SendMessageW(window,WM_KEYUP,VK_RETURN,0);
+    if (!has_value(next,0)) return 47;
+    SendMessageW(window,WM_KEYUP,VK_SPACE,0);
+    if (!has_value(next,1)) return 48;
     ui_node* spinner = make(app, NULL, UI_SPINNER);
     if (!spinner || ui_app_set_root(app, spinner) != UI_OK || ui_app_poll(app, 0) != UI_OK) {
         return 42;
@@ -592,6 +612,37 @@ static int verify_border(ui_app* app)
     return ui_app_request_close(app) == UI_OK && ui_app_poll(app,0) == UI_EXITED ? 0 : 64;
 }
 
+// poll(0) deliberately bounds its Win32 dispatch work. Only pump another
+// batch if a posted key/character remains in the queue. Never repeat input or
+// poll until the text happens to match.
+static int font_keys(ui_app* app, HWND window, ui_node* editor, unsigned dpi, unsigned sequence,
+                     WPARAM key, UINT follow, WPARAM value)
+{
+    const int posted = PostMessageW(window, WM_KEYDOWN, key, 0) &&
+        (!follow || PostMessageW(window, follow, value, 0));
+    const DWORD post_error = posted ? 0 : GetLastError();
+    ui_result status = UI_TIMEOUT;
+    MSG pending = {0};
+    unsigned batches = 0;
+    int queued = 0;
+    if (posted) {
+        do {
+            status = ui_app_poll(app, 0);
+            ++batches;
+            queued = PeekMessageW(&pending, window, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE);
+        } while (queued && status == UI_OK && batches < 8);
+    }
+    if (status == UI_OK && !queued && (!follow || text_is(editor, ""))) return 1;
+    char actual[64] = {0};
+    uint32_t count = sizeof(actual);
+    const ui_result read = ui_node_get_text(editor, actual, &count);
+    fprintf(stderr, "Font input DPI=%u sequence=%u key=%u follow=%u/%u post_error=%lu "
+            "poll=%d batches=%u pending=%u focus=%d iconic=%d read=%d text='%s'\n",
+            dpi, sequence, (unsigned)key, follow, (unsigned)value, post_error, status, batches,
+            queued ? (unsigned)pending.wParam : 0, GetFocus()==window, IsIconic(window), read, actual);
+    return 0;
+}
+
 static int verify_fonts(ui_app* app)
 {
     const char* xml = "<Window xmlns='urn:sunfleck:v1'><StackPanel FontFamily='Segoe UI' FontSize='30' FontWeight='Bold' Foreground='#cc224466' FlowDirection='RightToLeft'><TextBox Id='edit' Height='80' TextAlignment='Center' TextWrapping='NoWrap' TextTrimming='WordEllipsis' LineHeight='48' TextDecorations='Underline'/><TextBlock><Run Text='Inline ' Foreground='#ff2244cc'/><Span FontStyle='Italic'><Run Text='paragraph' FontSize='24'/></Span></TextBlock></StackPanel></Window>";
@@ -609,34 +660,35 @@ static int verify_fonts(ui_app* app)
         SendMessageW(window,WM_DPICHANGED,MAKEWPARAM(dpi,dpi),(LPARAM)&rect);
         if(ui_app_poll(app,0)!=UI_OK) return 72; // Establish hit geometry before input.
         SetFocus(window);
-        PostMessageW(window,WM_LBUTTONUP,0,MAKELPARAM(MulDiv(35,dpi,96),MulDiv(35,dpi,96)));
+        SendMessageW(window,WM_LBUTTONUP,0,MAKELPARAM(MulDiv(35,dpi,96),MulDiv(35,dpi,96)));
         if(ui_app_poll(app,0)!=UI_OK) return 72;
         for(unsigned j=0;j<3;++j) {
             if(ui_node_set_text(editor,sequences[j])!=UI_OK || ui_app_poll(app,0)!=UI_OK) return 73;
-            PostMessageW(window,WM_KEYDOWN,VK_END,0);
-            PostMessageW(window,WM_CHAR,8,0);
-            if(ui_app_poll(app,0)!=UI_OK || !text_is(editor,"")) {
-                char actual[64]={0}; uint32_t count=sizeof(actual); ui_node_get_text(editor,actual,&count);
-                fprintf(stderr,"Font backspace DPI %u sequence %u: '%s' focus=%d\n",dpi,j,actual,GetFocus()==window);
-                return 74;
-            }
+            if(!font_keys(app,window,editor,dpi,j,VK_END,WM_CHAR,8)) return 74;
             if(ui_node_set_text(editor,sequences[j])!=UI_OK || ui_app_poll(app,0)!=UI_OK) return 75;
-            PostMessageW(window,WM_KEYDOWN,VK_HOME,0);
-            PostMessageW(window,WM_KEYDOWN,VK_DELETE,0);
-            if(ui_app_poll(app,0)!=UI_OK || !text_is(editor,"")) return 76;
+            if (i==0 && j==0) {
+                // A full dispatch batch before the keys reproduces the race.
+                for (unsigned n=0; n<256; ++n) {
+                    if (!PostMessageW(window,WM_NULL,0,0)) return 84;
+                }
+            }
+            if(!font_keys(app,window,editor,dpi,j,VK_HOME,WM_KEYDOWN,VK_DELETE)) return 76;
         }
         ui_binding_value size={0}; size.kind=UI_VALUE_DOUBLE; size.number=42;
         if(ui_node_set_property(editor,UI_PROPERTY_FONT_SIZE,&size)!=UI_OK || ui_node_set_text(editor,"Text")!=UI_OK || ui_app_poll(app,0)!=UI_OK) return 77;
         POINT caret;
         if(!GetCaretPos(&caret) || caret.x<0 || caret.y<0) return 78;
         if(ui_node_set_text(editor,"\xd7\x90\xd7\x91\xd7\x92")!=UI_OK || ui_app_poll(app,0)!=UI_OK) return 80;
-        PostMessageW(window,WM_KEYDOWN,VK_HOME,0);
-        if(ui_app_poll(app,0)!=UI_OK || !GetCaretPos(&caret)) return 81;
+        if(!font_keys(app,window,editor,dpi,3,VK_HOME,0,0) || !GetCaretPos(&caret)) return 81;
         const LONG start_x=caret.x;
-        PostMessageW(window,WM_KEYDOWN,VK_LEFT,0);
-        if(ui_app_poll(app,0)!=UI_OK || !GetCaretPos(&caret) || caret.x>=start_x) return 82;
-        PostMessageW(window,WM_KEYDOWN,VK_RIGHT,0);
-        if(ui_app_poll(app,0)!=UI_OK || !GetCaretPos(&caret) || caret.x!=start_x) return 83;
+        if(!font_keys(app,window,editor,dpi,3,VK_LEFT,0,0) || !GetCaretPos(&caret) || caret.x>=start_x) {
+            fprintf(stderr,"RTL Left DPI=%u focus=%d start=%ld actual=%ld\n",dpi,GetFocus()==window,start_x,caret.x);
+            return 82;
+        }
+        if(!font_keys(app,window,editor,dpi,3,VK_RIGHT,0,0) || !GetCaretPos(&caret) || caret.x!=start_x) {
+            fprintf(stderr,"RTL Right DPI=%u focus=%d start=%ld actual=%ld\n",dpi,GetFocus()==window,start_x,caret.x);
+            return 83;
+        }
     }
     return ui_app_request_close(app)==UI_OK && ui_app_poll(app,0)==UI_EXITED ? 0 : 79;
 }

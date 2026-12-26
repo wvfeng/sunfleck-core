@@ -12,6 +12,74 @@
 
 static void check(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
 
+static void empty_editor() {
+    const auto before=windows_text::boundary_builds();
+    const auto opens=windows_text::break_iterator_opens();
+    check(windows_text::clusters(L"")==std::vector<size_t>{0},"Empty text has only its origin");
+    const layout::Rect bounds{8,12,328,72};
+    for (unsigned dpi:{96u,144u,192u}) for (const auto flow:{UI_FLOW_LEFT_TO_RIGHT,UI_FLOW_RIGHT_TO_LEFT}) {
+        TextFormat format;
+        format.flow=flow;
+        format.alignment=UI_TEXT_ALIGN_CENTER;
+        TextFormatScope scope(format);
+        HostedEditor hosted;
+        std::vector<FillRectCommand> commands;
+        std::vector<TextStop> stops;
+        EditorGeometry editor{stops,0,false,&hosted};
+        const auto draw=[&] {
+            windows_text::append(commands,bounds,bounds,{0,0,0,255},dpi,L"",true,&editor,0);
+            const auto raster=windows_text::last_raster();
+            check(!raster.mask_bytes && !raster.color_bytes && !raster.alpha_bytes,
+                  "Empty editor needs no glyph surface");
+            check(stops.size()==1 && !stops.front().index && !stops.front().trailing &&
+                  stops.front().x==hosted.caret_x && stops.front().y==hosted.caret_y && !hosted.reveal,
+                  "Empty editor retains the aligned insertion point and reveal geometry");
+        };
+        draw();
+        check(commands.empty(),"Inactive blank editor leaves placeholder visible");
+        editor.show=true;
+        draw();
+        check(commands.size()==1 && commands.front().left==hosted.caret_x &&
+              commands.front().top==hosted.caret_y && commands.front().right-hosted.caret_x==int(dpi/96) &&
+              commands.front().bottom>hosted.caret_y,"Focused blank editor draws only its caret");
+        stops.clear();
+        windows_text::append_caret_stops(stops,L"",dpi,layout::Box(bounds),0,37);
+        check(stops.size()==1 && stops.front().index==37,"Empty line retains the document offset");
+    }
+    check(windows_text::boundary_builds()==before && windows_text::break_iterator_opens()==opens,
+          "Empty editors do not initialize grapheme segmentation");
+}
+
+static void first_input() {
+    const auto before=windows_text::boundary_builds();
+    const auto opens=windows_text::break_iterator_opens();
+    const layout::Rect bounds{10,12,310,62};
+    const auto input=[&](const wchar_t* text) {
+        std::vector<FillRectCommand> commands;
+        std::vector<TextStop> stops;
+        HostedEditor hosted;
+        const auto length=std::wstring_view(text).size();
+        EditorGeometry editor{stops,length,true,&hosted};
+        windows_text::append(commands,bounds,bounds,{0,0,0,255},96,text,true,&editor,0);
+        check(!commands.empty() && !stops.empty() && stops.front().index==0 &&
+              stops.back().index==length && hosted.caret_x>stops.front().x,
+              "First input paints the text and advances the caret");
+    };
+    for (const auto* text:{L"a",L"ab",L"\u4e2d",L"\u4e2d\u6587"}) input(text);
+    input(L"ab");
+    check(windows_text::boundary_builds()==before+4,"Simple input reuses shaped cluster boundaries");
+    check(windows_text::clusters(L"A\r\n\u4e2d\n\u3400\rb")==std::vector<size_t>{0,1,3,4,5,6,7,8},
+          "Mixed ASCII and Han text keeps CRLF together and separates lone line breaks");
+    check(windows_text::clusters(L"\u4dbf\u4e00\u9fff")==std::vector<size_t>{0,1,2,3},
+          "Extension A and basic Han ranges include both ends");
+    check(windows_text::break_iterator_opens()==opens,"Simple input skips ICU segmentation");
+    check(windows_text::clusters(L"A\u4e2d\ufe00")==std::vector<size_t>{0,1,3} &&
+          windows_text::clusters(L"ae\u0301")==std::vector<size_t>{0,1,3} &&
+          windows_text::clusters(L"a\U0001f469\u200d\U0001f4bb")==std::vector<size_t>{0,1,6} &&
+          windows_text::break_iterator_opens()==opens+3,
+          "Variation selectors, combining marks and ZWJ sequences use ICU for the full text");
+}
+
 static void visible_surface_limit() {
     std::vector<FillRectCommand> commands;
     std::vector<TextStop> stops;
@@ -206,12 +274,34 @@ static void small_ideograph_strokes() {
 
 int main() {
     try {
+        empty_editor();
+        first_input();
         line_break_affinity();
+        const auto before = windows_text::boundary_builds();
+        constexpr auto sample = L"Editing e\u0301 \u4e2d\u6587 123";
+        check(windows_text::measure_width(sample,96)>0 && windows_text::measure_height(sample,96,70)>0 &&
+            windows_text::editor_extent(sample,96,70).height>0 && windows_text::boundary_builds()==before,
+            "Measurement cannot eagerly build editor boundaries");
+        const auto stops = windows_text::clusters(sample);
+        check(stops.size()>2 && windows_text::clusters(sample)==stops && windows_text::boundary_builds()==before+1,
+            "Cluster boundaries are generated on demand and reused");
         visible_surface_limit();
         for (unsigned dpi:{96u,144u}) colored_slice(dpi);
         for (const bool wrap:{false,true}) long_editor_geometry(wrap);
         small_ideograph_strokes();
         check(windows_text::width(L"",96)==0,"Empty width");
+        for (const auto flow : {UI_FLOW_LEFT_TO_RIGHT,UI_FLOW_RIGHT_TO_LEFT}) {
+            TextFormat style;
+            style.flow=flow;
+            TextFormatScope scope(style);
+            const auto expected=windows_text::measure_width(L"Longer command  ",120);
+            check(expected>80,"Intrinsic width including spaces");
+            for (const auto align : {UI_TEXT_ALIGN_CENTER,UI_TEXT_ALIGN_RIGHT,UI_TEXT_ALIGN_JUSTIFY}) {
+                style.alignment=align;
+                check(windows_text::measure_width(L"Longer command  ",120)==expected,
+                      "Unbounded DirectWrite metrics are alignment independent");
+            }
+        }
         {
             TextFormat format; format.size=512;
             TextFormatScope scope(format);

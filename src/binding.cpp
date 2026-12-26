@@ -83,6 +83,8 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     if (visual_layout::property(property)) return type != (property==UI_PROPERTY_MARGIN ? UI_VALUE_THICKNESS : visual_layout::numeric(property) ? UI_VALUE_INT : UI_VALUE_STRING) ? "type_mismatch" : "invalid_target_value";
     switch (canonical(property)) {
     case UI_PROPERTY_TEXT: return type == UI_VALUE_COMMAND ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_ICON: case UI_PROPERTY_APPEARANCE: case UI_PROPERTY_OVERFLOW:
+    case UI_PROPERTY_ACCESSIBLE_NAME: case UI_PROPERTY_TOOL_TIP:
     case UI_PROPERTY_SOURCE: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
@@ -90,6 +92,7 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
+    case UI_PROPERTY_IS_EQUAL_WIDTH:
     case UI_PROPERTY_IS_ENABLED: return type != UI_VALUE_BOOL ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_VALUE:
         return type != UI_VALUE_INT && type != UI_VALUE_DOUBLE && !(type == UI_VALUE_BOOL && boolean_target(node)) ? "type_mismatch" : "invalid_target_value";
@@ -127,6 +130,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
+    case UI_PROPERTY_IS_EQUAL_WIDTH:
     case UI_PROPERTY_EXPAND_DIRECTION:
     case UI_PROPERTY_IS_ENABLED:
         break;
@@ -144,6 +148,8 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     case UI_PROPERTY_COMMAND:
         if (v.kind != UI_VALUE_COMMAND) { return UI_ERROR_INVALID_ARGUMENT; }
         break;
+    case UI_PROPERTY_ICON: case UI_PROPERTY_APPEARANCE: case UI_PROPERTY_OVERFLOW:
+    case UI_PROPERTY_ACCESSIBLE_NAME: case UI_PROPERTY_TOOL_TIP:
     case UI_PROPERTY_SOURCE:
         if (v.kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
         break;
@@ -230,6 +236,15 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
             if (first == UI_OK && applied != UI_OK) first = applied;
         }
         for (auto& node : binding_app_nodes(model.owner)) {
+            if (property.kind == UI_VALUE_COMMAND && !node->routed_command.empty()) {
+                auto* scope = node->command_scope(node->routed_command);
+                if (scope && !scope->command_bindings.contains(node->routed_command) &&
+                    scope->command_paths.at(node->routed_command) == path && binding_data_context(*scope) == &model) {
+                    auto* command = status == UI_OK ? value.value.command : nullptr;
+                    node->set_command_enabled(command && command->owner == model.owner &&
+                        (!command->query || node->allows(command)));
+                }
+            }
             if (node->table && status == UI_OK && binding_data_context(*node) == &model) {
                 const auto result = refresh_grid_bindings(*node, &model, path, &value);
                 if (first == UI_OK) first = result;
@@ -1131,6 +1146,38 @@ ui_result binding_read_command(ui_node& node,const std::string& path,ui_command*
     return UI_OK;
 }
 
+ui_node* ui_node::command_scope(const std::string& name)
+{
+    for (auto* scope = this; scope; scope = scope->inheritance_parent())
+        if (scope->command_bindings.contains(name) || scope->command_paths.contains(name)) return scope;
+    return nullptr;
+}
+
+ui_result ui_node::resolve_command(const std::string& name, ui_command*& target, ui_model*& model)
+{
+    model = nullptr;
+    target = nullptr;
+    auto* scope = command_scope(name);
+    if (!scope) return UI_OK;
+    if (const auto found = scope->command_bindings.find(name); found != scope->command_bindings.end()) {
+        target = found->second;
+        return UI_OK;
+    }
+    model = binding_data_context(*scope);
+    return binding_read_command(*scope, scope->command_paths.at(name), target);
+}
+
+void ui_node::refresh_command(ui_command* changed)
+{
+    auto* target = command;
+    if (!routed_command.empty()) {
+        ui_model* model = nullptr;
+        binding_app_error(owner, resolve_command(routed_command, target, model));
+    }
+    if (changed && target != changed) return;
+    set_command_enabled(target ? !target->query || allows(target) : routed_command.empty());
+}
+
 ui_model* binding_data_context(const ui_node& node)
 {
     for (auto* current = &node; current; current = current->inheritance_parent())
@@ -1165,12 +1212,14 @@ static ui_result prepare_column_paths(const ui_node& node, ui_model* model)
 struct ContextPlan {
     std::vector<DataMatch> data_matches;
     std::vector<ContextUpdate> nodes;
+    std::vector<ui_node*> routed;
     std::vector<ui_node*> content_hosts;
     std::vector<std::pair<ui_node*, ui_model*>> grids;
     std::vector<components::ContextBindingUpdate> components;
 };
 ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& updates)
 {
+    if (!node.routed_command.empty()) updates.routed.push_back(&node);
     if (node.content_template) updates.content_hosts.push_back(&node);
     if (node.table && !binding_releasing_model()) {
         if (auto status = prepare_column_paths(node, model); status != UI_OK) return status;
@@ -1309,7 +1358,13 @@ ui_result refresh_context(ui_node& root, ui_model* proposed, bool local, bool re
     ContextPlan updates;
     if (auto status = prepare_context(root, root.inheritance_parent() ? binding_data_context(*root.inheritance_parent()) : nullptr, updates,
         !reevaluate_root, proposed, local); status != UI_OK) return status;
-    return commit_context(updates);
+    if (auto status = commit_context(updates); status != UI_OK) return status;
+    if (!reevaluate_root) {
+        root.local_data_context = proposed;
+        root.has_local_data_context = local;
+    }
+    for (auto* source : updates.routed) source->refresh_command();
+    return UI_OK;
 }
 ui_result change_context(ui_node* node, ui_model* model, bool local, bool reevaluate_root = false)
 {
@@ -1321,10 +1376,6 @@ ui_result change_context(ui_node* node, ui_model* model, bool local, bool reeval
     ui_result status;
     try { status = refresh_context(*node, model, local, reevaluate_root); }
     catch (const std::bad_alloc&) { status = UI_ERROR_OUT_OF_MEMORY; }
-    if (status == UI_OK && !reevaluate_root) {
-        node->local_data_context = model;
-        node->has_local_data_context = local;
-    }
     return status;
 }
 }
@@ -1399,6 +1450,7 @@ ui_result binding_release_data_context(ui_model& model)
                 for (auto& [_, value] : slot->second.values)
                     if (value.value.model == &model) value.value.model = nullptr;
         }
+        for (auto* source : updates.routed) source->refresh_command();
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }

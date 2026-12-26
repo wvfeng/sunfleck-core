@@ -36,6 +36,9 @@ LayoutStats layout_stats();
 // largest temporary glyph texture, zero when the raster was already cached.
 struct RasterStats { size_t mask_bytes, color_bytes, alpha_bytes; };
 RasterStats last_raster();
+// Per-thread diagnostic for tests and profiling. Reading it never shapes text.
+size_t boundary_builds();
+size_t break_iterator_opens();
 void append(std::vector<FillRectCommand>& commands, layout::Rect bounds, layout::Rect clip,
     std::array<uint8_t,4> color, unsigned dpi, const wchar_t* text, bool single_line,
     EditorGeometry* editor, unsigned flags, const layout::Box* paragraph_bounds = nullptr,

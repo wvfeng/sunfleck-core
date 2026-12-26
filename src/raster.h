@@ -16,6 +16,19 @@ enum class PixelOrder { Rgba, Bgra };
 void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
                std::span<const FillRectCommand> commands, PixelOrder order = PixelOrder::Rgba);
 
+// A window surface owns whole pixels, so an opaque background can initialize
+// a newly allocated frame in one pass. The host always reads RGBA/BGRA bytes.
+class FramePixels {
+    std::vector<std::uint32_t> storage;
+public:
+    void clear() { storage.clear(); }
+    bool empty() const { return storage.empty(); }
+    std::size_t size() const { return storage.size() * 4; }
+    std::uint8_t* data() { return reinterpret_cast<std::uint8_t*>(storage.data()); }
+    const std::uint8_t* data() const { return reinterpret_cast<const std::uint8_t*>(storage.data()); }
+    void render(int width, int height, std::span<const FillRectCommand> commands, PixelOrder order = PixelOrder::Rgba);
+};
+
 namespace drawing {
 void transform(std::vector<FillRectCommand>& commands, size_t first, const ui_matrix& matrix, layout::Rect clip);
 void composite_opacity(std::vector<FillRectCommand>& commands, size_t first, double opacity);

@@ -511,11 +511,15 @@ static void collection_bindings() {
         edit(L"12");
         cell.finishCellEdit(true);
         REQUIRE(cell.validation(UI_PROPERTY_TEXT).status == UI_OK);
+        table.setSelectedItems({records.item(1).first});
+        REQUIRE(table.selectedItems()==std::vector<uint64_t>{records.item(1).first});
+        table.setSelectedItems({});
         table.nativeHandle()->offset=table.nativeHandle()->scroll_limit;
         table.nativeHandle()->horizontal_offset=table.nativeHandle()->horizontal_limit;
         binding_app_dirty(app.nativeHandle());
         app.poll(0);
         REQUIRE(table.nativeHandle()->table->first>180);
+        REQUIRE(table.selectedItems().empty());
         REQUIRE(table.child(UI_VISUAL_TREE,table.childCount(UI_VISUAL_TREE)-1).itemIdentity()==records.item(99999).first);
         app.setRoot(list);
     }
@@ -1398,6 +1402,137 @@ static void item_panel_layout()
     auto last=list.child(UI_VISUAL_TREE,count-1);
     REQUIRE(last.itemIdentity()==rows.item(99999).first && last.nativeHandle()->is_selected_item());
     REQUIRE(box(list,count-1).left==box(list,count-4).left);
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    std::vector<unsigned> notifications;
+    REQUIRE(ui_node_set_action(list.nativeHandle(),[](ui_node* node,void* ctx) {
+        static_cast<std::vector<unsigned>*>(ctx)->push_back(node->value);
+    }, &notifications)==UI_OK);
+    last.focus();
+    for (unsigned i=1; i<=10; ++i) {
+        REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_UP,0)==UI_OK);
+        app.poll(0);
+        const auto index=99999-3*i;
+        REQUIRE(list.value()==index && list.childCount(UI_VISUAL_TREE)<64);
+        REQUIRE(notifications.size()==i && notifications.back()==index);
+        auto* row=list.child(UI_VISUAL_TREE,index-list.nativeHandle()->first_realized).nativeHandle();
+        REQUIRE(row->is_selected_item() && row->collection_item_id==rows.item(index).first);
+        REQUIRE(row->visible.bottom>row->visible.top && row->visible.top==row->bounds.top);
+    }
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_RIGHT,0)==UI_OK && list.value()==99970);
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_DOWN,0)==UI_OK && list.value()==99973);
+    REQUIRE(ui_node_set_action(list.nativeHandle(),nullptr,nullptr)==UI_OK);
+}
+
+static void virtual_grid_keyboard_selection()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel page(app), rows(app);
+    rows.enableTextCollection();
+    std::vector<std::unique_ptr<sunfleck::PropertyModel>> models;
+    std::vector<ui_model*> contexts;
+    for (int i=0;i<80;++i) {
+        auto item=std::make_unique<sunfleck::PropertyModel>(app);
+        item->property("Name",[i]{return std::to_string(100+i);});
+        contexts.push_back(item->nativeHandle());
+        models.push_back(std::move(item));
+    }
+    std::vector<const char*> labels(contexts.size(),"row");
+    rows.spliceModels(0,0,labels,contexts);
+    ui_model* selected=nullptr;
+    unsigned writes=0, changes=0;
+    page.property("Current",[&]{return selected;},[&](ui_model* value){selected=value; ++writes;});
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1"><DataGrid Id="grid" Height="160">
+      <DataGrid.Columns><DataGridTextColumn Binding="{Binding Name}"/></DataGrid.Columns>
+    </DataGrid></Window>)xml");
+    auto grid=app.findFleckNode("grid");
+    grid.setItemsSource(rows.nativeHandle());
+    page.bind(grid,UI_PROPERTY_SELECTED_ITEM,"Current",UI_BIND_TWO_WAY);
+    app.openWindow();
+    app.poll(0);
+    grid.sortColumn(0,true);
+    auto* host=grid.nativeHandle();
+    host->offset=host->scroll_limit;
+    app.poll(0);
+    REQUIRE(host->first_realized>0 && grid.selectedItems().empty());
+    REQUIRE(ui_host_focus(app.nativeHandle(),1)==UI_OK);
+    grid.child(UI_VISUAL_TREE,79-host->first_realized).focus();
+    grid.onGridChanged([](void* ctx,ui_node*,ui_grid_change event,uint32_t,double,uint32_t) {
+        if (event==UI_GRID_SELECTION_CHANGED) ++*static_cast<unsigned*>(ctx);
+    },&changes);
+    for (unsigned i=1;i<=10;++i) {
+        REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_UP,0)==UI_OK);
+        app.poll(0);
+        REQUIRE(writes==i && changes==i && selected==contexts[i]);
+        REQUIRE(grid.selectedItems()==std::vector<uint64_t>{rows.item(i).first});
+        REQUIRE(host->value==79-i && grid.childCount(UI_VISUAL_TREE)<16);
+        auto* row=grid.child(UI_VISUAL_TREE,host->value-host->first_realized).nativeHandle();
+        REQUIRE(row->is_selected_item() && row->visible.bottom>row->visible.top && row->visible.top==row->bounds.top);
+    }
+    grid.sortColumn(0,false);
+    app.poll(0);
+    REQUIRE(host->value==10 && selected==contexts[10] && writes==10 && changes==10);
+    grid.onGridChanged(nullptr);
+}
+
+static void virtual_grid_auto_columns()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel short_row(app), wide_row(app), rows(app);
+    short_row.property("Name",[]{return std::string("Short");});
+    std::string caption(24,'W');
+    wide_row.property("Name",[&]{return caption;});
+    rows.enableTextCollection();
+    std::vector<const char*> labels(10000,"row");
+    std::vector<ui_model*> models(labels.size(),short_row.nativeHandle());
+    // Outside the initial 12 rows, inside the first rendered viewport.
+    models[12]=wide_row.nativeHandle();
+    rows.spliceModels(0,0,labels,models);
+    app.loadFleck(R"xml(<Window xmlns="urn:sunfleck:v1" Width="1000" Height="900">
+        <DataGrid Id="grid">
+          <DataGrid.RowTemplate><Grid><Border Width="3"/><DataGridCellsPresenter/></Grid></DataGrid.RowTemplate>
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="Auto"/>
+            <DataGridTextColumn Header="Star" Binding="{Binding Name}" Width="*"/>
+          </DataGrid.Columns>
+        </DataGrid></Window>)xml");
+    auto grid=app.findFleckNode("grid");
+    grid.setItemsSource(rows.nativeHandle());
+    unsigned changes[2]{};
+    grid.onGridChanged([](void* context,ui_node*,ui_grid_change event,uint32_t column,double,uint32_t){
+        if (event==UI_GRID_COLUMN_WIDTH_CHANGED && column<2) ++static_cast<unsigned*>(context)[column];
+    },changes);
+    app.openWindow();
+    REQUIRE(ui_host_resize(app.nativeHandle(),1000,900,96)==UI_OK);
+    app.poll(0);
+    auto& host=*grid.nativeHandle();
+    auto cells=[&](size_t index){return host.children.at(index)->children.at(0)->children.at(1);};
+    REQUIRE(host.children.size()>12 && host.children.size()<64);
+    const auto wide=grid.columnWidth(0), star=grid.columnWidth(1);
+    REQUIRE(wide>160 && cells(12)->grid.columns.at(0).value==wide);
+    REQUIRE(changes[0]==1 && changes[1]==1);
+    const auto cell=cells(12)->children.at(0);
+    grid.setColumnHeader(1,"Redraw");
+    app.poll(0);
+    REQUIRE(grid.columnWidth(0)==wide && changes[0]==1 && changes[1]==1);
+    caption.resize(18);
+    wide_row.notify("Name");
+    app.poll(0);
+    REQUIRE(grid.columnWidth(0)<wide && grid.columnWidth(1)>star && cells(12)->children.at(0)==cell);
+    REQUIRE(changes[0]==2 && changes[1]==2);
+    REQUIRE(ui_host_scroll(app.nativeHandle(),100,100,1600)==UI_OK);
+    app.poll(0);
+    REQUIRE(host.first_realized>12 && grid.columnWidth(0)<120 && host.children.size()<64);
+    REQUIRE(changes[0]==3 && changes[1]==3 && cells(0)->grid.columns.at(0).value==grid.columnWidth(0));
+    REQUIRE(ui_host_scroll(app.nativeHandle(),100,100,-1600)==UI_OK);
+    app.poll(0);
+    REQUIRE(host.first_realized==0 && grid.columnWidth(0)>120);
+    grid.setColumnSize(0,"0");
+    app.poll(0);
+    REQUIRE(grid.columnWidth(0)==0);
+    grid.setColumnSize(0,"Auto");
+    app.poll(0);
+    REQUIRE(grid.columnWidth(0)>120 && cells(12)->children.at(0)->visibility==UI_VISIBLE);
+    grid.onGridChanged(nullptr);
 }
 
 static void bound_grid_columns(bool compiled)
@@ -1412,7 +1547,8 @@ static void bound_grid_columns(bool compiled)
     third.property("Name",[]{return std::string("Another");});
     first.property("Level",[]{return 0;});
     second.property("Level",[]{return 1;});
-    third.property("Level",[]{return 0;});
+    int third_level=0;
+    third.property("Level",[&]{return third_level;});
     rows.enableTextCollection();
     selected.enableTextCollection();
     const char* labels[] = {"parent","child","another"};
@@ -1460,6 +1596,16 @@ static void bound_grid_columns(bool compiled)
     REQUIRE(table.columns[0].header==L"Runtime" && table.columns[0].cell_template);
     REQUIRE(grid.columnWidth(1)>=16 && grid.columnWidth(1)<120);
     REQUIRE(grid.columnWidth(2)>16 && std::abs(grid.columnWidth(3)-2*grid.columnWidth(2))<1);
+    REQUIRE(table.hierarchy_levels==2);
+    const auto left=table.header.left;
+    third_level=2;
+    third.notify("Level");
+    app.poll(0);
+    REQUIRE(table.hierarchy_levels==3 && table.header.left>left);
+    third_level=0;
+    third.notify("Level");
+    app.poll(0);
+    REQUIRE(table.hierarchy_levels==2 && table.header.left==left);
     unsigned changes[3]{};
     grid.onGridChanged([](void* context,ui_node*,ui_grid_change event,uint32_t,double,uint32_t){
         ++static_cast<unsigned*>(context)[event];
@@ -1484,6 +1630,7 @@ static void bound_grid_columns(bool compiled)
     grid.setRowExpanded(parent,false);
     app.poll(0);
     REQUIRE(grid.childCount(UI_VISUAL_TREE)==2 && grid.selectedItems()==std::vector<uint64_t>{child});
+    REQUIRE(table.hierarchy_levels==2 && table.header.left==left);
     grid.setRowExpanded(parent,true);
     selected.spliceModels(0,1,labels,models);
     app.poll(0);
@@ -1501,6 +1648,7 @@ static void bound_grid_columns(bool compiled)
     app.poll(0);
     uint32_t count = 0;
     REQUIRE(grid.selectedItems().size()==2 && ui_collection_size(selected.nativeHandle(),&count)==UI_OK && count==2);
+    REQUIRE(table.hierarchy_levels==1 && table.header.left<left);
     grid.onGridChanged(nullptr);
 }
 
@@ -1547,6 +1695,15 @@ static void multiple_grid_selection()
     click(0);
     click(1);
     REQUIRE(stripe(0) && stripe(1) && grid.isRowSelected(a) && grid.isRowSelected(b));
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_UP,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(stripe(0) && stripe(1) && grid.nativeHandle()->value==0);
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_ACTIVATE,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(!stripe(0) && stripe(1));
+    REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_ACTIVATE,0)==UI_OK);
+    app.poll(0);
+    REQUIRE(stripe(0) && stripe(1));
     auto cell = [&](unsigned col) {
         return row(0).child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,1).child(UI_VISUAL_TREE,col).nativeHandle();
     };
@@ -1821,6 +1978,8 @@ int main(int argc, char** argv)
         items_presenter();
         compiled_items_presenter();
         item_panel_layout();
+        virtual_grid_keyboard_selection();
+        virtual_grid_auto_columns();
         bound_grid_columns(false);
         bound_grid_columns(true);
         multiple_grid_selection();

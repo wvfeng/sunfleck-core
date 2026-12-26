@@ -422,6 +422,11 @@ static const ui_element_property ui_Button_TemplateProperty = {"Template", "stri
 #define ui_Button_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
 #define ui_Button_WeightProperty ui_VisualElement_WeightProperty
 #define ui_Button_DockProperty ui_VisualElement_DockProperty
+static const ui_element_property ui_Button_IconProperty = {"Icon", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ICON, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_AppearanceProperty = {"Appearance", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_APPEARANCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_AccessibleNameProperty = {"AccessibleName", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_ToolTipProperty = {"ToolTip", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TOOL_TIP, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Button_OverflowProperty = {"Overflow", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_OVERFLOW, UI_BIND_ONE_WAY};
 #define ui_Button_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Button_MinHeightProperty ui_VisualElement_MinHeightProperty
 static const ui_element_property ui_Button_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
@@ -1293,6 +1298,7 @@ static const ui_element_property ui_TabView_ItemModelProperty = {"ItemModel", "s
 #define ui_TabView_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
 #define ui_TabView_WeightProperty ui_VisualElement_WeightProperty
 #define ui_TabView_DockProperty ui_VisualElement_DockProperty
+static const ui_element_property ui_TabView_IsEqualWidthProperty = {"IsEqualWidth", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_IS_EQUAL_WIDTH, UI_BIND_ONE_WAY};
 #define ui_TabView_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_TabView_MinHeightProperty ui_VisualElement_MinHeightProperty
 static const ui_element_property ui_TabView_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -1631,6 +1637,7 @@ static inline ui_result ui_Icon_create(ui_app *app, ui_Icon *out) {
 #define ui_Icon_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
 #define ui_Icon_WeightProperty ui_VisualElement_WeightProperty
 #define ui_Icon_DockProperty ui_VisualElement_DockProperty
+static const ui_element_property ui_Icon_AccessibleNameProperty = {"AccessibleName", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
 #define ui_Icon_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_Icon_MinHeightProperty ui_VisualElement_MinHeightProperty
 #define ui_Icon_VisibilityProperty ui_VisualElement_VisibilityProperty
@@ -1662,6 +1669,7 @@ static inline ui_result ui_Icon_create(ui_app *app, ui_Icon *out) {
 #define ui_Icon_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_Icon_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_Icon_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_Icon_SourceProperty = {"Source", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_SOURCE, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Icon_StretchProperty = {"Stretch", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_ToggleButton { ui_VisualElement base; } ui_ToggleButton;
@@ -1679,6 +1687,7 @@ static const ui_element_property ui_ToggleButton_CommandProperty = {"Command", "
 static const ui_element_property ui_ToggleButton_CommandParameterProperty = {"CommandParameter", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToggleButton_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_ToggleButton_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+static const ui_element_property ui_ToggleButton_PaddingProperty = {"Padding", "number", UI_VALUE_DOUBLE, 1, 0, UI_PROPERTY_PADDING, UI_BIND_ONE_WAY};
 #define ui_ToggleButton_StyleProperty ui_VisualElement_StyleProperty
 static const ui_element_property ui_ToggleButton_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ToggleButton_HeightProperty ui_VisualElement_HeightProperty
@@ -1690,6 +1699,11 @@ static const ui_element_property ui_ToggleButton_TemplateProperty = {"Template",
 #define ui_ToggleButton_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
 #define ui_ToggleButton_WeightProperty ui_VisualElement_WeightProperty
 #define ui_ToggleButton_DockProperty ui_VisualElement_DockProperty
+static const ui_element_property ui_ToggleButton_IconProperty = {"Icon", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ICON, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_AppearanceProperty = {"Appearance", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_APPEARANCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_AccessibleNameProperty = {"AccessibleName", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_ToolTipProperty = {"ToolTip", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TOOL_TIP, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ToggleButton_OverflowProperty = {"Overflow", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_OVERFLOW, UI_BIND_ONE_WAY};
 #define ui_ToggleButton_MinWidthProperty ui_VisualElement_MinWidthProperty
 #define ui_ToggleButton_MinHeightProperty ui_VisualElement_MinHeightProperty
 static const ui_element_property ui_ToggleButton_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
@@ -3569,6 +3583,64 @@ static const ui_element_property ui_Expander_ChildCornerModeProperty = {"ChildCo
 static const ui_element_property ui_Expander_HeaderProperty = {"Header", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_HEADER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Expander_IsExpandedProperty = {"IsExpanded", "bool", UI_VALUE_BOOL, 1, 1, UI_PROPERTY_IS_EXPANDED, UI_BIND_TWO_WAY};
 static const ui_element_property ui_Expander_ExpandDirectionProperty = {"ExpandDirection", "expandDirection", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_EXPAND_DIRECTION, UI_BIND_ONE_WAY};
+
+typedef struct ui_CommandBar { ui_LayoutElement base; } ui_CommandBar;
+static inline ui_node *ui_CommandBar_node(const ui_CommandBar *element) { return element ? element->base.base.node : NULL; }
+static inline ui_result ui_CommandBar_create(ui_app *app, ui_CommandBar *out) {
+    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
+    out->base.base.base.component = NULL; out->base.base.node = NULL;
+    return ui_node_create(app, (ui_node_kind)67, &out->base.base.node);
+}
+#define ui_CommandBar_IdProperty ui_VisualElement_IdProperty
+#define ui_CommandBar_IsEnabledProperty ui_VisualElement_IsEnabledProperty
+#define ui_CommandBar_DataContextProperty ui_VisualElement_DataContextProperty
+static const ui_element_property ui_CommandBar_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_CommandBar_SpacingProperty ui_LayoutElement_SpacingProperty
+#define ui_CommandBar_PaddingProperty ui_LayoutElement_PaddingProperty
+#define ui_CommandBar_StyleProperty ui_VisualElement_StyleProperty
+#define ui_CommandBar_HeightProperty ui_VisualElement_HeightProperty
+#define ui_CommandBar_WidthProperty ui_VisualElement_WidthProperty
+#define ui_CommandBar_MaxWidthProperty ui_VisualElement_MaxWidthProperty
+#define ui_CommandBar_MaxHeightProperty ui_VisualElement_MaxHeightProperty
+#define ui_CommandBar_MarginProperty ui_VisualElement_MarginProperty
+#define ui_CommandBar_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
+#define ui_CommandBar_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
+#define ui_CommandBar_WeightProperty ui_VisualElement_WeightProperty
+#define ui_CommandBar_DockProperty ui_VisualElement_DockProperty
+static const ui_element_property ui_CommandBar_AccessibleNameProperty = {"AccessibleName", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
+static const ui_element_property ui_CommandBar_IsEqualWidthProperty = {"IsEqualWidth", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_IS_EQUAL_WIDTH, UI_BIND_ONE_WAY};
+#define ui_CommandBar_MinWidthProperty ui_VisualElement_MinWidthProperty
+#define ui_CommandBar_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_CommandBar_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+#define ui_CommandBar_VisibilityProperty ui_VisualElement_VisibilityProperty
+#define ui_CommandBar_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
+#define ui_CommandBar_RenderTransformProperty ui_VisualElement_RenderTransformProperty
+#define ui_CommandBar_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
+#define ui_CommandBar_OpacityProperty ui_VisualElement_OpacityProperty
+#define ui_CommandBar_TabIndexProperty ui_VisualElement_TabIndexProperty
+#define ui_CommandBar_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
+#define ui_CommandBar_IsTabStopProperty ui_VisualElement_IsTabStopProperty
+#define ui_CommandBar_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
+#define ui_CommandBar_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
+#define ui_CommandBar_FontFamilyProperty ui_VisualElement_FontFamilyProperty
+#define ui_CommandBar_FontSizeProperty ui_VisualElement_FontSizeProperty
+#define ui_CommandBar_FontWeightProperty ui_VisualElement_FontWeightProperty
+#define ui_CommandBar_FontStyleProperty ui_VisualElement_FontStyleProperty
+#define ui_CommandBar_FontStretchProperty ui_VisualElement_FontStretchProperty
+#define ui_CommandBar_ForegroundProperty ui_VisualElement_ForegroundProperty
+#define ui_CommandBar_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
+#define ui_CommandBar_TextWrappingProperty ui_VisualElement_TextWrappingProperty
+#define ui_CommandBar_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
+#define ui_CommandBar_LineHeightProperty ui_VisualElement_LineHeightProperty
+#define ui_CommandBar_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
+#define ui_CommandBar_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
+#define ui_CommandBar_GridRowProperty ui_VisualElement_GridRowProperty
+#define ui_CommandBar_GridColumnProperty ui_VisualElement_GridColumnProperty
+#define ui_CommandBar_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
+#define ui_CommandBar_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
+#define ui_CommandBar_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
+#define ui_CommandBar_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
+#define ui_CommandBar_CanvasTopProperty ui_VisualElement_CanvasTopProperty
 
 typedef struct ui_DocumentWindow { ui_framework_element base; ui_node *node; } ui_DocumentWindow;
 static const ui_element_property ui_DocumentWindow_xmlnsProperty = {"xmlns", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};

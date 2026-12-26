@@ -97,7 +97,7 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
   const children = new Map();
   const semanticNodes = new Map();
   const semanticGroups = new Map();
-  let syncingSemanticFocus = false;
+  let syncingSemanticFocus = false, commandFocused = false;
   const semantics = document.createElement('div');
   semantics.setAttribute('role', 'group'); semantics.setAttribute('aria-label', viewId ? 'Floating panel' : 'Application controls');
   Object.assign(semantics.style, { position: 'fixed', inset: '0', pointerEvents: 'none', color: 'transparent' });
@@ -111,14 +111,15 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
       live.add(node.id);
       let element = semanticNodes.get(node.id);
       if (!element) {
-        const tag = node.role === 'status' ? 'span' :
+        const passive = ['status', 'img', 'toolbar'].includes(node.role);
+        const tag = passive ? (node.role === 'toolbar' ? 'div' : 'span') :
           ['treeitem', 'slider', 'option', 'article'].includes(node.role) ? 'div' : 'button';
         element = document.createElement(tag);
         if (tag === 'button') element.type = 'button';
-        if (tag !== 'span' && node.role !== 'article') element.tabIndex = -1;
+        if (!passive && node.role !== 'article') element.tabIndex = -1;
         element.dataset.nodeId = node.id;
         element.addEventListener('focus', () => {
-          if (syncingSemanticFocus || element.disabled) return;
+          if (passive || syncingSemanticFocus || element.disabled) return;
           check(runtime.semanticAction(node.id, 0));
           if (node.role === 'textbox') {
             canvas.focus({ preventScroll: true });
@@ -127,7 +128,7 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
         });
         element.addEventListener('click', event => {
           event.stopPropagation();
-          if (node.role === 'status') return;
+          if (passive || element.disabled) return;
           if (node.role === 'textbox') {
             canvas.focus({ preventScroll: true });
             check(runtime.semanticAction(node.id, 0));
@@ -151,6 +152,9 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
         const parent = semanticNodes.get(node.parent);
         if (node.role === 'treeitem' && parent?.getAttribute('role') === 'treeitem') { group.setAttribute('role', 'group'); parent.append(group); }
         if (element.parentElement !== group) group.append(element);
+      } else {
+        const bar = semanticNodes.get(node.parent);
+        if (bar?.getAttribute('role') === 'toolbar' && element.parentElement !== bar) bar.append(element);
       }
       element.setAttribute('role', node.role); element.setAttribute('aria-label', node.name);
       Object.assign(element.style, { position: 'fixed', left: `${bounds.left + node.x * sx}px`, top: `${bounds.top + node.y * sy}px`,
@@ -166,7 +170,7 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
       }
       if (node.role === 'checkbox' || node.role === 'radio') element.setAttribute('aria-checked', String(node.checked));
       if (['option', 'tab', 'treeitem'].includes(node.role)) element.setAttribute('aria-selected', String(node.selected));
-      if (node.role === 'treeitem') element.setAttribute('aria-expanded', String(node.expanded));
+      if (node.role === 'treeitem' || node.hasPopup) element.setAttribute('aria-expanded', String(node.expanded));
       if (node.role === 'slider') {
         element.setAttribute('aria-valuemin', '0'); element.setAttribute('aria-valuemax', '100'); element.setAttribute('aria-valuenow', String(node.number));
       }
@@ -174,6 +178,7 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
     }
     for (const [id, element] of semanticNodes) if (!live.has(id)) { element.remove(); semanticNodes.delete(id); }
     for (const [id, element] of semanticGroups) if (!element.querySelector('[data-node-id]')) { element.remove(); semanticGroups.delete(id); }
+    commandFocused = Boolean(focusedElement?.closest('[role="toolbar"]'));
     const active = document.activeElement;
     if (focusedElement && pointer === null && (active === canvas || semantics.contains(active))) {
       focusSemantic(focusedElement);
@@ -348,7 +353,8 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
   semantics.addEventListener('focusout', leaveView, options);
   canvas.addEventListener('focus', () => check(runtime.focus(1)), options);
   function handleKey(event) {
-    const keys = { Tab: 0, Enter: 1, ' ': 1, ArrowLeft: 5, ArrowUp: 7, ArrowRight: 6, ArrowDown: 8, Escape: 4 };
+    const keys = { Tab: 0, Enter: 1, ' ': 1, ArrowLeft: 5, ArrowUp: 7, ArrowRight: 6, ArrowDown: 8, Home: 9, End: 10, Escape: 4 };
+    if ((event.key === 'Home' || event.key === 'End') && !commandFocused) return;
     if (event.key in keys) {
       if (event.key === 'Escape') cancel();
       check(runtime.key(keys[event.key], Number(event.shiftKey)));

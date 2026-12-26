@@ -57,6 +57,13 @@ struct Element {
     std::shared_ptr<BindingScope> scope;
     BindingScope& binding_scope();
 };
+inline bool conflicting_icon_content(const Element& node) {
+    if (node.kind != UI_BUTTON || (node.children.empty() && !node.properties.contains(".ItemTemplate") &&
+        !node.properties.contains(".ItemSelectorPath"))) return false;
+    if (node.properties.contains("Icon") || node.properties.contains(".DynamicLocal.Icon")) return true;
+    for (const auto& binding : node.bindings) if (binding.property == UI_PROPERTY_ICON) return true;
+    return false;
+}
 struct BindingScope {
     struct Path {
         std::string name;

@@ -5,11 +5,50 @@
 #include "../src/dwrite_text.h"
 #include <iostream>
 #include <limits>
+#include <type_traits>
 
 static void check(bool value,const char* message) { if(!value) throw std::runtime_error(message); }
 static ui_binding_value number(double n) { ui_binding_value v{}; v.kind=UI_VALUE_DOUBLE; v.number=n; return v; }
+
+static_assert(!std::is_constructible_v<TextFormatScope,TextFormat&&>);
+
+static void cached_command_fonts() {
+    ui_node panel{nullptr,UI_STACK_PANEL}, button{nullptr,UI_BUTTON};
+    panel.children={&button};
+    button.parent=&panel;
+    button.text=L"Refresh";
+    const auto style=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
+    const auto measure=[&] {
+        measure_tree_height(panel,640,style,builtin_themes[0].shape,96);
+        check(button.resolved_font==text_format::effective(button),"Layout and fresh font resolution agree");
+        return button.layout_cache.measures;
+    };
+    panel.font.family="Consolas";
+    panel.font.alignment=UI_TEXT_ALIGN_RIGHT;
+    panel.font.foreground=0xff112233;
+    panel.local_properties.set(UI_PROPERTY_FONT_FAMILY).set(UI_PROPERTY_TEXT_ALIGNMENT).set(UI_PROPERTY_FOREGROUND);
+    button.font.trimming=UI_TEXT_TRIM_WORD_ELLIPSIS;
+    button.local_properties.set(UI_PROPERTY_TEXT_TRIMMING);
+    const auto first=measure();
+    check(first && button.resolved_font.family=="Consolas" && button.resolved_font.trimming_set &&
+          button.resolved_font.foreground_set && button.resolved_font.alignment==UI_TEXT_ALIGN_RIGHT,
+          "Local and inherited font values apply during measurement");
+    panel.local_properties.reset(UI_PROPERTY_FOREGROUND);
+    check(measure()==first && !button.resolved_font.foreground_set,
+          "Clearing an inherited foreground updates paint without remeasurement");
+    panel.local_properties.reset();
+    button.local_properties.reset();
+    const auto cleared=measure();
+    check(cleared>first && !button.resolved_font.trimming_set &&
+          button.resolved_font.family==default_text_format().family &&
+          button.resolved_font.alignment==UI_TEXT_ALIGN_CENTER,
+          "Clearing metric sources restores command defaults");
+    check(measure()==cleared,"Unchanged command reuses cached metrics");
+}
+
 int main() {
     try {
+        cached_command_fonts();
         sunfleck::App app(UI_SOFTWARE,true);
         const std::string xml="<Window xmlns='urn:sunfleck:v1'><StackPanel Id='root' FontFamily='Consolas' FontSize='24' FontWeight='Bold' FontStyle='Italic' FontStretch='Normal'><TextBlock Id='text' Text='MMMM' HorizontalAlignment='Left'/><TextBox Id='edit' Text='Combining e&#x301;'/></StackPanel></Window>";
         app.loadFleck(xml); app.openWindow(); app.poll(0);

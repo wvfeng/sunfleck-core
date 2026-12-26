@@ -25,7 +25,8 @@ struct LayoutInputs {
     ui_visibility visibility = UI_VISIBLE;
     ui_node_kind kind = UI_STACK_PANEL, parent_kind = UI_STACK_PANEL;
     ui_dock_edge dock = UI_DOCK_LEFT;
-    bool expanded = false, image = false, component = false, glass = false;
+    bool expanded = false, image = false, component = false, glass = false, button_content = false;
+    bool equal_width = false, always_overflow = false;
     uint64_t font_revision = 0;
 };
 
@@ -38,10 +39,12 @@ struct LayoutCache {
     mutable double height = 0, width = 0, natural_height = 0, natural_width = 0;
     mutable double height_constraint = 0, natural_height_constraint = 0;
     mutable double paragraph_height = 0;
+    mutable double command_text_width = -1;
     mutable layout::Box slot{}, arranged{};
     mutable uint64_t measures = 0, arranges = 0, measure_hits = 0, arrange_hits = 0;
     uint64_t invalidations = 0;
     void invalidate_measure() {
+        command_text_width = -1;
         height_valid = width_valid = natural_height_valid = natural_width_valid = arrange_valid = false;
         ++invalidations;
     }

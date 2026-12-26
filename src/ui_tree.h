@@ -64,6 +64,7 @@ struct DataGridColumn {
     void* edit_context = nullptr;
     void* selector_context = nullptr;
     grid_layout::Track size{grid_layout::Unit::pixels, width};
+    bool hidden() const { return size.unit == grid_layout::Unit::pixels && !size.value; }
     std::string header_path, width_path;
     std::string header_resource, width_resource;
     bool write_width = false;
@@ -84,6 +85,7 @@ struct DataGridState {
     int64_t selected_revision = -1;
     std::set<uint64_t> collapsed, branches;
     std::vector<uint32_t> depths;
+    uint32_t hierarchy_levels = 0;
     uint32_t presenter = 0;
     std::vector<std::pair<layout::Rect, uint64_t>> expanders;
     uint32_t sort_column = UINT32_MAX;
@@ -107,12 +109,24 @@ struct DataGridState {
     std::vector<uint32_t> order;
     std::set<uint64_t> sorted_models;
 };
+// Persist just the resolved shared tracks and their exact input revisions.
+// Members are identities only. Retired nodes are never dereferenced.
+struct SharedGridSizes {
+    struct Member {
+        const ui_node* identity;
+        uint64_t revision;
+        bool collapsed;
+        bool operator==(const Member&) const = default;
+    };
+    std::vector<Member> members;
+    std::map<std::string,double> columns, rows;
+};
 struct ui_component;
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
     // and embedders while the runtime also supports staged component nodes.
-    ui_node(ui_app* owner_value, ui_node_kind kind_value) : owner(owner_value), kind(kind_value) {}
+    ui_node(ui_app* owner_value, ui_node_kind kind_value) : owner(owner_value), kind(kind_value), equal_width(kind_value == UI_TAB_VIEW) {}
     ui_node(ui_node&&) noexcept = default;
     ui_node& operator=(ui_node&&) noexcept = default;
     ~ui_node();
@@ -282,13 +296,10 @@ struct ui_node {
         return !candidate || (!candidate->run && (!candidate->query ||
             candidate->query(candidate->query_context, command_parameter ? &command_parameter->value : nullptr)));
     }
-    void refresh_command() {
-        const bool next = !command || !command->query || allows(command);
-        if (next != command_enabled) {
-            command_enabled = next;
-            binding_app_dirty(owner);
-        }
-    }
+    ui_node* command_scope(const std::string& name);
+    ui_result resolve_command(const std::string& name, ui_command*& target, ui_model*& model);
+    void set_command_enabled(bool next);
+    void refresh_command(ui_command* changed = nullptr);
     ui_command_mode command_mode = UI_COMMAND_DEFAULT;
     std::vector<PropertyBinding> bindings;
     std::vector<PropertyBinding> declared_bindings;
@@ -307,6 +318,12 @@ struct ui_node {
     double padding = 0;
     GalleryImage image;
     std::string image_source;
+    std::string icon_name, accessible_name;
+    std::wstring tool_tip;
+    // Views refer only to canonical string literals in command_options.
+    std::string_view appearance = "Default", overflow_mode = "Auto";
+    bool equal_width = false;
+    std::wstring accessible_label() const;
     std::array<std::uint32_t, UI_THEME_COLOR_COUNT> theme_overrides{};
     unsigned theme_override_mask = 0;
     unsigned value = 0;
@@ -360,6 +377,7 @@ struct ui_node {
     bool clip_to_bounds = true;
     std::vector<ui_node*> layout_children;
     LayoutCache layout_cache;
+    std::unique_ptr<SharedGridSizes> shared_sizes;
     std::unique_ptr<TextPages> text_pages;
 #ifdef _WIN32
     std::unique_ptr<EditorPages> editor_pages;
@@ -374,6 +392,8 @@ struct ui_node {
     double dock_min_width = 96, dock_min_height = 64;
     // Device-space layout distances remain fractional until painting/input boundaries.
     ui_scroll_policy horizontal_scroll = UI_SCROLL_DISABLED, vertical_scroll = UI_SCROLL_AUTO;
+    unsigned scroll_dpi = 0;
+    uint32_t reveal_index = UINT32_MAX;
     double horizontal_offset = 0, horizontal_limit = 0;
     layout::Rect horizontal_bar{}, horizontal_thumb{}, viewport{};
     bool dragging_horizontal = false;
@@ -383,6 +403,15 @@ struct ui_node {
     layout::Rect scrollbar_thumb{};
     bool dragging = false;
     bool expanded = false;
+    // CommandBar keeps the original children in the logical tree. Only their
+    // presentation moves between the strip and the overflow surface.
+    bool in_overflow = false;
+    bool overflow_hidden() const {
+        return in_overflow && parent && parent->kind == UI_COMMAND_BAR && !parent->expanded;
+    }
+    const layout::Rect& input_bounds() const {
+        return kind == UI_COMMAND_BAR ? viewport : visible;
+    }
     std::wstring header;
     layout::Rect expander_header_hit{};
     ui_expand_direction expand_direction = UI_EXPAND_DOWN;
@@ -462,6 +491,7 @@ struct UiOverlay {
 
 void queue_items_refresh(ui_node& node);
 const GalleryImage& resolved_image(const ui_node& node);
+const GalleryImage& resolved_icon_image(const ui_node& node);
 void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count);
 ui_result refresh_grid_bindings(ui_node& node, ui_model* model, std::string_view path = {}, const BindingValue* value = nullptr);
 void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column = UINT32_MAX);

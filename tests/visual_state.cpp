@@ -2,11 +2,142 @@
 #include <sunfleck/property_model.hpp>
 #include "../src/ui_tree.h"
 #include "../src/fleck.h"
+#include <cmath>
 #include <iostream>
+#include <set>
 
 static void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 static ui_binding_value state(int n) { ui_binding_value v{}; v.kind = UI_VALUE_ENUM; v.integer = n; return v; }
 static ui_binding_value boolean(bool b) { ui_binding_value v{}; v.kind = UI_VALUE_BOOL; v.integer = b; return v; }
+
+namespace {
+using Rgba = std::array<uint8_t,4>;
+
+double contrast(Rgba a, Rgba b) {
+    const auto luminance = [](Rgba color) {
+        const auto channel = [](uint8_t c) {
+            const double s = c / 255.;
+            return s <= .04045 ? s / 12.92 : std::pow((s+.055)/1.055, 2.4);
+        };
+        return .2126*channel(color[0]) + .7152*channel(color[1]) + .0722*channel(color[2]);
+    };
+    const double x = luminance(a), y = luminance(b);
+    return (std::max(x,y)+.05)/(std::min(x,y)+.05);
+}
+
+// Stop has a fully covered horizontal stroke in both optical sizes. Sample
+// the real pixels for the shared text / icon ink, avoiding font AA dependence.
+struct CommandPixels {
+    Rgba face, edge, ink, marker, inset, inner;
+    bool operator==(const CommandPixels&) const = default;
+};
+
+enum class Input { normal, hover, press, focus, disabled, busy };
+
+CommandPixels command_pixels(ui_node& button, GalleryStyle style, ThemeShape shape, Input input) {
+    const int width = 112, height = int(style.control_height);
+    button.layout.horizontal_set = true;
+    button.enabled = input != Input::disabled;
+    button.action = [](ui_node*, void*) {};
+    button.running_actions = input == Input::busy;
+    const auto pointer = input == Input::hover || input == Input::press || !button.enabled;
+    const auto focus = input == Input::focus || input == Input::busy || !button.enabled;
+    std::vector<FillRectCommand> commands{{0,0,width,height,theme_rgb(style.colors[UI_THEME_BACKGROUND])}};
+    std::vector<ui_node*> interactive, scrollable;
+    render_tree(button, {0,0,width,height}, style, shape, 96, focus ? &button : nullptr, focus, false,
+                pointer ? &button : nullptr, input == Input::press ? &button : nullptr, commands, interactive, scrollable);
+    std::vector<uint8_t> pixels;
+    rasterize(pixels, width, height, commands);
+    const auto sample = [&](int y) {
+        const auto p = pixels.data() + 4*(y*width+width/2);
+        return Rgba{p[0],p[1],p[2],p[3]};
+    };
+    return {sample(height/2), sample(0), sample(height/2-(height == 28 ? 6 : 7)), sample(height-4), sample(1), sample(2)};
+}
+
+void command_appearances() {
+    for (int i=0; i<UI_BUILTIN_THEME_COUNT; ++i) for (bool dark : {false,true}) for (bool compact : {false,true}) {
+        const auto style = builtin_palette(ui_builtin_theme(i),dark,compact);
+        const auto shape = builtin_themes[i].shape;
+        const auto background = theme_rgb(style.colors[UI_THEME_BACKGROUND]);
+        std::set<std::array<Rgba,3>> signatures;
+        ui_node button{nullptr,UI_BUTTON};
+        button.icon_name = "Stop";
+        for (auto name : {"Default","Secondary","Primary","Danger","Subtle","Transparent"}) {
+            button.appearance = name;
+            const auto normal = command_pixels(button,style,shape,Input::normal);
+            const auto hover = command_pixels(button,style,shape,Input::hover);
+            const auto press = command_pixels(button,style,shape,Input::press);
+            const auto focus = command_pixels(button,style,shape,Input::focus);
+            const auto disabled = command_pixels(button,style,shape,Input::disabled);
+            const auto busy = command_pixels(button,style,shape,Input::busy);
+            signatures.insert({normal.face,normal.edge,normal.ink});
+            check(normal != hover && hover != press && normal != press,"Pointer feedback for each command appearance");
+            check(normal != disabled && busy == disabled,"Busy and disabled suppress focus and pointer state");
+            check(focus.face == normal.face && focus.ink == normal.ink && focus != normal &&
+                  contrast(focus.edge,background) >= 3,"Distinct focus outline keeps command surface and ink");
+            for (const auto& p : {normal,hover,press,focus,disabled})
+                check(contrast(p.face,p.ink) >= 4.5,"Command text and icon contrast across states");
+            ui_node toggle{nullptr,UI_TOGGLE_BUTTON};
+            toggle.icon_name = button.icon_name;
+            toggle.appearance = name;
+            check(command_pixels(toggle,style,shape,Input::normal) == normal,"Unchecked toggle shares command appearance");
+            toggle.value = 1;
+            for (auto state : {Input::normal,Input::hover,Input::press,Input::focus,Input::disabled,Input::busy}) {
+                const auto p = command_pixels(toggle,style,shape,state);
+                check(contrast(p.face,p.ink) >= 4.5 && contrast(p.face,p.marker) >= 3,
+                      "Checked indicator and ink remain visible independently of focus");
+            }
+        }
+        check(signatures.size()==6,"All six appearances differ at rest");
+    }
+    auto style = builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
+    auto shape = builtin_themes[UI_BUILTIN_FLUENT_2].shape;
+    ui_node button{nullptr,UI_BUTTON};
+    button.icon_name = "Stop";
+    button.appearance = "Danger";
+    button.local_properties.set(UI_PROPERTY_FOREGROUND);
+    button.font.foreground = 0xfff7eedd;
+    check(command_pixels(button,style,shape,Input::normal).ink == theme_rgb(0xf7eedd),"Explicit command ink");
+    button.appearance = "Transparent";
+    const auto normal = command_pixels(button,style,shape,Input::normal);
+    const auto hover = command_pixels(button,style,shape,Input::hover);
+    check(normal.ink == hover.ink && normal.face == hover.face && normal.edge != hover.edge,
+          "Transparent hover feedback survives explicit Foreground");
+    button.appearance = "Danger";
+    shape.high_contrast = true;
+    style.colors[UI_THEME_PRIMARY] = 0x00ffff;
+    style.colors[UI_THEME_ON_PRIMARY] = 0x000000;
+    const auto system = command_pixels(button,style,shape,Input::focus);
+    check(system.face == theme_rgb(0x00ffff) && system.ink == theme_rgb(0) && system.inner == system.ink,
+          "High contrast uses the system highlight pair including the inner focus ring");
+}
+
+void command_tool_tip() {
+    ui_node button{nullptr,UI_BUTTON};
+    button.icon_name = "Save";
+    button.tool_tip = L"Save the active document (Ctrl+S)";
+    const auto style = builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
+    const auto draw = [&](bool hovered, bool pressed) {
+        std::vector<FillRectCommand> commands;
+        std::vector<ui_node*> interactive, scrollable;
+        render_tree(button,{0,0,128,100},style,builtin_themes[0].shape,96,nullptr,false,false,
+                    hovered ? &button : nullptr,pressed ? &button : nullptr,commands,interactive,scrollable);
+        check(interactive.size()==1 && interactive.front()==&button,"Command hint takes no input");
+        bool visible = false;
+        for (auto r : commands) {
+            check(r.left>=0 && r.top>=0 && r.right<=128 && r.bottom<=100,"Long command hint fits viewport");
+            if (r.bottom <= button.visible.top || r.top >= button.visible.bottom) visible = true;
+        }
+        return visible;
+    };
+    button.layout.margin = {92,0,0,64};
+    check(!draw(false,false) && draw(true,false) && !draw(true,true),"Show hint below on hover only");
+    button.layout.margin = {0,64,92,0};
+    check(draw(true,false),"Hint flips above near bottom edge");
+}
+}
+
 static void grid_layer_input() {
     int lower = 0, upper = 0;
     sunfleck::App app(UI_SOFTWARE,true);
@@ -33,8 +164,179 @@ static void grid_layer_input() {
     check(upper==1 && lower==1,"Grid click passes through excluded layer");
 }
 
+static void command_availability() {
+    const std::string page = R"(<Window xmlns="urn:sunfleck:v1">
+        <Window.Resources>
+          <Style Key="Gate" TargetType="ToggleButton">
+            <Style.Triggers><Trigger Property="IsEnabled" Value="false">
+              <Setter Property="Opacity" Value="0.25"/>
+            </Trigger></Style.Triggers>
+          </Style>
+        </Window.Resources>
+        <StackPanel Id="scope">
+          <StackPanel.CommandBindings><CommandBinding Command="Save" Executed="{Binding Execute}"/></StackPanel.CommandBindings>
+          <ToggleButton Id="direct" Style="Gate" Command="{Binding Execute}" Value="{Binding Checked, Mode=TwoWay}"/>
+          <ToggleButton Id="routed" Style="Gate" Command="{RoutedCommand Save}"/>
+        </StackPanel>
+      </Window>)";
+    bool allowed = true, checked = false;
+    int calls = 0, writes = 0;
+    sunfleck::App app(UI_SOFTWARE,true);
+    auto* native = app.nativeHandle();
+    auto action = +[](ui_node*,void* context){ ++*static_cast<int*>(context); };
+    auto query = +[](void* context, const ui_binding_value*) -> uint32_t { return *static_cast<bool*>(context); };
+    ui_command *gate{}, *other{};
+    check(ui_command_create(native,action,&calls,&gate)==UI_OK &&
+          ui_command_create(native,action,&calls,&other)==UI_OK &&
+          ui_command_set_can_execute(gate,query,&allowed)==UI_OK,"Create command query");
+    ui_command* current = gate;
+    sunfleck::PropertyModel model(app);
+    model.property("Execute",[&]{ return current; });
+    model.property("Checked",[&]{ return checked; },[&](bool value){ checked=value; ++writes; });
+    ui_fleck_diagnostic diagnostic{};
+    check(ui_app_load_fleck_with_model(native,page.data(),page.size(),model.nativeHandle(),nullptr,&diagnostic)==UI_OK,
+          diagnostic.message);
+    app.openWindow(); app.poll(0);
+    auto direct = app.findFleckNode("direct"), routed = app.findFleckNode("routed"), scope = app.findFleckNode("scope");
+    for (auto node : {direct,routed}) {
+        node.focus();
+        allowed = false; // stale cache until the next activation
+        check(ui_host_key_event(native,UI_HOST_ACTIVATE,0)==UI_OK && !node.nativeHandle()->value &&
+              !checked && !writes && !calls && !node.nativeHandle()->is_enabled() &&
+              node.propertyValue(UI_PROPERTY_OPACITY).number == 0.25,"Rejected command leaves value and model untouched");
+        allowed = true;
+        check(ui_command_notify_can_execute_changed(gate)==UI_OK && node.nativeHandle()->is_enabled() &&
+              node.propertyValue(UI_PROPERTY_OPACITY).number==1,"CanExecute re-enables and restores style");
+        app.poll(0);
+    }
+    allowed = false;
+    check(ui_command_notify_can_execute_changed(gate)==UI_OK && !direct.nativeHandle()->is_enabled() &&
+          !routed.nativeHandle()->is_enabled() && routed.propertyValue(UI_PROPERTY_OPACITY).number==0.25,
+          "One notification updates direct and routed controls");
+    scope.setCommandBinding("Save",other);
+    check(routed.nativeHandle()->is_enabled(),"Local command overrides model");
+    scope.setCommandBinding("Save",nullptr);
+    check(!routed.nativeHandle()->is_enabled(),"Removing override restores model query");
+    current = other;
+    model.notify("Execute");
+    check(direct.nativeHandle()->is_enabled() && routed.nativeHandle()->is_enabled(),"Command replacement updates both paths");
+    app.poll(0);
+    direct.focus();
+    check(ui_host_key_event(native,UI_HOST_ACTIVATE,0)==UI_OK && checked && writes==1 && calls==1,
+          "Accepted command changes the model once");
+    current = gate;
+    model.notify("Execute");
+    check(!direct.nativeHandle()->is_enabled() && ui_node_set_action(direct.nativeHandle(),action,&calls)==UI_OK &&
+          direct.nativeHandle()->is_enabled(),"An action replacing a disabled command does not inherit its gate");
+}
+
+static void template_command_scope() {
+    int calls = 0;
+    bool allowed = true;
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel rows(app);
+    rows.enableTextCollection();
+    std::vector<const char*> labels(80,"item");
+    rows.spliceItems(0,0,labels);
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" Width="420" Height="380"><StackPanel Id="scope">
+        <ContentControl Id="details" Content="Closed">
+          <ContentControl.ContentTemplateSelector>
+            <DataTemplate Key="Open"><Button Command="{RoutedCommand Save}" Content="Save"/></DataTemplate>
+          </ContentControl.ContentTemplateSelector>
+        </ContentControl>
+        <ListView Id="list" Height="150">
+          <ListView.ItemTemplate><DataTemplate><Button Command="{RoutedCommand Save}" Content="Save row"/></DataTemplate></ListView.ItemTemplate>
+        </ListView>
+      </StackPanel></Window>)");
+    auto* native = app.nativeHandle();
+    auto details = app.findFleckNode("details"), list = app.findFleckNode("list");
+    ui_command* save{};
+    check(ui_command_create(native,+[](ui_node*,void* p){ ++*static_cast<int*>(p); },&calls,&save)==UI_OK &&
+          ui_command_set_can_execute(save,+[](void* p,const ui_binding_value*) -> uint32_t { return *static_cast<bool*>(p); },&allowed)==UI_OK,
+          "Register command before template instantiation");
+    app.findFleckNode("scope").setCommandBinding("Save",save);
+    list.setItemsSource(rows.nativeHandle());
+    app.openWindow(); app.poll(0);
+    details.setText("Open");
+    app.poll(0);
+    auto button = details.child(UI_VISUAL_TREE,0);
+    auto first = list.child(UI_VISUAL_TREE,0).child(UI_VISUAL_TREE,0);
+    check(button.nativeHandle()->is_enabled() && first.nativeHandle()->is_enabled(),
+          "Content and item templates resolve a command on the outer scope");
+    button.focus();
+    check(ui_host_key_event(native,UI_HOST_ACTIVATE,0)==UI_OK && calls==1,"Dynamic content uses the outer command");
+    const auto area = list.nativeHandle()->visible;
+    check(ui_host_scroll(native,area.left+2,area.top+2,10000)==UI_OK,"Scroll to a different set of rows");
+    app.poll(0);
+    check(list.nativeHandle()->first_realized>0,"List realized new command sources");
+    auto last = list.child(UI_VISUAL_TREE,list.childCount(UI_VISUAL_TREE)-1).child(UI_VISUAL_TREE,0);
+    last.focus();
+    check(ui_host_key_event(native,UI_HOST_ACTIVATE,0)==UI_OK && calls==2,"Newly realized row uses the outer command");
+    allowed = false;
+    check(ui_command_notify_can_execute_changed(save)==UI_OK && !button.nativeHandle()->is_enabled() &&
+          !last.nativeHandle()->is_enabled(),"Command notifications reach both template scopes");
+}
+
+static void modal_input() {
+    sunfleck::App app(UI_SOFTWARE,true);
+    auto* native = app.nativeHandle();
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" Width="440" Height="420"><StackPanel Id="scope">
+        <Button Id="back" Content="Background"/>
+        <TextBlock Text="Private label"/>
+        <TreeView><TreeItem Id="branch" Text="Parent" Value="1"><TreeItem Text="Child"/></TreeItem></TreeView>
+        <Dialog Id="dialog"><Button Id="front" Content="Foreground"/></Dialog>
+        <Dialog Id="top"><Button Content="Confirm"/></Dialog>
+      </StackPanel></Window>)");
+    auto scope = app.findFleckNode("scope"), back = app.findFleckNode("back"), front = app.findFleckNode("front");
+    auto* dialog = app.findFleckNode("dialog").nativeHandle();
+    auto* branch = app.findFleckNode("branch").nativeHandle();
+    auto count = +[](ui_node*,void* context){ ++*static_cast<int*>(context); };
+    int outer = 0, inner = 0;
+    ui_command *first{}, *second{};
+    check(ui_command_create(native,count,&outer,&first)==UI_OK && ui_command_create(native,count,&inner,&second)==UI_OK &&
+          ui_node_set_action(back.nativeHandle(),count,&outer)==UI_OK && ui_node_set_action(front.nativeHandle(),count,&inner)==UI_OK,
+          "Create modal command handlers");
+    scope.setCommandBinding("Outside",first);
+    scope.setInputBinding(UI_KEY_F5,0,UI_EVENT_PREVIEW,"Outside");
+    check(ui_node_set_command_binding(dialog,"Inside",second)==UI_OK &&
+          ui_node_set_input_binding(dialog,UI_KEY_F6,0,"Inside")==UI_OK,"Bind dialog key");
+    app.openWindow(); app.poll(0); back.focus();
+    uint32_t handled = 0;
+    check(ui_node_set_value(dialog,1)==UI_OK && ui_host_key_gesture(native,UI_KEY_F5,0,&handled)==UI_OK && !handled &&
+          ui_host_semantic_action(native,back.nativeHandle()->debug_id,1)==UI_ERROR_INVALID_STATE && !outer,
+          "A newly opened dialog blocks stale input before repaint");
+    app.poll(0);
+    check(ui_host_key_event(native,UI_HOST_TAB,0)==UI_OK && ui_host_key_event(native,UI_HOST_ACTIVATE,0)==UI_OK &&
+          inner==1 && !outer && ui_node_focus(back.nativeHandle())==UI_ERROR_INVALID_STATE,"Focus stays inside the dialog");
+    check(ui_host_key_gesture(native,UI_KEY_F5,0,&handled)==UI_OK && !handled && !outer &&
+          ui_host_key_gesture(native,UI_KEY_F6,0,&handled)==UI_OK && handled && inner==2,"Dialog owns the keyboard route");
+    size_t size{};
+    check(ui_host_snapshot(native,nullptr,&size)==UI_OK,"Measure dialog semantics");
+    std::string snapshot(size,'\0');
+    check(ui_host_snapshot(native,snapshot.data(),&size)==UI_OK && snapshot.find("Foreground")!=snapshot.npos &&
+          snapshot.find("Background")==snapshot.npos && snapshot.find("Private label")==snapshot.npos,
+          "Modal semantic snapshot excludes background controls and labels");
+    auto* top = app.findFleckNode("top").nativeHandle();
+    check(ui_node_set_value(top,1)==UI_OK && ui_host_key_gesture(native,UI_KEY_F6,0,&handled)==UI_OK && !handled,
+          "A second dialog blocks shortcuts from the lower one");
+    app.poll(0);
+    check(ui_host_key_event(native,UI_HOST_ESCAPE,0)==UI_OK && !top->value && dialog->value &&
+          ui_host_key_gesture(native,UI_KEY_F6,0,&handled)==UI_OK && handled && inner==3,
+          "Only the topmost dialog is dismissed");
+    check(ui_host_key_event(native,UI_HOST_ESCAPE,0)==UI_OK && !dialog->value && branch->expanded && branch->value,
+          "Escape dismisses the dialog without collapsing unrelated tree items");
+    app.poll(0);
+    check(ui_host_key_gesture(native,UI_KEY_F5,0,&handled)==UI_OK && handled && outer==1,
+          "Window shortcuts work after dismissal");
+}
+
 int main() {
     try {
+        command_appearances();
+        command_tool_tip();
+        command_availability();
+        template_command_scope();
+        modal_input();
         grid_layer_input();
         sunfleck::App app(UI_SOFTWARE,true);
         app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Id='root' Spacing='10'><TextBox Id='first' Height='30'/><Button Id='second' Height='30' Content='Second'/></StackPanel></Window>");
