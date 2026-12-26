@@ -39,4 +39,5 @@ int main() {
         slider.bind(elements::StackPanel::PaddingProperty, model, "Score");
         CHECK(false);
     } catch (const Error& error) { CHECK(error.result() == UI_ERROR_INVALID_ARGUMENT); }
+    return 0;
 }
