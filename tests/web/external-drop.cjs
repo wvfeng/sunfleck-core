@@ -50,12 +50,15 @@ const { chromium } = dependencies('playwright-core');
     await page.waitForFunction(value => document.querySelector('#file-drop-status')?.textContent === value, expected);
     assert.equal(await input.inputValue(), beforeFile, 'file handling leaves editor text intact');
     await drop(input, { items: [{ mimeType: 'text/plain', data: 'external text' }] });
+    // CDP acknowledges dispatch before the browser necessarily publishes the edit.
+    await page.waitForFunction(() => document.querySelector('[data-sunfleck-editor]')?.value.includes('external text'));
     assert.match(await input.inputValue(), /external text/);
     await page.locator('#status').click();
     await input.waitFor({ state: 'detached' });
     const search = page.locator('[data-node-id][aria-label="search"]');
     await drop(search, { items: [{ mimeType: 'text/plain', data: 'unfocused drop' }] });
     await input.waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-sunfleck-editor]')?.value.includes('unfocused drop'));
     assert.match(await input.inputValue(), /unfocused drop/);
     assert.equal(page.url(), url.href);
     const result = { url: url.href, browser: browser.version(), result: 'passed',

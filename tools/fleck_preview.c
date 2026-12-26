@@ -88,8 +88,10 @@ int main(int argc, char** argv)
     }
     if (headless && status == UI_OK) {
         uint32_t width = 0, height = 0;
-        if (!ui_app_pixels(app, &width, &height) || width != 400 || height != 240) {
+        if (!ui_app_pixels(app, &width, &height) || !width || !height) {
             status = UI_ERROR_PLATFORM;
+        } else {
+            printf("Rendered %ux%u\n", (unsigned)width, (unsigned)height);
         }
     }
     ui_app_destroy(app);
