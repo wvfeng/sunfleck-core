@@ -280,7 +280,7 @@ public sealed partial class PropertyModel : IDisposable
                             }
                             var command = (Command)result;
                             App.CheckOwner(command.App);
-                            value.Command = command.Handle;
+                            value.Command = command.BindingHandle;
                             break;
                         case Native.ValueKind.Model:
                             if (result is PropertyModel explicitModel) { App.CheckOwner(explicitModel.App); value.Command = explicitModel.Handle; }

@@ -260,4 +260,32 @@ using (var validation = new App(Renderer.Software,headless:true)) {
     }
 }
 
+using (var routed = new App(Renderer.Software, headless: true))
+{
+    using var model = routed.CreatePropertyModel();
+    using var other = routed.CreateCommand(_ => { });
+    using var run = routed.CreateCommand(_ => { });
+    model.Add("Run", () => run);
+    routed.LoadFleck("""
+        <Window xmlns="urn:sunfleck:v1"><StackPanel>
+          <StackPanel.CommandBindings><CommandBinding Command="Run" Executed="{Binding Run}"/></StackPanel.CommandBindings>
+          <Button Id="run" Content="Run" Command="{RoutedCommand Run}"/>
+        </StackPanel></Window>
+        """, model);
+    routed.OpenWindow();
+    routed.Poll();
+    var button = routed.FindFleckNode("run");
+    if (!button.IsEnabled)
+    {
+        throw new Exception("Live command was disabled");
+    }
+    run.Dispose();
+    other.Dispose();
+    routed.Poll();
+    if (button.IsEnabled)
+    {
+        throw new Exception("Disposed command was still enabled");
+    }
+}
+
 public sealed class InheritedScope : Control { }

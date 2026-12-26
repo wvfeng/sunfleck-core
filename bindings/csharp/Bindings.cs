@@ -42,6 +42,9 @@ public sealed class Command : IDisposable
     internal App App { get; }
 
     public CommandExecutionModes ExecutionModes { get; }
+    // A routed binding may be read again while another command is being
+    // detached. An absent binding must not resurrect a disposed native handle.
+    internal nint BindingHandle => handle;
     internal Command(App app, nint handle, bool asynchronous = false)
     {
         App = app;
@@ -76,8 +79,18 @@ public sealed class Command : IDisposable
     {
         if (handle != 0 && !App.IsDisposed)
         {
-            App.RemoveCommand(handle);
-            App.componentCommands.Remove(handle);
+            var current = handle;
+            handle = 0;
+            try
+            {
+                App.RemoveCommand(current);
+            }
+            catch
+            {
+                handle = current;
+                throw;
+            }
+            App.componentCommands.Remove(current);
         }
         handle = 0;
     }
