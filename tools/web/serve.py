@@ -7,6 +7,11 @@ import http.server
 import json
 from pathlib import Path
 
+class PreviewServer(http.server.ThreadingHTTPServer):
+    # The .NET host loads many framework assets in parallel. A browser can
+    # open more connections than the default five before accept() runs.
+    request_queue_size = 128
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       '.wasm': 'application/wasm', '.js': 'text/javascript', '.fleck': 'application/xml',
@@ -56,4 +61,4 @@ if __name__ == '__main__':
     if args.package:
         package(root)
     else:
-        http.server.ThreadingHTTPServer(('127.0.0.1', args.port), functools.partial(Handler, directory=str(root))).serve_forever()
+        PreviewServer(('127.0.0.1', args.port), functools.partial(Handler, directory=str(root))).serve_forever()

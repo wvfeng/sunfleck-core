@@ -1,6 +1,7 @@
 """Integrity checks for packaging; no browser/environment expansion."""
 import importlib.util
 import json
+import socket
 import sys
 import tempfile
 import unittest
@@ -9,9 +10,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/web'))
 import release
-from serve import package
+from serve import Handler, PreviewServer, package
 
 class Packaging(unittest.TestCase):
+    def test_framework_asset_connection_burst(self):
+        # Simulate a busy server not yet scheduled to accept the connections.
+        with PreviewServer(('127.0.0.1', 0), Handler) as server:
+            for _ in range(16):
+                client = socket.create_connection(server.server_address, timeout=2)
+                self.addCleanup(client.close)
+
     def test_tampered_original_and_compressed_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             site = Path(temp)
