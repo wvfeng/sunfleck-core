@@ -4,6 +4,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      skip_macos:
+        description: Skip the macOS SDK for this manual validation
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -49,12 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-          - runner: macos-15
-            platform: macos-arm64
-    runs-on: ${{ matrix.runner }}
+        # Tag builds always include both desktop SDKs.
+        platform: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.skip_macos && '["linux-x64"]' || '["linux-x64","macos-arm64"]') }}
+    runs-on: ${{ matrix.platform == 'linux-x64' && 'ubuntu-24.04' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v6
         with:
