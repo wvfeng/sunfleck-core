@@ -146,6 +146,10 @@ Windows 原生与 Windows Headless 共用 DirectWrite 测量、塑形和栅格�
 
 [TextPages](../src/text_pages.cpp) 对长 TextBlock 分块测量。自动高度需要先遍历文本确定滚动范围，固定高度的换行文本按视口向下测量。分块以 1024 个 wchar_t 为目标，优先在硬换行处分隔，长段落使用排版后端的视觉行边界，超长单行按水平方向分块。节点缓存两种可用宽度的分块位置，供 ScrollView 显隐滚动条时复用。绘制和选择命中只处理与视口相交的块，Run 样式和选区按原文偏移映射。原始文本、属性值和布局快照仍随内容增长。回归用例见 [long_text.cpp](../tests/long_text.cpp)。
 
+Windows TextBox 按编辑区完整宽度换行，内部滚动使用编辑区尺寸。DirectWrite 在栅格化前求编辑区和父级裁剪的交集，仅为交集分配遮罩和可选的彩色缓冲。采样坐标以交集左上角为原点，排版仍使用带小数的段落原点。外层 ScrollView 的位移已反映在段落位置中。
+
+长多行 TextBox 的 EditorPages 在硬换行处分段，保留 CRLF 和双向文本的段落边界。首次排版、改变可用宽度、字体或 DPI 时重新测量各段，以确定编辑区的完整滚动范围。编辑和输入法预览复用未改变的前缀。绘制时按高度索引取可见段和相邻段，命中和选区按可见行、光标及导航所需的邻域处理，映射回原文 UTF-16 下标。单个超长段落仍需完整塑形。测试见 [long_editor.cpp](../tests/long_editor.cpp) 和 [long_editor_input.cpp](../tests/long_editor_input.cpp)。
+
 编辑器保存文本位置、选择和 TextStop 几何，平台 IME 使用当前光标位置。旋转标签按整段横排字形结果旋转，保留背景混合及裁剪，避免逐 UTF-16 单元绘制。
 
 Liquid Glass 在记录命令时采样窗口内已绘制背景，经 CPU 模糊和着色生成扫描段，叠加高光及边缘。它不采样桌面，也不调用 Apple 材质接口。材质与背景复杂度会影响 CPU 时间，不能仅凭 GPU 后端标记推断成本。

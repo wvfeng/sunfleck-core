@@ -1,6 +1,7 @@
 #include "../src/dwrite_text.h"
 #include "../src/input/text_navigation.h"
 #include "../src/text_format.h"
+#include "../src/inline_text.h"
 #include <iostream>
 #include <stdexcept>
 #include <algorithm>
@@ -10,6 +11,163 @@
 #include <wrl/client.h>
 
 static void check(bool value,const char* message) { if (!value) throw std::runtime_error(message); }
+
+static void visible_surface_limit() {
+    std::vector<FillRectCommand> commands;
+    std::vector<TextStop> stops;
+    HostedEditor hosted;
+    EditorGeometry editor{stops,0,true,&hosted};
+    const layout::Box paragraph{.25,.25,1200.25,24000.25};
+    const auto draw=[&](layout::Rect clip) {
+        commands.clear();
+        windows_text::append(commands,paragraph,clip,{0,0,0,255},96,L"private text",false,&editor,0,&paragraph,true);
+    };
+    draw({0,0,1200,300});
+    check(!commands.empty() && !stops.empty(),"Tall editor paints its first viewport");
+    const auto raster=windows_text::last_raster();
+    check(raster.mask_bytes==1200*300 && raster.color_bytes==0 &&
+          raster.alpha_bytes>0 && raster.alpha_bytes<=3*raster.mask_bytes,"Monochrome raster is bounded by clip");
+    hosted.reveal=true;
+    draw({1200,0,1500,500});
+    check(commands.empty() && stops.empty() && hosted.reveal && windows_text::last_raster().mask_bytes==0,
+          "Empty clip skips work and preserves pending reveal");
+
+    const layout::Rect large{0,0,5000,10000};
+    windows_text::append(commands,large,{0,0,4096,4096},{0,0,0,255},96,L"limit",false,&editor,0,nullptr,true);
+    check(!commands.empty() && windows_text::last_raster().mask_bytes==16777216,"Exact surface limit is allowed");
+    commands.clear();
+    try {
+        windows_text::append(commands,large,{0,1,4097,4097},{0,0,0,255},96,L"private text",false,&editor,0,nullptr,true);
+        check(false,"Oversized visible raster accepted");
+    } catch (const std::range_error& error) {
+        const std::string message=error.what();
+        for (const auto value:{"TextBox","5000x10000","4097x4096","16777216"})
+            check(message.find(value)!=message.npos,"Limit diagnostic includes control, dimensions and ceiling");
+        check(message.find("private")==message.npos && commands.empty() && windows_text::last_raster().mask_bytes==0,
+              "Limit failure is private and precedes allocation");
+    }
+}
+
+static void check_commands(const std::vector<FillRectCommand>& full,const std::vector<FillRectCommand>& slice,layout::Rect clip) {
+    size_t index=0;
+    for (auto command:full) {
+        command.left=std::max(command.left,clip.left);
+        command.right=std::min(command.right,clip.right);
+        command.top=std::max(command.top,clip.top);
+        command.bottom=std::min(command.bottom,clip.bottom);
+        if (command.left>=command.right || command.top>=command.bottom) continue;
+        check(index<slice.size(),"Missing cropped glyph or selection");
+        const auto& actual=slice[index++];
+        check(command.left==actual.left && command.right==actual.right && command.top==actual.top &&
+              command.bottom==actual.bottom && command.color==actual.color,"Visible commands match full rendering");
+    }
+    check(index && index==slice.size(),"Additional cropped commands");
+}
+
+static void colored_slice(unsigned dpi) {
+    const auto* text=L"colored words and plain words\nline two colored\nline three goes here\nlast line";
+    TextFormat red;
+    red.foreground_set=true;
+    red.foreground=0xffcd1520;
+    const StyledRun runs[]={{0,8,red},{30,15,red}};
+    InlineTextScope scope(runs);
+    const layout::Box paragraph{.25,.75,260.25,76.75};
+    const layout::Rect area=paragraph;
+    HostedEditor hosted;
+    hosted.reveal=false;
+    hosted.scroll_y=19;
+    hosted.first=8; hosted.last=27;
+    hosted.composing=true;
+    hosted.composition_first=12; hosted.composition_last=44;
+    std::vector<TextStop> stops;
+    EditorGeometry editor{stops,32,true,&hosted,{10,20,80,255},{255,255,255,255}};
+    std::vector<FillRectCommand> full;
+    windows_text::append(full,area,area,{10,20,30,255},dpi,text,false,&editor,0,&paragraph,true);
+    const auto original=hosted;
+    for (const layout::Rect clip: {layout::Rect{14,9,135,64},layout::Rect{31,14,152,69}}) {
+        std::vector<FillRectCommand> slice;
+        windows_text::append(slice,area,clip,{10,20,30,255},dpi,text,false,&editor,0,&paragraph,true);
+        const auto raster=windows_text::last_raster();
+        check(raster.mask_bytes==121*55 && raster.color_bytes==4*raster.mask_bytes &&
+              raster.alpha_bytes>0 && raster.alpha_bytes<=3*raster.mask_bytes,"Colored raster and glyph texture fit clip");
+        check(original.caret_x==hosted.caret_x && original.caret_y==hosted.caret_y && original.scroll_y==hosted.scroll_y,
+              "Changing the parent clip preserves caret and internal scroll");
+        check_commands(full,slice,clip);
+    }
+}
+
+static void long_editor_geometry(bool wrap) {
+    TextFormat format;
+    format.wrapping=wrap?UI_TEXT_WRAP:UI_TEXT_NO_WRAP;
+    TextFormatScope scope(format);
+    const layout::Box paragraph{.25,.25,320.25,112.25};
+    const layout::Rect area=paragraph,clip{23,8,291,94};
+    std::wstring text(1450,L'W');
+    text+=L"abc \u05d0\u05d1\u05d2 e\u0301";
+    text.append(1400,L'x');
+    const size_t middle=1455;
+    const auto caret=windows_text::editor_caret(text,96,320,middle,false);
+    HostedEditor hosted;
+    hosted.reveal=false;
+    hosted.scroll_x=wrap?0:int(caret.x)-104;
+    hosted.scroll_y=wrap?int(caret.y)-34:0;
+    hosted.first=0; hosted.last=text.size();
+    std::vector<TextStop> all,visible;
+    std::vector<FillRectCommand> full,slice;
+    EditorGeometry editor{all,middle,false,&hosted,{40,50,70,255},{255,255,255,255}};
+    EditorGeometry local{visible,middle,false,&hosted,editor.selection,editor.selected_text};
+    const layout::Box translated{paragraph.left-hosted.scroll_x,paragraph.top-hosted.scroll_y,
+                                 paragraph.right-hosted.scroll_x,paragraph.bottom-hosted.scroll_y};
+    // Reference the original, unsliced paragraph hit geometry.
+    windows_text::append(full,area,clip,{0,0,0,255},96,text.c_str(),!wrap,&editor,0,&translated);
+    windows_text::append(slice,area,clip,{0,0,0,255},96,text.c_str(),!wrap,&local,0,&paragraph,true);
+    check_commands(full,slice,clip);
+    check(visible.size()<all.size()/4,"Long editor only retains local navigation stops");
+    for (const auto& stop:all) {
+        if (stop.x<clip.left || stop.x>=clip.right || stop.y+30<clip.top || stop.y>=clip.bottom) continue;
+        const auto* match=text_navigation::locate(visible,{stop.index,stop.trailing});
+        check(match && match->x==stop.x && match->y==stop.y && match->rtl==stop.rtl && match->trailing==stop.trailing,
+              "Visible bidi/cluster stops use global paragraph coordinates");
+    }
+    for (const bool edge:{false,true}) for (int dx:{-1,1}) {
+        const auto a=text_navigation::move(all,{middle,false},dx,0,false,edge);
+        const auto b=text_navigation::move(visible,{middle,false},dx,0,false,edge);
+        check(a && b && a->index==b->index && a->trailing==b->trailing,"Horizontal and Home/End navigation");
+    }
+    std::vector<TextStop> offscreen;
+    windows_text::append_caret_stops(offscreen,text,96,translated,middle,10000);
+    const auto* global=text_navigation::locate(offscreen,{middle+10000,false});
+    check(global && global->x==hosted.caret_x && global->y==hosted.caret_y && offscreen.size()<all.size()/4,
+          "Offscreen caret retains global index and neighbouring geometry");
+}
+
+static void line_break_affinity() {
+    for (const std::wstring_view line:{L"AA\nBB",L"AA\r\nBB",L"AA\n",L"AA\r\n",L"AA\n\n"}) {
+        const auto end=line.find_last_of(L'\n')+1;
+        const auto a=windows_text::editor_caret(line,96,320,end,false);
+        const auto b=windows_text::editor_caret(line,96,320,end,true);
+        const auto extent=windows_text::editor_extent(line,96,320);
+        check(a.x==0 && a.y>0 && a.x==b.x && a.y==b.y && std::abs(a.y+a.height-extent.height)<.01,
+              "A hard break places both affinities on the next line, including a final empty line");
+    }
+    const auto width=windows_text::measure_width(L"WWWW ",96);
+    const auto leading=windows_text::editor_caret(L"WWWW WWWW",96,width,5,false);
+    const auto trailing=windows_text::editor_caret(L"WWWW WWWW",96,width,5,true);
+    check(leading.y>trailing.y && leading.x<trailing.x,"A soft break preserves both visual edges");
+
+    const std::wstring blank(4096,L'\n');
+    const layout::Rect bounds{0,0,320,100};
+    std::vector<TextStop> stops;
+    std::vector<FillRectCommand> commands;
+    HostedEditor hosted;
+    hosted.first=hosted.last=hosted.caret=blank.size();
+    EditorGeometry editor{stops,blank.size(),true,&hosted};
+    editor.trailing=true;
+    windows_text::append(commands,bounds,bounds,{0,0,0,255},96,blank.c_str(),false,&editor,0,nullptr,true);
+    const auto* end=text_navigation::locate(stops,{blank.size(),true});
+    check(end && end->x==0 && end->y==hosted.caret_y && end->y>50 && end->y<100 &&
+          hosted.scroll_y>40000 && stops.size()<64 && !commands.empty(),"Reveal the final blank line with bounded geometry");
+}
 
 static void small_ideograph_strokes() {
     Microsoft::WRL::ComPtr<IDWriteFactory> factory;
@@ -48,6 +206,10 @@ static void small_ideograph_strokes() {
 
 int main() {
     try {
+        line_break_affinity();
+        visible_surface_limit();
+        for (unsigned dpi:{96u,144u}) colored_slice(dpi);
+        for (const bool wrap:{false,true}) long_editor_geometry(wrap);
         small_ideograph_strokes();
         check(windows_text::width(L"",96)==0,"Empty width");
         {

@@ -1,5 +1,18 @@
 # 可复现性能基线
 
+## Windows 长文本编辑
+
+使用 Windows x64 Release SDK，每个进程分别运行短文本或 900 行合成日志。指定与静态库匹配的 `SUNFLECK_LAYOUT_SOURCE` 后，输出还包括滚动期间实际保留的命中点峰值 `maxScrollStops`。
+
+```powershell
+cmake -S tests/performance -B out/performance -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=<SDK 安装目录>" "-DSUNFLECK_LAYOUT_SOURCE=<匹配的 core 源码目录>"
+cmake --build out/performance --target sunfleck_long_editor
+out/performance/sunfleck_long_editor.exe 3
+out/performance/sunfleck_long_editor.exe 900
+```
+
+测试使用 1200×300 的固定高度软件视口，记录创建 App 至首帧的耗时。每项预热 2 次、采样 10 次，输出单位为毫秒。长文本在中段和末尾之间滚动，短文本无需滚动。两种场景都测量命中、跨行选择和连续追加。选择与追加包括宿主提交完整 UTF-8 文本、校验选区、光标滚动及绘制。对照时交替运行两版程序，分别统计各场景的中位数和 P95。另用 CTest 的 `long_editor`、`long_editor_input` 和 `dwrite_text` 检查嵌套裁剪、像素和实际缓冲区字节数。
+
 ## 模板与行虚拟化
 
 构建下方的基线程序后执行 `out/performance/sunfleck_baseline.exe --templates`。输出六行 JSON，分别测试 ListView 和 DataGrid 的 1 千、1 万、10 万行。各项共享同一个模型，测量集合与可见视图的开销，不包含创建大量独立业务模型的成本。

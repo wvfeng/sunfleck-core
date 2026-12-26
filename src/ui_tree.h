@@ -361,6 +361,9 @@ struct ui_node {
     std::vector<ui_node*> layout_children;
     LayoutCache layout_cache;
     std::unique_ptr<TextPages> text_pages;
+#ifdef _WIN32
+    std::unique_ptr<EditorPages> editor_pages;
+#endif
     unsigned weight = 1;
     ui_dock_edge dock = UI_DOCK_LEFT;
     ui_dock* workspace = nullptr;
@@ -397,6 +400,10 @@ struct ui_node {
         return std::minmax(anchor,std::min(caret,length));
     }
     std::pair<size_t,size_t> selection() const { return selection(text.size()); }
+    std::wstring selected_text() const {
+        const auto [first,last] = selection();
+        return text.substr(first, last - first);
+    }
     void clear_selection() { select_all=false; selection_anchor.reset(); caret_column.reset(); }
     std::vector<TextStop> text_stops;
     layout::Rect text_bounds{}; // Actual renderer text origin and wrapping width.

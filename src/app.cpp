@@ -73,6 +73,31 @@
 static void update_host_state(ui_node& node, const char* group, const char* state,
                               std::string_view& current, const char* fallback = nullptr);
 
+#ifdef _WIN32
+// Shaping and grapheme clusters cannot cross a hard break. Include the
+// separators so Backspace/Delete see an entire CRLF at either edge.
+static std::vector<size_t> editor_clusters(std::wstring_view text, size_t pos)
+{
+    if (text.size() <= TextPages::page_size) return windows_text::clusters(text);
+    size_t start = pos ? text.find_last_of(L"\r\n", pos - 1) : text.npos;
+    if (start == text.npos) start = 0;
+    if (start && text[start] == L'\n' && text[start-1] == L'\r') --start;
+    auto end = text.find_first_of(L"\r\n", pos);
+    if (end == text.npos) end = text.size();
+    else end += text.substr(end, 2) == L"\r\n" ? 2 : 1;
+    auto edges = windows_text::clusters(text.substr(start, end - start));
+    for (auto& edge : edges) edge += start;
+    return edges;
+}
+
+static bool editor_boundary(std::wstring_view text, size_t pos)
+{
+    if (!pos || pos == text.size()) return true;
+    const auto edges = editor_clusters(text, pos);
+    return std::binary_search(edges.begin(), edges.end(), pos);
+}
+#endif
+
 /* One context per native/headless window. App owns content; contexts only borrow it.
    The inherited context is the currently dispatched window. WindowScope exchanges
    contexts so existing input/editor/rendering paths stay identical for all windows. */
@@ -684,7 +709,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #ifdef _WIN32
         const auto font = text_format::effective(node);
         TextFormatScope font_scope(font);
-        const auto stops = windows_text::clusters(node.text);
+        const auto stops = editor_clusters(node.text, position);
         const auto next = std::upper_bound(stops.begin(),stops.end(),position);
         return next == stops.end() ? node.text.size() : *next;
 #else
@@ -703,7 +728,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #ifdef _WIN32
         const auto font = text_format::effective(node);
         TextFormatScope font_scope(font);
-        const auto stops = windows_text::clusters(node.text);
+        const auto stops = editor_clusters(node.text, position);
         const auto previous = std::lower_bound(stops.begin(),stops.end(),position);
         return previous == stops.begin() ? 0 : *std::prev(previous);
 #else
@@ -1409,8 +1434,7 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             if (character == 3 || character == 24) {
                 if (node.kind != UI_PASSWORD_BOX && node.selection().first!=node.selection().second && OpenClipboard(hwnd)) {
-                    const auto [first,last]=node.selection();
-                    const auto selected=node.text.substr(first,last-first);
+                    const auto selected=node.selected_text();
                     const auto bytes = (selected.size() + 1) * sizeof(wchar_t);
                     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
                     if (memory) {
@@ -1673,8 +1697,7 @@ struct ui_app : ui_window_context, ui_window_session {
                     invoke(node, 0);
                 } else if ((key == XK_c || key == XK_x) && node.selection().first!=node.selection().second &&
                            node.kind != UI_PASSWORD_BOX) {
-                    const auto [first,last]=node.selection();
-                    clipboard_text = utf8_text::encode(node.text.substr(first,last-first));
+                    clipboard_text = utf8_text::encode(node.selected_text());
                     XSetSelectionOwner(display, clipboard, window, event.time);
                     if (key == XK_x) {
                         erase_selection(node);
@@ -10708,9 +10731,7 @@ ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
 #ifdef _WIN32
         const auto font = text_format::effective(node);
         TextFormatScope font_scope(font);
-        const auto boundaries = windows_text::clusters(text);
-        if (!std::binary_search(boundaries.begin(), boundaries.end(), start) ||
-            !std::binary_search(boundaries.begin(), boundaries.end(), end)) return UI_ERROR_INVALID_ARGUMENT;
+        if (!editor_boundary(text, start) || (start != end && !editor_boundary(text, end))) return UI_ERROR_INVALID_ARGUMENT;
 #endif
         HostedDispatch dispatch(*app);
         const bool changed = node.text != text;
@@ -10750,9 +10771,8 @@ ui_result ui_host_text_preview(ui_app* app, uint32_t session, uint32_t revision,
 #ifdef _WIN32
         const auto font = text_format::effective(*app->focus);
         TextFormatScope font_scope(font);
-        const auto boundaries = windows_text::clusters(text);
         for (auto offset : {start, end, cs, ce})
-            if (!std::binary_search(boundaries.begin(), boundaries.end(), offset)) return UI_ERROR_INVALID_ARGUMENT;
+            if (!editor_boundary(text, offset)) return UI_ERROR_INVALID_ARGUMENT;
 #endif
         auto& view = app->focus->hosted_editor;
         view.draft = std::move(text); view.active = true; view.composing = true; view.reveal = true;

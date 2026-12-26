@@ -151,6 +151,35 @@ int main(int argc,char** argv) {
             check(!multi->caret_column,"Programmatic text replacement clears the preferred column");
         }
 
+        // Drive a real Win32 caret across a page break without touching the
+        // desktop clipboard. Each row is one line at this editor's full width.
+        std::string log;
+        for (int i=0;i<900;++i) log+="abcd\r\n";
+        log+="end";
+        app.findFleckNode("multi").setText(log.c_str());
+        app.poll(0);
+        check(multi->editor_pages && multi->editor_pages->pages.size()>2,"Native editor has a page index");
+        key(window,VK_HOME,false,true); app.poll(0);
+        check(multi->caret==0 && multi->hosted_editor.scroll_y==0,"Native Home reveals first line");
+        key(window,VK_END,false,true); app.poll(0);
+        check(multi->caret==log.size() && multi->hosted_editor.scroll_y>10000,"Native End reveals last line");
+        const auto boundary=multi->editor_pages->pages.back().start;
+        log=log.substr(0,boundary)+"end";
+        app.findFleckNode("multi").setText(log.c_str());
+        app.poll(0);
+        key(window,VK_HOME); app.poll(0);
+        check(multi->caret==boundary && multi->editor_pages->pages.back().start==boundary,
+              "Home reaches the first cluster of the last page");
+        key(window,VK_UP,true); app.poll(0);
+        check(multi->caret==boundary-6 && multi->selected_text()==L"abcd\r\n","Shift Up crosses page boundary");
+        key(window,VK_RIGHT); app.poll(0);
+        check(multi->caret==boundary,"Collapse to next page");
+        POINT page_caret{};
+        check(GetCaretPos(&page_caret) && page_caret.x==multi->hosted_editor.caret_x &&
+              page_caret.y==multi->hosted_editor.caret_y,"Native IME position after page transition");
+        SendMessageW(window,WM_CHAR,8,0); app.poll(0);
+        check(multi->caret==boundary-2 && multi->text.size()==log.size()-2,"Backspace removes complete CRLF");
+
         if (skia) {
             wchar_t title[128]{};
             check(GetWindowTextW(window,title,128) && std::wstring(title)==L"Sunfleck M2 editing [GPU]",

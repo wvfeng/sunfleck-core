@@ -1221,7 +1221,14 @@ struct Painter {
 #endif
             } else {
 #ifdef _WIN32
-                windows_text::append(commands,label,clip,text_foreground(text_color),dpi,displayed.c_str(),!node.accepts_return,&geometry,0,&paragraph,true);
+                if (node.accepts_return && displayed.size() > TextPages::page_size &&
+                    displayed.find_first_of(L"\r\n") != std::wstring::npos) {
+                    if (!node.editor_pages) node.editor_pages = std::make_unique<EditorPages>();
+                    node.editor_pages->draw(displayed, dpi, paragraph, clip, commands, text_foreground(text_color), geometry);
+                } else {
+                    node.editor_pages.reset();
+                    windows_text::append(commands,label,clip,text_foreground(text_color),dpi,displayed.c_str(),!node.accepts_return,&geometry,0,&paragraph,true);
+                }
 #else
                 append_text(commands, label, clip, text_color, dpi, displayed.c_str(), !node.accepts_return, &geometry);
 #endif

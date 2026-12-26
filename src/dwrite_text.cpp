@@ -1,6 +1,8 @@
 #include "dwrite_text.h"
 #include "text_format.h"
 #include "inline_text.h"
+#include "text_pages.h"
+#include "resource_limits.h"
 #include "utf8_text.h"
 #ifdef _WIN32
 #define NOMINMAX
@@ -9,6 +11,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <list>
 #include <limits>
 #include <stdexcept>
@@ -17,6 +20,7 @@ namespace windows_text {
 namespace {
 using Microsoft::WRL::ComPtr;
 using Color = std::array<uint8_t,4>;
+thread_local RasterStats raster_stats{};
 void checked(HRESULT result) { if (FAILED(result)) throw std::runtime_error("DirectWrite operation failed"); }
 IDWriteFactory2* factory() {
     thread_local ComPtr<IDWriteFactory2> value;
@@ -48,6 +52,11 @@ struct ColorEffect final : IUnknown {
     ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
     ULONG STDMETHODCALLTYPE Release() override { const auto count=--references; if (!count) delete this; return count; }
 };
+struct EditorLine {
+    size_t start,end;
+    float bottom;
+    std::vector<DWRITE_HIT_TEST_METRICS> runs;
+};
 struct Layout {
     std::wstring text;
     TextFormat font;
@@ -58,6 +67,8 @@ struct Layout {
     ComPtr<IDWriteTextLayout> object;
     DWRITE_TEXT_METRICS metrics{};
     std::vector<size_t> boundaries;
+    std::vector<EditorLine> lines;
+    size_t line_bytes=0;
     std::vector<uint8_t> mask;
     std::vector<Color> pixels;
     Color raster_color{};
@@ -128,20 +139,28 @@ Layout make(std::wstring_view text, unsigned dpi, unsigned flags, double width, 
         checked(result.object->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,height,std::max(0.f,baseline)));
     }
     checked(result.object->GetMetrics(&result.metrics));
-    if (!editor) return result;
+    return result;
+}
+// Measuring pages needs the editor's wrapping and trimming rules, but not
+// the shaping and grapheme boundaries for every offscreen character.
+const std::vector<size_t>& boundaries(Layout& result) {
+    if (!result.boundaries.empty()) return result.boundaries;
     UINT32 count=0; result.object->GetClusterMetrics(nullptr,0,&count);
     std::vector<DWRITE_CLUSTER_METRICS> metrics(count);
     if (count) checked(result.object->GetClusterMetrics(metrics.data(),count,&count));
-    size_t position=0; result.boundaries.push_back(0);
-    for (const auto& cluster : metrics) { position+=cluster.length; result.boundaries.push_back(position); }
+    std::vector<size_t> positions{0};
+    positions.reserve(size_t(count)+1);
+    size_t position=0;
+    for (const auto& cluster : metrics) { position+=cluster.length; positions.push_back(position); }
     // Shaping clusters and user-perceived characters are different boundaries.
     // A fallback run can split a combining sequence; never expose that split to editing.
     UErrorCode error=U_ZERO_ERROR;
     auto* breaks=ubrk_open(UBRK_CHARACTER,"",reinterpret_cast<const UChar*>(result.text.data()),int32_t(result.text.size()),&error);
     if (U_FAILURE(error) || !breaks) throw std::runtime_error("Windows ICU character segmentation failed");
     struct CloseBreaks { UBreakIterator* value; ~CloseBreaks() { ubrk_close(value); } } close{breaks};
-    std::erase_if(result.boundaries,[&](size_t boundary){return !ubrk_isBoundary(breaks,int32_t(boundary));});
-    return result;
+    std::erase_if(positions,[&](size_t boundary){return !ubrk_isBoundary(breaks,int32_t(boundary));});
+    result.boundaries=std::move(positions);
+    return result.boundaries;
 }
 thread_local std::list<Layout> layouts;
 Layout& cached(std::wstring_view text,unsigned dpi,unsigned flags,double width,bool single,bool editor) {
@@ -153,7 +172,7 @@ Layout& cached(std::wstring_view text,unsigned dpi,unsigned flags,double width,b
     size_t bytes=0;
     for (auto it=layouts.begin();it!=layouts.end();) {
         bytes+=it->mask.size()+it->pixels.size()*sizeof(Color)+it->text.size()*sizeof(wchar_t)
-            +it->boundaries.size()*sizeof(size_t)+it->runs.size()*sizeof(StyledRun);
+            +it->boundaries.size()*sizeof(size_t)+it->runs.size()*sizeof(StyledRun)+it->line_bytes;
         if (it!=layouts.begin() && bytes>8*1024*1024) it=layouts.erase(it); else ++it;
     }
     if (layouts.size()>64) layouts.pop_back();
@@ -164,7 +183,10 @@ Hit hit(Layout& layout,size_t position,bool trailing=false) {
     Hit result;
     const bool end=position>=layout.text.size() && !layout.text.empty();
     position=std::min(position,layout.text.size());
-    if ((trailing || end) && position) {
+    // A hard break owns no trailing caret on the preceding line. Soft
+    // wrapping and bidi boundaries still have two distinct visual edges.
+    const bool after_break=position && (layout.text[position-1]==L'\n' || layout.text[position-1]==L'\r');
+    if ((trailing || end) && position && !after_break) {
         // A grapheme can span several fallback shaping clusters (e.g. ZWJ
         // emoji). Its trailing edge belongs to the final shaping cluster.
         --position;
@@ -172,6 +194,132 @@ Hit hit(Layout& layout,size_t position,bool trailing=false) {
     } else trailing=false;
     checked(layout.object->HitTestTextPosition(UINT32(position),trailing,&result.x,&result.y,&result.metrics));
     return result;
+}
+EditorExtent extent_of(Layout& layout) {
+    const auto& m=layout.metrics;
+    EditorExtent extent{m.left,m.left+m.widthIncludingTrailingWhitespace,m.height};
+    // DirectWrite can accumulate different float rounding errors for the
+    // layout width and the cluster edges of a long line. Manual scrolling
+    // must reach both edges even when the caret is in the middle.
+    if (m.lineCount==1 && layout.text.size()>TextPages::page_size) {
+        const auto start=hit(layout,0).x, end=hit(layout,layout.text.size()).x;
+        const auto left=std::min(start,end), right=std::max(start,end);
+        if (m.maxBidiReorderingDepth==1) return {left,right,m.height};
+        extent.left=std::min(extent.left,double(left));
+        extent.right=std::max(extent.right,double(right));
+    }
+    return extent;
+}
+using Interval=std::pair<size_t,size_t>;
+using Intervals=std::vector<Interval>;
+
+std::vector<DWRITE_HIT_TEST_METRICS> hit_range(Layout& layout,size_t first,size_t last,float x,float y) {
+    UINT32 count=0;
+    layout.object->HitTestTextRange(UINT32(first),UINT32(last-first),x,y,nullptr,0,&count);
+    std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
+    if (count) checked(layout.object->HitTestTextRange(UINT32(first),UINT32(last-first),x,y,metrics.data(),count,&count));
+    return metrics;
+}
+// A visual line can contain several disjoint logical intervals. In particular,
+// just taking the offsets under the left and right clip edges loses RTL runs.
+void collect_line(Layout& layout,EditorLine& line,double left,double right,Intervals& ranges) {
+    if (line.end-line.start<=TextPages::page_size) {
+        ranges.emplace_back(line.start,line.end);
+        return;
+    }
+    if (line.runs.empty()) {
+        line.runs=hit_range(layout,line.start,line.end,0,0);
+        std::sort(line.runs.begin(),line.runs.end(),[](const auto& a,const auto& b){return a.left<b.left;});
+        layout.line_bytes+=line.runs.size()*sizeof(DWRITE_HIT_TEST_METRICS);
+    }
+    // Retain Home/End even when a single line spans many viewports.
+    ranges.emplace_back(line.start,line.start);
+    ranges.emplace_back(line.end,line.end);
+    auto it=std::lower_bound(line.runs.begin(),line.runs.end(),left,[](const auto& run,double x){return run.left<x;});
+    if (it!=line.runs.begin()) --it;
+    for (;it!=line.runs.end() && it->left<right;++it) {
+        if (it->left+it->width<left) continue;
+        const auto at=[&](double x) {
+            DWRITE_HIT_TEST_METRICS part{};
+            BOOL trailing,inside;
+            checked(layout.object->HitTestPoint(float(x),it->top+it->height*.5f,&trailing,&inside,&part));
+            return std::clamp(part.textPosition,it->textPosition,it->textPosition+it->length);
+        };
+        auto first=it->textPosition,last=first+it->length;
+        const bool rtl=(it->bidiLevel&1)!=0;
+        if (it->left<left) (rtl?last:first)=at(left);
+        if (it->left+it->width>right) (rtl?first:last)=at(right);
+        ranges.emplace_back(first,last);
+    }
+}
+Intervals editor_ranges(Layout& layout,const Hit& caret,const layout::Box* viewport,const HostedEditor* hosted) {
+    if (layout.lines.empty()) {
+        UINT32 count=layout.metrics.lineCount;
+        std::vector<DWRITE_LINE_METRICS> metrics(count);
+        checked(layout.object->GetLineMetrics(metrics.data(),count,&count));
+        size_t start=0;
+        float bottom=0;
+        layout.lines.reserve(count);
+        for (const auto& line:metrics) {
+            bottom+=line.height;
+            layout.lines.push_back({start,start+line.length,bottom,{}});
+            start+=line.length;
+        }
+        layout.line_bytes=layout.lines.size()*sizeof(EditorLine);
+    }
+    Intervals ranges;
+    const auto collect=[&](layout::Box region) {
+        // Include one line above and below for keyboard navigation.
+        auto it=std::upper_bound(layout.lines.begin(),layout.lines.end(),region.top,
+                                 [](double y,const auto& line){return y<line.bottom;});
+        if (it!=layout.lines.begin()) --it;
+        for (;it!=layout.lines.end();++it) {
+            collect_line(layout,*it,region.left-2,region.right+2,ranges);
+            if (it->bottom>=region.bottom) {
+                if (++it!=layout.lines.end()) collect_line(layout,*it,region.left-2,region.right+2,ranges);
+                break;
+            }
+        }
+    };
+    if (viewport) collect(*viewport);
+    if (!viewport || caret.x<viewport->left || caret.x>=viewport->right ||
+        caret.y<viewport->top || caret.y>=viewport->bottom) {
+        collect({caret.x-1,caret.y,caret.x+1,caret.y+caret.metrics.height*.5});
+    }
+    if (hosted) {
+        ranges.emplace_back(hosted->first,hosted->first);
+        ranges.emplace_back(hosted->last,hosted->last);
+    }
+    // Expand to grapheme boundaries and retain one neighbouring cluster on
+    // either side. Coalesce before both selection and hit testing.
+    const auto& edges=boundaries(layout);
+    std::sort(ranges.begin(),ranges.end());
+    size_t count=0;
+    for (auto [first,last]:ranges) {
+        const auto a=std::lower_bound(edges.begin(),edges.end(),first);
+        const auto b=std::upper_bound(a,edges.end(),last);
+        first=a==edges.begin()?0:a[-1];
+        last=b==edges.end()?edges.back():*b;
+        if (count && first<=ranges[count-1].second) ranges[count-1].second=std::max(last,ranges[count-1].second);
+        else ranges[count++]={first,last};
+    }
+    ranges.resize(count);
+    return ranges;
+}
+void append_stops(Layout& layout,std::vector<TextStop>& stops,double x,double y,size_t base,std::span<const Interval> ranges) {
+    const auto& edges=boundaries(layout);
+    for (const auto [first,last]:ranges) {
+        auto it=std::lower_bound(edges.begin(),edges.end(),first);
+        for (;it!=edges.end() && *it<=last;++it) {
+            const auto add=[&](bool trailing) {
+                const auto stop=hit(layout,*it,trailing);
+                stops.push_back({int(std::lround(x+stop.x)),int(std::lround(y+stop.y)),base+*it,trailing,
+                                 (stop.metrics.bidiLevel&1)!=0});
+            };
+            add(false);
+            if (*it) add(true);
+        }
+    }
 }
 void fill(std::vector<FillRectCommand>& out,layout::Rect r,layout::Rect clip,Color color) {
     r={std::max(r.left,clip.left),std::max(r.top,clip.top),std::min(r.right,clip.right),std::min(r.bottom,clip.bottom)};
@@ -221,6 +369,7 @@ public:
             r.left=std::max(0L,r.left); r.top=std::max(0L,r.top); r.right=std::min(LONG(width),r.right); r.bottom=std::min(LONG(height),r.bottom);
             if (r.right<=r.left || r.bottom<=r.top) return S_OK;
             std::vector<uint8_t> pixels(size_t(r.right-r.left)*(r.bottom-r.top)*3);
+            raster_stats.alpha_bytes=std::max(raster_stats.alpha_bytes,pixels.size());
             checked(analysis->CreateAlphaTexture(DWRITE_TEXTURE_CLEARTYPE_3x1,&r,pixels.data(),UINT32(pixels.size())));
             size_t i=0;
             for (int row=r.top;row<r.bottom;++row) for (int col=r.left;col<r.right;++col,i+=3) {
@@ -268,71 +417,110 @@ double measure_line_height(unsigned dpi) {
 }
 std::vector<Fragment> fragments(std::wstring_view text,unsigned dpi,int width) {
     auto& layout=cached(text,dpi,0,std::max(1,width),false,true);
+    const auto& stops=boundaries(layout);
     std::vector<Fragment> result;
-    for (size_t i=1;i<layout.boundaries.size();++i) {
-        const auto start=UINT32(layout.boundaries[i-1]),length=UINT32(layout.boundaries[i]-start);
-        UINT32 count=0;
-        layout.object->HitTestTextRange(start,length,0,0,nullptr,0,&count);
-        std::vector<DWRITE_HIT_TEST_METRICS> hits(count);
-        if (count) checked(layout.object->HitTestTextRange(start,length,0,0,hits.data(),count,&count));
-        for (const auto& hit:hits) result.push_back({{int(std::floor(hit.left)),int(std::floor(hit.top)),int(std::ceil(hit.left+hit.width)),int(std::ceil(hit.top+hit.height))},start,length,(hit.bidiLevel&1)!=0});
+    for (size_t i=1;i<stops.size();++i) {
+        const auto start=UINT32(stops[i-1]),length=UINT32(stops[i]-start);
+        for (const auto& hit:hit_range(layout,start,start+length,0,0))
+            result.push_back({{int(std::floor(hit.left)),int(std::floor(hit.top)),int(std::ceil(hit.left+hit.width)),int(std::ceil(hit.top+hit.height))},start,length,(hit.bidiLevel&1)!=0});
     }
     return result;
 }
-std::vector<size_t> clusters(std::wstring_view text) { return cached(text,96,0,std::numeric_limits<double>::infinity(),true,true).boundaries; }
+std::vector<size_t> clusters(std::wstring_view text) {
+    return boundaries(cached(text,96,0,std::numeric_limits<double>::infinity(),true,true));
+}
+EditorExtent editor_extent(std::wstring_view text,unsigned dpi,double width) {
+    return extent_of(cached(text,dpi,0,width,false,true));
+}
+EditorCaret editor_caret(std::wstring_view text,unsigned dpi,double width,size_t index,bool trailing) {
+    const auto caret=hit(cached(text,dpi,0,width,false,true),index,trailing);
+    return {caret.x,caret.y,caret.metrics.height};
+}
+void append_caret_stops(std::vector<TextStop>& stops,std::wstring_view text,unsigned dpi,layout::Box paragraph,
+                        size_t index,size_t base,bool trailing) {
+    auto& layout=cached(text,dpi,0,paragraph.right-paragraph.left,false,true);
+    const Interval all{0,text.size()};
+    if (text.size()<=TextPages::page_size) append_stops(layout,stops,paragraph.left,paragraph.top,base,{&all,1});
+    else append_stops(layout,stops,paragraph.left,paragraph.top,base,editor_ranges(layout,hit(layout,index,trailing),nullptr,nullptr));
+}
+void reveal_editor(HostedEditor& view,layout::Rect bounds,layout::Box paragraph,EditorExtent extent,EditorCaret caret) {
+    const double width=double(bounds.right)-bounds.left,height=double(bounds.bottom)-bounds.top;
+    auto& sx=view.scroll_x;
+    auto& sy=view.scroll_y;
+    if (view.reveal) {
+        if (caret.x<sx) sx=int(std::floor(caret.x));
+        if (caret.x>=sx+width) sx=int(std::ceil(caret.x)-width+1);
+        if (caret.y<sy) sy=int(std::floor(caret.y));
+        if (caret.y+caret.height>sy+height) sy=int(std::ceil(caret.y+caret.height)-height);
+    }
+    // NoWrap multiline editors also need horizontal reveal. Alignment may
+    // place overflowing text to the left, so retain the layout's origin.
+    const auto left=std::min(extent.left,caret.x), right=std::max(extent.right,caret.x);
+    sx=std::clamp(sx,int(std::min(0.,std::floor(left))),int(std::max(0.,std::ceil(right)-width+1)));
+    sy=std::clamp(sy,0,int(std::max(0.,std::ceil(extent.height)-height)));
+    view.reveal=false;
+    view.caret_x=int(std::lround(paragraph.left+caret.x-sx));
+    view.caret_y=int(std::lround(paragraph.top+caret.y-sy));
+}
+RasterStats last_raster() { return raster_stats; }
 void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::Rect clip,Color color,
-    unsigned dpi,const wchar_t* text,bool single,EditorGeometry* editor,unsigned flags,const layout::Box* paragraph_bounds,bool viewport_editor) {
-    const int width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
-    if (width<=0 || height<=0 || (!*text && !editor)) return;
-    if (uint64_t(width)*height>16777216) throw std::range_error("DirectWrite surface limit");
-    auto& layout=cached(text,dpi,flags,paragraph_bounds?paragraph_bounds->right-paragraph_bounds->left:width,single,editor!=nullptr);
-    auto* hosted=editor?editor->hosted:nullptr;
-    auto caret=hit(layout,editor?editor->index:0,editor && editor->trailing);
-    int sx=editor && single?std::max(0,int(std::ceil(caret.x))-width+1):0;
-    int sy=editor?std::max(0,int(std::ceil(caret.y+caret.metrics.height))-height):0;
-    if (hosted && (!paragraph_bounds || viewport_editor)) {
-        sx=hosted->scroll_x; sy=hosted->scroll_y;
-        if (hosted->reveal) {
-            if (caret.x<sx) sx=int(std::floor(caret.x));
-            if (caret.x>=sx+width) sx=int(std::ceil(caret.x))-width+1;
-            if (caret.y<sy) sy=int(std::floor(caret.y));
-            if (caret.y+caret.metrics.height>sy+height) sy=int(std::ceil(caret.y+caret.metrics.height))-height;
-        }
-        // NoWrap multiline editors also need horizontal reveal. Alignment may
-        // place overflowing text to the left, so retain the layout's origin.
-        const int min_x=std::min(0,int(std::floor(layout.metrics.left)));
-        const int max_x=std::max(0,int(std::ceil(layout.metrics.left+layout.metrics.widthIncludingTrailingWhitespace))-width+1);
-        sx=std::clamp(sx,min_x,max_x);
-        sy=std::clamp(sy,0,std::max(0,int(std::ceil(layout.metrics.height))-height));
-        hosted->scroll_x=sx; hosted->scroll_y=sy; hosted->reveal=false;
-        hosted->caret_x=int(std::lround((paragraph_bounds?paragraph_bounds->left:bounds.left)+caret.x-sx));
-        hosted->caret_y=int(std::lround((paragraph_bounds?paragraph_bounds->top:bounds.top)+caret.y-sy));
-    }
-    // Retain the fractional shaping origin while rasterizing only the visible
-    // device rectangle; ordinary editors keep their pixel scroll contract.
-    const double raster_x=paragraph_bounds?bounds.left-paragraph_bounds->left+(viewport_editor?sx:0):sx;
-    const double raster_y=paragraph_bounds?bounds.top-paragraph_bounds->top+(viewport_editor?sy:0):sy;
-    if (editor) {
-        editor->stops.clear();
-        for (auto index:layout.boundaries) {
-            const auto stop=hit(layout,index);
-            editor->stops.push_back({int(std::lround(bounds.left+stop.x-raster_x)),int(std::lround(bounds.top+stop.y-raster_y)),index,false,(stop.metrics.bidiLevel & 1) != 0});
-            if (index) {
-                const auto previous=hit(layout,index,true);
-                editor->stops.push_back({int(std::lround(bounds.left+previous.x-raster_x)),int(std::lround(bounds.top+previous.y-raster_y)),index,true,(previous.metrics.bidiLevel & 1) != 0});
-            }
-        }
-    }
+    unsigned dpi,const wchar_t* text,bool single,EditorGeometry* editor,unsigned flags,const layout::Box* paragraph_bounds,
+    bool viewport_editor,bool page_editor) {
+    raster_stats={};
+    if (editor) editor->stops.clear();
     clip={std::max(bounds.left,clip.left),std::max(bounds.top,clip.top),std::min(bounds.right,clip.right),std::min(bounds.bottom,clip.bottom)};
-    if (clip.right<=clip.left || clip.bottom<=clip.top) return;
+    if (clip.right<=clip.left || clip.bottom<=clip.top || (!*text && !editor)) return;
+    const uint64_t area=uint64_t(int64_t(clip.right)-clip.left)*uint64_t(int64_t(clip.bottom)-clip.top);
+    if (area>resource_limits::pixels) {
+        const auto dimensions=[](layout::Rect r) {
+            return std::to_string(int64_t(r.right)-r.left)+"x"+std::to_string(int64_t(r.bottom)-r.top)+
+                " at ("+std::to_string(r.left)+","+std::to_string(r.top)+")";
+        };
+        const std::string message=std::string("DirectWrite surface limit: ")+(viewport_editor?"TextBox":"text")+
+            " bounds="+dimensions(bounds)+" visible="+dimensions(clip)+" limit="+std::to_string(resource_limits::pixels)+" pixels";
+        std::fprintf(stderr,"Sunfleck: %s\n",message.c_str());
+        throw std::range_error(message);
+    }
+    const int width=clip.right-clip.left,height=clip.bottom-clip.top;
+    const layout::Box paragraph=paragraph_bounds?*paragraph_bounds:layout::Box(bounds);
+    auto& layout=cached(text,dpi,flags,paragraph.right-paragraph.left,single,editor!=nullptr);
+    auto* hosted=editor?editor->hosted:nullptr;
+    const auto caret=editor?hit(layout,editor->index,editor->trailing):Hit{};
+    // The editor owns the entire control viewport. Its parent clip only
+    // restricts painting. Paged editors already applied their scroll once.
+    double origin_x=paragraph.left,origin_y=paragraph.top;
+    if (editor && !page_editor && (!paragraph_bounds || viewport_editor)) {
+        if (hosted) {
+            reveal_editor(*hosted,bounds,paragraph,extent_of(layout),{caret.x,caret.y,caret.metrics.height});
+            origin_x-=hosted->scroll_x;
+            origin_y-=hosted->scroll_y;
+        } else {
+            if (single) origin_x-=std::max(0.,double(std::ceil(caret.x))+bounds.left-bounds.right+1);
+            origin_y-=std::max(0.,double(std::ceil(caret.y+caret.metrics.height))+bounds.top-bounds.bottom);
+        }
+    }
+    const double raster_x=clip.left-origin_x,raster_y=clip.top-origin_y;
+    const Interval all{0,layout.text.size()};
+    Intervals visible;
+    std::span<const Interval> intervals{&all,1};
+    if (editor) {
+        if (viewport_editor && layout.text.size()>TextPages::page_size) {
+            const layout::Box viewport{raster_x,raster_y,raster_x+width,raster_y+height};
+            visible=editor_ranges(layout,caret,&viewport,hosted);
+            intervals=visible;
+        }
+        append_stops(layout,editor->stops,origin_x,origin_y,0,intervals);
+    }
     const auto ranges=[&](size_t first,size_t last) {
         std::vector<layout::Rect> output;
-        first=std::min(first,layout.text.size()); last=std::clamp(last,first,layout.text.size());
-        if (first==last) return output;
-        UINT32 count=0; layout.object->HitTestTextRange(UINT32(first),UINT32(last-first),float(bounds.left-raster_x),float(bounds.top-raster_y),nullptr,0,&count);
-        std::vector<DWRITE_HIT_TEST_METRICS> metrics(count);
-        if (count) checked(layout.object->HitTestTextRange(UINT32(first),UINT32(last-first),float(bounds.left-raster_x),float(bounds.top-raster_y),metrics.data(),count,&count));
-        for (const auto& m:metrics) output.push_back({int(std::floor(m.left)),int(std::floor(m.top)),int(std::ceil(m.left+m.width)),int(std::ceil(m.top+m.height))});
+        for (const auto [start,end]:intervals) {
+            const auto a=std::max(first,start),b=std::min(last,end);
+            if (a>=b) continue;
+            for (const auto& m:hit_range(layout,a,b,float(origin_x),float(origin_y))) {
+                if (m.left>=clip.right || m.top>=clip.bottom || m.left+m.width<=clip.left || m.top+m.height<=clip.top) continue;
+                output.push_back({int(std::floor(m.left)),int(std::floor(m.top)),int(std::ceil(m.left+m.width)),int(std::ceil(m.top+m.height))});
+            }
+        }
         return output;
     };
     std::vector<layout::Rect> selection;
@@ -348,19 +536,22 @@ void append(std::vector<FillRectCommand>& commands,layout::Rect bounds,layout::R
         layout.mask=std::move(mask); layout.mask_width=width; layout.mask_height=height; layout.scroll_x=raster_x; layout.scroll_y=raster_y;
         layout.pixels=std::move(pixels); layout.raster_color=color;
     }
+    raster_stats.mask_bytes=layout.mask.size();
+    raster_stats.color_bytes=layout.pixels.size()*sizeof(Color);
     const auto first_command=commands.size();
     for (int y=clip.top;y<clip.bottom;++y) for (int x=clip.left;x<clip.right;++x) {
-        const unsigned coverage=layout.mask[size_t(y-bounds.top)*width+x-bounds.left];
+        const size_t offset=size_t(y-clip.top)*width+(x-clip.left);
+        const unsigned coverage=layout.mask[offset];
         if (!coverage) continue;
         const bool selected=std::any_of(selection.begin(),selection.end(),[&](auto r){return x>=r.left && x<r.right && y>=r.top && y<r.bottom;});
-        auto ink=selected?editor->selected_text:layout.pixels.empty()?color:layout.pixels[size_t(y-bounds.top)*width+x-bounds.left];
+        auto ink=selected?editor->selected_text:layout.pixels.empty()?color:layout.pixels[offset];
         if (selected || layout.pixels.empty()) ink[3]=uint8_t((unsigned(ink[3])*coverage+127)/255);
         if (commands.size()>first_command && commands.back().top==y && commands.back().right==x && commands.back().color==ink) commands.back().right=x+1;
         else commands.push_back({x,y,x+1,y+1,ink});
     }
     if (hosted && hosted->composing) for (auto r:ranges(hosted->composition_first,hosted->composition_last)) fill(commands,{r.left,r.bottom-1,r.right,r.bottom},clip,color);
     if (editor && editor->show) {
-        const int x=int(std::lround(bounds.left+caret.x-raster_x)),y=int(std::lround(bounds.top+caret.y-raster_y));
+        const int x=int(std::lround(origin_x+caret.x)),y=int(std::lround(origin_y+caret.y));
         fill(commands,{x,y,x+std::max(1,int(dpi/96)),y+int(std::ceil(caret.metrics.height))},clip,color);
     }
 }

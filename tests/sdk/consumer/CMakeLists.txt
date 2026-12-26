@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(SunfleckConsumer LANGUAGES C CXX)
-find_package(Sunfleck 1.2.1 CONFIG REQUIRED)
+find_package(Sunfleck 1.2.2 CONFIG REQUIRED)
 include(CTest)
 option(SUNFLECK_TEST_SHARED "Require and test the desktop shared library" OFF)
 option(SUNFLECK_TEST_MSVC_MT "Require both MSVC runtime variants" OFF)

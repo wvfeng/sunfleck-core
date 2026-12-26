@@ -66,6 +66,14 @@ std::string encode(std::wstring_view text)
 }
 uint32_t utf16_offset(std::wstring_view text, size_t target)
 {
+    if constexpr (sizeof(wchar_t) == 2) {
+        // Native editor buffers are validated on decode. Positions already
+        // count UTF-16 units, but a surrogate pair still has no interior stop.
+        if (target > text.size() || target > std::numeric_limits<uint32_t>::max() ||
+            (target && text[target-1] >= 0xd800 && text[target-1] <= 0xdbff))
+            throw std::range_error("Invalid UTF-16 boundary");
+        return static_cast<uint32_t>(target);
+    }
     uint32_t result = 0;
     size_t i = 0;
     while (i < target && i < text.size()) { result += next(text, i) > 0xffff ? 2 : 1; }
@@ -74,6 +82,7 @@ uint32_t utf16_offset(std::wstring_view text, size_t target)
 }
 size_t native_offset(std::wstring_view text, uint32_t target)
 {
+    if constexpr (sizeof(wchar_t) == 2) return utf16_offset(text, target);
     uint32_t count = 0;
     size_t i = 0;
     while (count < target && i < text.size()) { count += next(text, i) > 0xffff ? 2 : 1; }
@@ -86,12 +95,17 @@ void Session::observe(ui_node* node)
     const auto [selection_first,selection_last]=node->selection();
     const auto first=utf16_offset(node->text,selection_first),last=utf16_offset(node->text,selection_last);
     const uint32_t reverse=selection_first!=selection_last && node->caret==selection_first;
+    const bool changed = node_id != node->debug_id || baseline != node->text;
     if (node_id != node->debug_id) {
         advance(serial); id = serial; node_id = node->debug_id; revision = 0;
-    } else if (baseline == node->text && caret == node->caret && select_all == node->select_all &&
+    } else if (!changed && caret == node->caret && select_all == node->select_all &&
         start==first && end==last && backward==reverse) { return; }
-    auto encoded = encode(node->text);
-    baseline = node->text; utf8 = std::move(encoded); caret = node->caret; select_all = node->select_all;
+    if (changed) {
+        auto encoded = encode(node->text);
+        baseline = node->text;
+        utf8 = std::move(encoded);
+    }
+    caret = node->caret; select_all = node->select_all;
     start = first; end = last; backward = reverse; advance(revision);
     const auto scroll_x=node->hosted_editor.scroll_x,scroll_y=node->hosted_editor.scroll_y;
     node->hosted_editor = {};

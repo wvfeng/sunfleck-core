@@ -4,7 +4,7 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.2.1 沿用 API v5 和 Fleck 资源 v16。新增的选择回调和绑定实例操作依赖同版本原生库。升级时需一起重建应用、语言绑定和页面。具体步骤见 [SDK 迁移](https://github.com/wvfeng/sunfleck-core/blob/v1.2.1/docs/sdk-migration.md)。
+SDK 1.2.2 沿用 API v5 和 Fleck 资源 v16。此补丁修复 Windows 长文本编辑器在外层裁剪下的渲染错误，并优化滚动、命中、选择和追加。升级步骤见 [SDK 迁移](https://github.com/wvfeng/sunfleck-core/blob/v1.2.2/docs/sdk-migration.md)。
 
 1.2.1 增加 C++ 强类型命令、异步状态绑定、计算属性依赖、批量通知、自动验证和集合视图增量刷新。请参阅 [C++ MVVM 指南](https://github.com/wvfeng/sunfleck-docs/blob/v1.2.1/guides/cpp-mvvm.md)。
 
@@ -95,7 +95,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.2.1 CONFIG REQUIRED)
+find_package(Sunfleck 1.2.2 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)
