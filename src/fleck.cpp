@@ -1887,97 +1887,298 @@ private:
                 const auto start=offset_;
                 open_tag(); const auto full=name();
                 const auto key=full.substr(owner.size());
-                ui_property bound_property;
-                if (properties::find(key,bound_property) && devtools::attribute_allowed(node.kind,key)) {
-                    const auto before = offset_;
-                    whitespace(); expect(">"); trivia();
-                    if (input_.substr(offset_).starts_with("<MultiBinding")) {
-                        if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& attr){return attr.name==key;}))
-                            fail(UI_FLECK_ATTRIBUTE,"Duplicate bound property");
-                        open_tag(); if (name()!="MultiBinding") fail(UI_FLECK_ELEMENT,"Expected MultiBinding");
-                        const auto attrs=attributes();
-                        if (attrs.size()!=1 || attrs[0].name!="Converter" || !binding_path(attrs[0].value))
-                            fail(UI_FLECK_ATTRIBUTE,"MultiBinding requires a converter name");
-                        std::string encoded=attrs[0].value;
-                        expect(">"); trivia();
-                        unsigned count=0;
-                        while (!input_.substr(offset_).starts_with("</")) {
-                            open_tag(); if (name()!="Binding") fail(UI_FLECK_ELEMENT,"Expected Binding input");
-                            const auto input=attributes();
-                            if (input.size()!=1 || input[0].name!="Path" || !binding_path(input[0].value))
-                                fail(UI_FLECK_VALUE,"Expected a model path");
-                            ++count;
-                            encoded+=" "+input[0].value;
-                            expect("/>"); trivia();
-                        }
-                        if (!count) fail(UI_FLECK_VALUE,"MultiBinding needs at least one input");
-                        close_tag("MultiBinding"); trivia(); close_tag(full);
-                        Binding binding;
-                        binding.property=bound_property;
-                        binding.path=conversion_path(encoded);
-                        binding.mode=UI_BIND_ONE_WAY;
-                        node.properties[".Conversion."+binding.path]=std::move(encoded);
-                        node.bindings.push_back(std::move(binding));
-                        node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),source_index_.span(before,offset_-before)});
-                        trivia(); continue;
-                    }
-                    offset_=before;
-                }
-                if (key == "RowTemplate" && node.kind == UI_DATA_GRID) {
-                    row_template(node, full, depth);
-                    trivia(); continue;
-                }
-                if (key == "Columns" && node.kind == UI_DATA_GRID) {
-                    if (node.properties.contains(".ColumnPath.0") || node.properties.contains(".ColumnTemplate.0") || node.properties.contains(".ColumnSelector.0")) fail(UI_FLECK_ATTRIBUTE,"Duplicate DataGrid.Columns");
-                    whitespace(); expect(">"); trivia();
-                    unsigned index = 0;
-                    while (!input_.substr(offset_).starts_with("</")) {
-                        open_tag();
-                        const auto column_tag = name();
-                        const bool templated = column_tag == "DataGridTemplateColumn";
-                        if (!templated && column_tag != "DataGridTextColumn")
-                            fail(UI_FLECK_ELEMENT,"Invalid DataGrid column");
-                        const auto suffix = "."+std::to_string(index++);
-                        for (const auto& attr : attributes()) {
-                            if (attr.name == "Binding") {
-                                const auto binding = parse_binding(attr,UI_PROPERTY_TEXT);
-                                if (binding.source!=Binding::Context || !binding.format.empty()) fail(UI_FLECK_VALUE,"Expected column model path");
-                                path(node,attr,binding.path,true,binding.mode == UI_BIND_TWO_WAY);
-                                node.properties[".ColumnPath"+suffix] = binding.path;
-                                if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
-                            } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{DynamicResource ")) {
-                                const auto key = attr.value.substr(17,attr.value.size()-18);
-                                if (!attr.value.ends_with('}') || !valid_binding_name(key))
-                                    throw Failure{attr.offset,UI_FLECK_VALUE,"Invalid column resource key"};
-                                node.properties[".Column"+std::string(attr.name)+"Resource"+suffix] = key;
-                            } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{Binding")) {
-                                const auto binding = parse_binding(attr, UI_PROPERTY_TEXT);
-                                if (binding.source != Binding::Context || !binding.format.empty() ||
-                                    binding.trigger != UI_UPDATE_PROPERTY_CHANGED || binding.mode == UI_BIND_ONE_TIME ||
-                                    (attr.name == "Header" && binding.mode == UI_BIND_TWO_WAY))
-                                    fail(UI_FLECK_VALUE,"Invalid column Binding mode or source");
-                                path(node,attr,binding.path,false,binding.mode == UI_BIND_TWO_WAY);
-                                node.properties[".Column"+std::string(attr.name)+"Path"+suffix] = binding.path;
-                                if (binding.mode == UI_BIND_TWO_WAY) node.properties[".ColumnWriteWidth"+suffix] = "true";
-                            } else if (attr.name == "Width") {
-                                grid_layout::Track size;
-                                if (!grid_column_size(attr.value,size)) fail(UI_FLECK_VALUE,"Invalid column width");
-                                node.properties[".ColumnWidth"+suffix] = attr.value;
-                            } else if (attr.name == "Header") node.properties[".ColumnHeader"+suffix] = attr.value;
-                            else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Unknown DataGrid column attribute"};
-                        }
-                        if (templated) {
-                            node.properties[".ColumnReadOnly"+suffix] = "true";
+                // Keep property parsers and their temporary objects off the recursive child path.
+                // In MSVC Debug their combined frame can exhaust a 1 MiB stack before depth 64.
+                const auto parse_property = [&]() -> bool {
+                    ui_property bound_property;
+                    if (properties::find(key,bound_property) && devtools::attribute_allowed(node.kind,key)) {
+                        const auto before = offset_;
+                        whitespace(); expect(">"); trivia();
+                        if (input_.substr(offset_).starts_with("<MultiBinding")) {
+                            if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& attr){return attr.name==key;}))
+                                fail(UI_FLECK_ATTRIBUTE,"Duplicate bound property");
+                            open_tag(); if (name()!="MultiBinding") fail(UI_FLECK_ELEMENT,"Expected MultiBinding");
+                            const auto attrs=attributes();
+                            if (attrs.size()!=1 || attrs[0].name!="Converter" || !binding_path(attrs[0].value))
+                                fail(UI_FLECK_ATTRIBUTE,"MultiBinding requires a converter name");
+                            std::string encoded=attrs[0].value;
                             expect(">"); trivia();
-                            cell_templates(node, suffix, depth);
-                            close_tag(column_tag); trivia();
+                            unsigned count=0;
+                            while (!input_.substr(offset_).starts_with("</")) {
+                                open_tag(); if (name()!="Binding") fail(UI_FLECK_ELEMENT,"Expected Binding input");
+                                const auto input=attributes();
+                                if (input.size()!=1 || input[0].name!="Path" || !binding_path(input[0].value))
+                                    fail(UI_FLECK_VALUE,"Expected a model path");
+                                ++count;
+                                encoded+=" "+input[0].value;
+                                expect("/>"); trivia();
+                            }
+                            if (!count) fail(UI_FLECK_VALUE,"MultiBinding needs at least one input");
+                            close_tag("MultiBinding"); trivia(); close_tag(full);
+                            Binding binding;
+                            binding.property=bound_property;
+                            binding.path=conversion_path(encoded);
+                            binding.mode=UI_BIND_ONE_WAY;
+                            node.properties[".Conversion."+binding.path]=std::move(encoded);
+                            node.bindings.push_back(std::move(binding));
+                            node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),source_index_.span(before,offset_-before)});
+                            trivia(); return true;
+                        }
+                        offset_=before;
+                    }
+                    if (key == "RowTemplate" && node.kind == UI_DATA_GRID) {
+                        row_template(node, full, depth);
+                        trivia(); return true;
+                    }
+                    if (key == "Columns" && node.kind == UI_DATA_GRID) {
+                        if (node.properties.contains(".ColumnPath.0") || node.properties.contains(".ColumnTemplate.0") || node.properties.contains(".ColumnSelector.0")) fail(UI_FLECK_ATTRIBUTE,"Duplicate DataGrid.Columns");
+                        whitespace(); expect(">"); trivia();
+                        unsigned index = 0;
+                        while (!input_.substr(offset_).starts_with("</")) {
+                            open_tag();
+                            const auto column_tag = name();
+                            const bool templated = column_tag == "DataGridTemplateColumn";
+                            if (!templated && column_tag != "DataGridTextColumn")
+                                fail(UI_FLECK_ELEMENT,"Invalid DataGrid column");
+                            const auto suffix = "."+std::to_string(index++);
+                            for (const auto& attr : attributes()) {
+                                if (attr.name == "Binding") {
+                                    const auto binding = parse_binding(attr,UI_PROPERTY_TEXT);
+                                    if (binding.source!=Binding::Context || !binding.format.empty()) fail(UI_FLECK_VALUE,"Expected column model path");
+                                    path(node,attr,binding.path,true,binding.mode == UI_BIND_TWO_WAY);
+                                    node.properties[".ColumnPath"+suffix] = binding.path;
+                                    if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
+                                } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{DynamicResource ")) {
+                                    const auto key = attr.value.substr(17,attr.value.size()-18);
+                                    if (!attr.value.ends_with('}') || !valid_binding_name(key))
+                                        throw Failure{attr.offset,UI_FLECK_VALUE,"Invalid column resource key"};
+                                    node.properties[".Column"+std::string(attr.name)+"Resource"+suffix] = key;
+                                } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{Binding")) {
+                                    const auto binding = parse_binding(attr, UI_PROPERTY_TEXT);
+                                    if (binding.source != Binding::Context || !binding.format.empty() ||
+                                        binding.trigger != UI_UPDATE_PROPERTY_CHANGED || binding.mode == UI_BIND_ONE_TIME ||
+                                        (attr.name == "Header" && binding.mode == UI_BIND_TWO_WAY))
+                                        fail(UI_FLECK_VALUE,"Invalid column Binding mode or source");
+                                    path(node,attr,binding.path,false,binding.mode == UI_BIND_TWO_WAY);
+                                    node.properties[".Column"+std::string(attr.name)+"Path"+suffix] = binding.path;
+                                    if (binding.mode == UI_BIND_TWO_WAY) node.properties[".ColumnWriteWidth"+suffix] = "true";
+                                } else if (attr.name == "Width") {
+                                    grid_layout::Track size;
+                                    if (!grid_column_size(attr.value,size)) fail(UI_FLECK_VALUE,"Invalid column width");
+                                    node.properties[".ColumnWidth"+suffix] = attr.value;
+                                } else if (attr.name == "Header") node.properties[".ColumnHeader"+suffix] = attr.value;
+                                else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Unknown DataGrid column attribute"};
+                            }
+                            if (templated) {
+                                node.properties[".ColumnReadOnly"+suffix] = "true";
+                                expect(">"); trivia();
+                                cell_templates(node, suffix, depth);
+                                close_tag(column_tag); trivia();
+                            } else {
+                                if (!node.properties.contains(".ColumnPath"+suffix)) fail(UI_FLECK_ATTRIBUTE,"Column Binding is required");
+                                expect("/>"); trivia();
+                            }
+                        }
+                        close_tag(full); trivia(); return true;
+                    }
+                    if (key == "ItemContainerStyleSelector") {
+                        container_selector(node,full);
+                        trivia(); return true;
+                    }
+                    if (key == "ItemsPanel") {
+                        if ((node.kind != UI_ITEMS_CONTROL && node.kind != UI_LIST_VIEW) ||
+                            node.properties.contains(".ItemsPanel"))
+                            fail(UI_FLECK_ATTRIBUTE,"Invalid or duplicate ItemsPanel");
+                        whitespace(); expect(">"); trivia(); open_tag();
+                        const auto panel = name();
+                        const auto attrs = attributes();
+                        std::string mode;
+                        if (panel == "UniformGrid" && node.kind == UI_LIST_VIEW) {
+                            if (attrs.size()!=1 || attrs.front().name!="Columns")
+                                fail(UI_FLECK_ATTRIBUTE,"UniformGrid requires Columns");
+                            mode = std::to_string(number(attrs.front(),1,1024));
                         } else {
-                            if (!node.properties.contains(".ColumnPath"+suffix)) fail(UI_FLECK_ATTRIBUTE,"Column Binding is required");
+                            if (panel!="StackPanel" && !(panel=="WrapPanel" && node.kind==UI_ITEMS_CONTROL))
+                                fail(UI_FLECK_ELEMENT,"Unsupported ItemsPanel layout");
+                            if (attrs.size()>1 || (!attrs.empty() && attrs.front().name!="Orientation"))
+                                fail(UI_FLECK_ATTRIBUTE,"Only Orientation is supported on this panel");
+                            const bool wrap = panel=="WrapPanel";
+                            const std::string direction = attrs.empty() ? (wrap ? "Horizontal" : "Vertical") : attrs.front().value;
+                            if (direction!="Vertical" && (direction!="Horizontal" || node.kind==UI_LIST_VIEW))
+                                fail(UI_FLECK_VALUE,"Invalid ItemsPanel orientation");
+                            mode = (wrap ? "Wrap" : "Stack") + direction;
+                        }
+                        expect("/>"); trivia(); close_tag(full);
+                        node.properties.emplace(".ItemsPanel",std::move(mode));
+                        trivia(); return true;
+                    }
+                    const bool selection = (tab_host(node.kind) &&
+                        (key == "ContentTemplate" || key == "ContentTemplateSelector")) ||
+                        (node.kind == UI_COMBO_BOX &&
+                        (key == "SelectionBoxItemTemplate" || key == "SelectionBoxItemTemplateSelector"));
+                    const std::string prefix = selection ? ".Selection" : ".Item";
+                    if (key == "ItemTemplateSelector" || key == "ContentTemplateSelector" || key == "SelectionBoxItemTemplateSelector") {
+                        if (!selection && (key == "ContentTemplateSelector" ? !has_content(node.kind) :
+                            key != "ItemTemplateSelector" || !supports_item_selector(node.kind)))
+                            fail(UI_FLECK_ATTRIBUTE,"Invalid template selector owner");
+
+                        if (std::exchange(selection ? has_selection_selector : has_selector,true))
+                            fail(UI_FLECK_ATTRIBUTE, "Duplicate template selector");
+                        const auto selector = attributes();
+                        if (!selector.empty()) {
+                            if (selector.size() != 1 || selector.front().name != "Path" ||
+                                !binding_path(selector.front().value))
+                                fail(UI_FLECK_ATTRIBUTE, "Expected a valid selector Path");
+                            path(node,selector.front(),selector.front().value);
+                            node.properties.emplace(prefix+"SelectorPath", selector.front().value);
+                        }
+                        expect(">"); trivia();
+                        unsigned count = 0;
+                        while (!input_.substr(offset_).starts_with("</")) {
+                            open_tag();
+                            if (name() != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
+                            auto attrs = attributes();
+                            TemplateDeclaration declaration(*this,attrs);
+                            if (attrs.size() != 1 || attrs.front().name != "Key" || attrs.front().value.empty())
+                                fail(UI_FLECK_ATTRIBUTE,"Selector templates require a nonempty Key");
+                            expect(">"); trivia();
+                            if (!node.properties.emplace(prefix+"TemplateKey."+attrs.front().value,template_xml(node,depth,declaration.model)).second)
+                                fail(UI_FLECK_ATTRIBUTE,"Duplicate template selector key");
+                            trivia(); close_tag("DataTemplate"); trivia();
+                            ++count;
+                        }
+                        if (!count) fail(UI_FLECK_ELEMENT,"Expected a keyed DataTemplate");
+                        close_tag(full); trivia(); return true;
+                    }
+                    if (key == "ItemTemplate" || key == "ContentTemplate" || key == "SelectionBoxItemTemplate") {
+                        if (!selection && (key == "SelectionBoxItemTemplate" || (key == "ContentTemplate") != has_content(node.kind)))
+                            fail(UI_FLECK_ATTRIBUTE,"Invalid data template owner");
+                        if (node.kind == UI_DATA_GRID) fail(UI_FLECK_ATTRIBUTE,"Use DataGrid.RowTemplate and DataGridTemplateColumn.CellTemplate");
+                        if ((!has_content(node.kind) && !devtools::attribute_allowed(node.kind,"ItemsSource")) || (node.properties.contains(prefix+"Template") || node.properties.contains(".ChildrenPath")))
+                            fail(UI_FLECK_ATTRIBUTE,"Invalid or duplicate ItemTemplate");
+                        whitespace(); expect(">"); trivia();
+                        open_tag();
+                        const auto template_type = name();
+                        if (template_type == "HierarchicalDataTemplate") {
+                            if (node.kind != UI_TREE_VIEW) fail(UI_FLECK_ELEMENT,"HierarchicalDataTemplate requires TreeView");
+                            auto members = attributes();
+                            TemplateDeclaration declaration(*this,members);
+                            if (members.size()!=1 || members.front().name!="ItemsSource") fail(UI_FLECK_ATTRIBUTE,"Expected children ItemsSource binding");
+                            const auto children = parse_binding(members.front(),UI_PROPERTY_ITEMS_SOURCE);
+                            if (children.source != Binding::Context || !children.format.empty() || children.mode == UI_BIND_TWO_WAY)
+                                fail(UI_FLECK_VALUE,"Expected one-way child collection binding");
+                            node.properties[".ChildrenPath"] = children.path;
+                            expect(">"); trivia();
+                            std::string label;
+                            auto header = template_xml(node,depth,declaration.model,&label);
+                            if (collect_bindings) {
+                                path(node.scope->templates.back().root,members.front(),children.path,false);
+                            }
+                            if (label.empty()) node.properties.emplace(".ItemTemplate", std::move(header));
+                            else node.properties.emplace(".TreeLabelPath", std::move(label));
+                            trivia(); close_tag(template_type); trivia(); close_tag(full); trivia(); return true;
+                        }
+                        if (template_type != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
+                        auto attrs = attributes();
+                        TemplateDeclaration declaration(*this,attrs);
+                        if (!attrs.empty()) fail(UI_FLECK_ATTRIBUTE,"Unknown DataTemplate attribute");
+                        expect(">"); trivia();
+                        node.properties.emplace(prefix+"Template",template_xml(node,depth,declaration.model));
+                        trivia(); close_tag("DataTemplate"); trivia(); close_tag(full); trivia(); return true;
+                    }
+                    if (key == "CommandBindings") {
+                        whitespace(); expect(">"); trivia();
+                        while (!input_.substr(offset_).starts_with("</")) {
+                            open_tag();
+                            if (name() != "CommandBinding") fail(UI_FLECK_ELEMENT,"Expected CommandBinding");
+                            std::string command, path;
+                            for (const auto& attr : attributes()) {
+                                if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
+                                else if (attr.name == "Executed") {
+                                    auto binding = parse_binding(attr,UI_PROPERTY_COMMAND);
+                                    if (binding.source != Binding::Context || !binding.format.empty() ||
+                                        (binding.mode != UI_BIND_DEFAULT && binding.mode != UI_BIND_ONE_WAY))
+                                        throw Failure{attr.offset,UI_FLECK_VALUE,"Expected DataContext command binding"};
+                                    path = binding.path;
+                                } else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Invalid CommandBinding attribute"};
+                            }
+                            if (command.empty() || path.empty()) fail(UI_FLECK_ATTRIBUTE,"CommandBinding requires Command and Executed");
+                            if (!node.properties.emplace(".CommandBinding."+command,path).second)
+                                fail(UI_FLECK_VALUE,"Duplicate command binding");
                             expect("/>"); trivia();
                         }
+                        close_tag(full); trivia(); return true;
                     }
-                    close_tag(full); trivia(); continue;
-                }
+                    if (key == "InputBindings") {
+                        whitespace(); expect(">"); trivia();
+                        while (!input_.substr(offset_).starts_with("</")) {
+                            open_tag();
+                            const auto tag = name();
+                            if (tag == "PointerBinding") {
+                                std::string action, phase = "Bubble", command;
+                                for (const auto& attr : attributes()) {
+                                    if (attr.name == "Action") action = attr.value;
+                                    else if (attr.name == "Phase") phase = attr.value;
+                                    else if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
+                                    else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Invalid PointerBinding attribute"};
+                                }
+                                if (command.empty() || !pointer_binding(action,phase)) fail(UI_FLECK_VALUE,"Invalid pointer action, phase or command");
+                                if (!node.properties.emplace(".PointerBinding."+action+"."+phase,command).second)
+                                    fail(UI_FLECK_VALUE,"Duplicate pointer binding");
+                                expect("/>"); trivia(); continue;
+                            }
+                            if (tag != "KeyBinding") fail(UI_FLECK_ELEMENT,"Expected KeyBinding or PointerBinding");
+                            unsigned code = 0, modifiers = 0;
+                            ui_event_phase phase = UI_EVENT_BUBBLE;
+                            std::string command;
+                            for (const auto& attr : attributes()) {
+                                if (attr.name == "Gesture" && key_gesture(attr.value,code,modifiers)) continue;
+                                if (attr.name == "Phase" && attr.value == "Preview") phase = UI_EVENT_PREVIEW;
+                                else if (attr.name == "Phase" && attr.value == "Direct") phase = UI_EVENT_DIRECT;
+                                else if (attr.name == "Phase" && attr.value == "Bubble") phase = UI_EVENT_BUBBLE;
+                                else if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
+                                else throw Failure{attr.offset,UI_FLECK_VALUE,"Invalid KeyBinding Gesture, Phase or Command"};
+                            }
+                            if (!code || command.empty()) fail(UI_FLECK_ATTRIBUTE,"KeyBinding requires Gesture and Command");
+                            auto property = ".KeyBinding."+std::to_string(gesture_code(code,modifiers,phase));
+                            if (!node.properties.emplace(std::move(property),std::move(command)).second)
+                                fail(UI_FLECK_VALUE,"Duplicate key gesture");
+                            expect("/>"); trivia();
+                        }
+                        close_tag(full); trivia(); return true;
+                    }
+                    if (key == "VisualStateGroups") {
+                        if (has_state_groups) fail(UI_FLECK_ATTRIBUTE,"Duplicate VisualStateGroups");
+                        has_state_groups = true;
+                        visual_state_groups(node); close_tag(full); trivia(); return true;
+                    }
+                    if (key == "Storyboard") {
+                        if (node.properties.contains(".Storyboard")) fail(UI_FLECK_ATTRIBUTE,"Duplicate Storyboard");
+                        whitespace(); expect(">"); trivia();
+                        const auto begin = offset_;
+                        std::vector<animation::Track> tracks;
+                        storyboard_object(node.kind,tracks);
+                        node.properties[".Storyboard"] = input_.substr(begin,offset_-begin);
+                        trivia(); close_tag(full); trivia(); return true;
+                    }
+                    const bool effect=key=="Effect", mask=key=="OpacityMask";
+                    if (effect || mask || (drawing::shape_kind(node.kind) && (key=="Fill" || key=="Stroke")) || (node.kind==UI_BORDER && (key=="Background" || key=="BorderBrush"))) {
+                        if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& a){ return a.name==key; }))
+                            fail(UI_FLECK_ATTRIBUTE,"Duplicate drawing property");
+                        whitespace(); expect(">"); trivia();
+                        const auto value_start=offset_;
+                        drawing::Brush brush; ui_effect_desc filter{};
+                        drawing_object(effect ? nullptr : &brush,effect ? &filter : nullptr);
+                        const auto value_end=offset_;
+                        trivia(); close_tag(full);
+                        node.properties["."+std::string(key)]=input_.substr(value_start,value_end-value_start);
+                        node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),
+                                                            source_index_.span(value_start,value_end-value_start)});
+                        trivia(); return true;
+                    }
+                    return false;
+                };
+                if (parse_property()) continue;
                 if (key == "Content" && node.kind == UI_EXPANDER) {
                     if (!node.children.empty() || targets.contains(UI_PROPERTY_TEXT))
                         fail(UI_FLECK_ATTRIBUTE, "Duplicate Expander content");
@@ -1987,201 +2188,6 @@ private:
                         fail(UI_FLECK_ELEMENT, "Invalid Expander content");
                     node.children.push_back(std::move(child));
                     trivia(); close_tag(full); trivia(); continue;
-                }
-                if (key == "ItemContainerStyleSelector") {
-                    container_selector(node,full);
-                    trivia(); continue;
-                }
-                if (key == "ItemsPanel") {
-                    if ((node.kind != UI_ITEMS_CONTROL && node.kind != UI_LIST_VIEW) ||
-                        node.properties.contains(".ItemsPanel"))
-                        fail(UI_FLECK_ATTRIBUTE,"Invalid or duplicate ItemsPanel");
-                    whitespace(); expect(">"); trivia(); open_tag();
-                    const auto panel = name();
-                    const auto attrs = attributes();
-                    std::string mode;
-                    if (panel == "UniformGrid" && node.kind == UI_LIST_VIEW) {
-                        if (attrs.size()!=1 || attrs.front().name!="Columns")
-                            fail(UI_FLECK_ATTRIBUTE,"UniformGrid requires Columns");
-                        mode = std::to_string(number(attrs.front(),1,1024));
-                    } else {
-                        if (panel!="StackPanel" && !(panel=="WrapPanel" && node.kind==UI_ITEMS_CONTROL))
-                            fail(UI_FLECK_ELEMENT,"Unsupported ItemsPanel layout");
-                        if (attrs.size()>1 || (!attrs.empty() && attrs.front().name!="Orientation"))
-                            fail(UI_FLECK_ATTRIBUTE,"Only Orientation is supported on this panel");
-                        const bool wrap = panel=="WrapPanel";
-                        const std::string direction = attrs.empty() ? (wrap ? "Horizontal" : "Vertical") : attrs.front().value;
-                        if (direction!="Vertical" && (direction!="Horizontal" || node.kind==UI_LIST_VIEW))
-                            fail(UI_FLECK_VALUE,"Invalid ItemsPanel orientation");
-                        mode = (wrap ? "Wrap" : "Stack") + direction;
-                    }
-                    expect("/>"); trivia(); close_tag(full);
-                    node.properties.emplace(".ItemsPanel",std::move(mode));
-                    trivia(); continue;
-                }
-                const bool selection = (tab_host(node.kind) &&
-                    (key == "ContentTemplate" || key == "ContentTemplateSelector")) ||
-                    (node.kind == UI_COMBO_BOX &&
-                    (key == "SelectionBoxItemTemplate" || key == "SelectionBoxItemTemplateSelector"));
-                const std::string prefix = selection ? ".Selection" : ".Item";
-                if (key == "ItemTemplateSelector" || key == "ContentTemplateSelector" || key == "SelectionBoxItemTemplateSelector") {
-                    if (!selection && (key == "ContentTemplateSelector" ? !has_content(node.kind) :
-                        key != "ItemTemplateSelector" || !supports_item_selector(node.kind)))
-                        fail(UI_FLECK_ATTRIBUTE,"Invalid template selector owner");
-
-                    if (std::exchange(selection ? has_selection_selector : has_selector,true))
-                        fail(UI_FLECK_ATTRIBUTE, "Duplicate template selector");
-                    const auto selector = attributes();
-                    if (!selector.empty()) {
-                        if (selector.size() != 1 || selector.front().name != "Path" ||
-                            !binding_path(selector.front().value))
-                            fail(UI_FLECK_ATTRIBUTE, "Expected a valid selector Path");
-                        path(node,selector.front(),selector.front().value);
-                        node.properties.emplace(prefix+"SelectorPath", selector.front().value);
-                    }
-                    expect(">"); trivia();
-                    unsigned count = 0;
-                    while (!input_.substr(offset_).starts_with("</")) {
-                        open_tag();
-                        if (name() != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
-                        auto attrs = attributes();
-                        TemplateDeclaration declaration(*this,attrs);
-                        if (attrs.size() != 1 || attrs.front().name != "Key" || attrs.front().value.empty())
-                            fail(UI_FLECK_ATTRIBUTE,"Selector templates require a nonempty Key");
-                        expect(">"); trivia();
-                        if (!node.properties.emplace(prefix+"TemplateKey."+attrs.front().value,template_xml(node,depth,declaration.model)).second)
-                            fail(UI_FLECK_ATTRIBUTE,"Duplicate template selector key");
-                        trivia(); close_tag("DataTemplate"); trivia();
-                        ++count;
-                    }
-                    if (!count) fail(UI_FLECK_ELEMENT,"Expected a keyed DataTemplate");
-                    close_tag(full); trivia(); continue;
-                }
-                if (key == "ItemTemplate" || key == "ContentTemplate" || key == "SelectionBoxItemTemplate") {
-                    if (!selection && (key == "SelectionBoxItemTemplate" || (key == "ContentTemplate") != has_content(node.kind)))
-                        fail(UI_FLECK_ATTRIBUTE,"Invalid data template owner");
-                    if (node.kind == UI_DATA_GRID) fail(UI_FLECK_ATTRIBUTE,"Use DataGrid.RowTemplate and DataGridTemplateColumn.CellTemplate");
-                    if ((!has_content(node.kind) && !devtools::attribute_allowed(node.kind,"ItemsSource")) || (node.properties.contains(prefix+"Template") || node.properties.contains(".ChildrenPath")))
-                        fail(UI_FLECK_ATTRIBUTE,"Invalid or duplicate ItemTemplate");
-                    whitespace(); expect(">"); trivia();
-                    open_tag();
-                    const auto template_type = name();
-                    if (template_type == "HierarchicalDataTemplate") {
-                        if (node.kind != UI_TREE_VIEW) fail(UI_FLECK_ELEMENT,"HierarchicalDataTemplate requires TreeView");
-                        auto members = attributes();
-                        TemplateDeclaration declaration(*this,members);
-                        if (members.size()!=1 || members.front().name!="ItemsSource") fail(UI_FLECK_ATTRIBUTE,"Expected children ItemsSource binding");
-                        const auto children = parse_binding(members.front(),UI_PROPERTY_ITEMS_SOURCE);
-                        if (children.source != Binding::Context || !children.format.empty() || children.mode == UI_BIND_TWO_WAY)
-                            fail(UI_FLECK_VALUE,"Expected one-way child collection binding");
-                        node.properties[".ChildrenPath"] = children.path;
-                        expect(">"); trivia();
-                        std::string label;
-                        auto header = template_xml(node,depth,declaration.model,&label);
-                        if (collect_bindings) {
-                            path(node.scope->templates.back().root,members.front(),children.path,false);
-                        }
-                        if (label.empty()) node.properties.emplace(".ItemTemplate", std::move(header));
-                        else node.properties.emplace(".TreeLabelPath", std::move(label));
-                        trivia(); close_tag(template_type); trivia(); close_tag(full); trivia(); continue;
-                    }
-                    if (template_type != "DataTemplate") fail(UI_FLECK_ELEMENT,"Expected DataTemplate");
-                    auto attrs = attributes();
-                    TemplateDeclaration declaration(*this,attrs);
-                    if (!attrs.empty()) fail(UI_FLECK_ATTRIBUTE,"Unknown DataTemplate attribute");
-                    expect(">"); trivia();
-                    node.properties.emplace(prefix+"Template",template_xml(node,depth,declaration.model));
-                    trivia(); close_tag("DataTemplate"); trivia(); close_tag(full); trivia(); continue;
-                }
-                if (key == "CommandBindings") {
-                    whitespace(); expect(">"); trivia();
-                    while (!input_.substr(offset_).starts_with("</")) {
-                        open_tag();
-                        if (name() != "CommandBinding") fail(UI_FLECK_ELEMENT,"Expected CommandBinding");
-                        std::string command, path;
-                        for (const auto& attr : attributes()) {
-                            if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
-                            else if (attr.name == "Executed") {
-                                auto binding = parse_binding(attr,UI_PROPERTY_COMMAND);
-                                if (binding.source != Binding::Context || !binding.format.empty() ||
-                                    (binding.mode != UI_BIND_DEFAULT && binding.mode != UI_BIND_ONE_WAY))
-                                    throw Failure{attr.offset,UI_FLECK_VALUE,"Expected DataContext command binding"};
-                                path = binding.path;
-                            } else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Invalid CommandBinding attribute"};
-                        }
-                        if (command.empty() || path.empty()) fail(UI_FLECK_ATTRIBUTE,"CommandBinding requires Command and Executed");
-                        if (!node.properties.emplace(".CommandBinding."+command,path).second)
-                            fail(UI_FLECK_VALUE,"Duplicate command binding");
-                        expect("/>"); trivia();
-                    }
-                    close_tag(full); trivia(); continue;
-                }
-                if (key == "InputBindings") {
-                    whitespace(); expect(">"); trivia();
-                    while (!input_.substr(offset_).starts_with("</")) {
-                        open_tag();
-                        const auto tag = name();
-                        if (tag == "PointerBinding") {
-                            std::string action, phase = "Bubble", command;
-                            for (const auto& attr : attributes()) {
-                                if (attr.name == "Action") action = attr.value;
-                                else if (attr.name == "Phase") phase = attr.value;
-                                else if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
-                                else throw Failure{attr.offset,UI_FLECK_ATTRIBUTE,"Invalid PointerBinding attribute"};
-                            }
-                            if (command.empty() || !pointer_binding(action,phase)) fail(UI_FLECK_VALUE,"Invalid pointer action, phase or command");
-                            if (!node.properties.emplace(".PointerBinding."+action+"."+phase,command).second)
-                                fail(UI_FLECK_VALUE,"Duplicate pointer binding");
-                            expect("/>"); trivia(); continue;
-                        }
-                        if (tag != "KeyBinding") fail(UI_FLECK_ELEMENT,"Expected KeyBinding or PointerBinding");
-                        unsigned code = 0, modifiers = 0;
-                        ui_event_phase phase = UI_EVENT_BUBBLE;
-                        std::string command;
-                        for (const auto& attr : attributes()) {
-                            if (attr.name == "Gesture" && key_gesture(attr.value,code,modifiers)) continue;
-                            if (attr.name == "Phase" && attr.value == "Preview") phase = UI_EVENT_PREVIEW;
-                            else if (attr.name == "Phase" && attr.value == "Direct") phase = UI_EVENT_DIRECT;
-                            else if (attr.name == "Phase" && attr.value == "Bubble") phase = UI_EVENT_BUBBLE;
-                            else if (attr.name == "Command" && valid_binding_name(attr.value)) command = attr.value;
-                            else throw Failure{attr.offset,UI_FLECK_VALUE,"Invalid KeyBinding Gesture, Phase or Command"};
-                        }
-                        if (!code || command.empty()) fail(UI_FLECK_ATTRIBUTE,"KeyBinding requires Gesture and Command");
-                        auto property = ".KeyBinding."+std::to_string(gesture_code(code,modifiers,phase));
-                        if (!node.properties.emplace(std::move(property),std::move(command)).second)
-                            fail(UI_FLECK_VALUE,"Duplicate key gesture");
-                        expect("/>"); trivia();
-                    }
-                    close_tag(full); trivia(); continue;
-                }
-                if (key == "VisualStateGroups") {
-                    if (has_state_groups) fail(UI_FLECK_ATTRIBUTE,"Duplicate VisualStateGroups");
-                    has_state_groups = true;
-                    visual_state_groups(node); close_tag(full); trivia(); continue;
-                }
-                if (key == "Storyboard") {
-                    if (node.properties.contains(".Storyboard")) fail(UI_FLECK_ATTRIBUTE,"Duplicate Storyboard");
-                    whitespace(); expect(">"); trivia();
-                    const auto begin = offset_;
-                    std::vector<animation::Track> tracks;
-                    storyboard_object(node.kind,tracks);
-                    node.properties[".Storyboard"] = input_.substr(begin,offset_-begin);
-                    trivia(); close_tag(full); trivia(); continue;
-                }
-                const bool effect=key=="Effect", mask=key=="OpacityMask";
-                if (effect || mask || (drawing::shape_kind(node.kind) && (key=="Fill" || key=="Stroke")) || (node.kind==UI_BORDER && (key=="Background" || key=="BorderBrush"))) {
-                    if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& a){ return a.name==key; }))
-                        fail(UI_FLECK_ATTRIBUTE,"Duplicate drawing property");
-                    whitespace(); expect(">"); trivia();
-                    const auto value_start=offset_;
-                    drawing::Brush brush; ui_effect_desc filter{};
-                    drawing_object(effect ? nullptr : &brush,effect ? &filter : nullptr);
-                    const auto value_end=offset_;
-                    trivia(); close_tag(full);
-                    node.properties["."+std::string(key)]=input_.substr(value_start,value_end-value_start);
-                    node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),
-                                                        source_index_.span(value_start,value_end-value_start)});
-                    trivia(); continue;
                 }
                 offset_=start;
             }

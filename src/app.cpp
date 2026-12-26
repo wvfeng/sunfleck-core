@@ -10892,6 +10892,9 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
             collect(collect, dialog ? dialog : app->root);
             for (auto* item : app->interactive) include(item);
             for (auto [node, toolbar] : semantic_nodes) {
+                // Floating panels share the document tree, but their controls
+                // belong to a single hosted view, including disabled controls.
+                if (app->workspace && !app->owns_input(node)) continue;
                 if (!app->in_scope(node,dialog) || !node->is_visible() || node->overflow_hidden()) continue;
                 const bool more = !toolbar && node->kind == UI_COMMAND_BAR;
                 const auto& r = more ? node->viewport : node->visible;
