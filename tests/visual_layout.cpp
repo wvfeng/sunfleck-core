@@ -1031,6 +1031,39 @@ static void incremental_layout() {
     require(second.layout_cache.measures > current, "Component metadata invalidates measurement without a built-in field change");
 }
 
+static void expander_chevrons() {
+    auto palette = builtin_palette(UI_BUILTIN_FLUENT_2, false, false);
+    palette.colors[UI_THEME_PANEL] = 0xffffff;
+    palette.colors[UI_THEME_TEXT] = 0;
+    constexpr struct { ui_expand_direction direction; int dx, dy; } cases[] = {
+        {UI_EXPAND_DOWN, 0, 1}, {UI_EXPAND_UP, 0, -1}, {UI_EXPAND_LEFT, -1, 0}, {UI_EXPAND_RIGHT, 1, 0}
+    };
+    for (auto [direction, dx, dy] : cases) {
+        for (bool expanded : {false, true}) {
+            ui_node panel{nullptr, UI_EXPANDER};
+            panel.header = L"Details";
+            panel.expand_direction = direction;
+            panel.expanded = expanded;
+            std::vector<FillRectCommand> commands;
+            std::vector<ui_node*> hits, scroll;
+            render_tree(panel, {0, 0, 480, 240}, palette, builtin_themes[0].shape, 192,
+                        nullptr, false, false, nullptr, nullptr, commands, hits, scroll);
+            std::vector<uint8_t> pixels;
+            rasterize(pixels, 480, 240, commands);
+            const auto header = panel.expander_header_hit;
+            const int x = header.left + 32, y = (header.top + header.bottom) / 2;
+            // Compare opposite pixels across the center. Only the tip breaks symmetry on its axis.
+            const auto ink = [&](int column, int row) {
+                return pixels.at(4 * ((y + row) * 480 + x + column)) < 128;
+            };
+            const int horizontal = ink(3, 0) - ink(-4, 0);
+            const int vertical = ink(0, 3) - ink(0, -4);
+            require(horizontal == (expanded ? dx : 1) && vertical == (expanded ? dy : 0),
+                    "Expander chevron points to the title when collapsed and to the content when expanded");
+        }
+    }
+}
+
 static void expander_layout_and_input() {
     sunfleck::App app(UI_SOFTWARE, true);
     app.loadFleck("<Window xmlns='urn:sunfleck:v1'><StackPanel Spacing='0'>"
@@ -1359,6 +1392,7 @@ int main() {
         canvas_offsets();
         overflow_clip();
         visual_content();
+        expander_chevrons();
         expander_layout_and_input();
         fractional_scroll();
         two_axis_scroll();

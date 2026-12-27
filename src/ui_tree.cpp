@@ -1717,8 +1717,7 @@ struct Painter {
             drawing::rounded(commands, area, clip, background, radii);
             const int side = px(16);
             const int top = (area.top + area.bottom - side) / 2;
-            const auto direction = node.expanded
-                ? static_cast<ui_expand_direction>(node.expand_direction ^ 1) : node.expand_direction;
+            const auto direction = node.expanded ? node.expand_direction : UI_EXPAND_RIGHT;
             tree_chevron(commands, {area.left + px(8), top, area.left + px(8) + side, top + side}, clip, ink, direction);
             label.left = area.left + px(30);
             append_text(commands, label, clip, text_foreground(ink), dpi, node.header.c_str(), true);
