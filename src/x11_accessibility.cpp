@@ -131,6 +131,7 @@ void sunfleck_accessible_class_init(NodeClass* type)
             break;
         }
         if (value.checked) { atk_state_set_add_state(states, ATK_STATE_CHECKED); }
+        if (value.indeterminate) { atk_state_set_add_state(states, ATK_STATE_INDETERMINATE); }
         if (value.kind == UI_EXPANDER || value.kind == UI_COMMAND_BAR) {
             atk_state_set_add_state(states, ATK_STATE_EXPANDABLE);
             if (value.expanded) { atk_state_set_add_state(states, ATK_STATE_EXPANDED); }
@@ -317,6 +318,9 @@ void update(Window* window, std::vector<Element> elements)
         }
         if (old.focused != current.focused) {
             atk_object_notify_state_change(object(node), ATK_STATE_FOCUSED, current.focused);
+        }
+        if (old.indeterminate != current.indeterminate) {
+            atk_object_notify_state_change(object(node), ATK_STATE_INDETERMINATE, current.indeterminate);
         }
         if (old.checked != current.checked) {
             atk_object_notify_state_change(object(node), ATK_STATE_CHECKED, current.checked);

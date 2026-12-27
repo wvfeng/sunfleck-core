@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Sunfleck VERSION 1.3.0 LANGUAGES C CXX)
+project(Sunfleck VERSION 1.3.1 LANGUAGES C CXX)
 include(build/Sunfleck.MsvcDependencies.cmake)
 include(build/Sunfleck.Development.cmake)
 set(CMAKE_C_STANDARD 11)
@@ -693,6 +693,9 @@ if(BUILD_TESTING)
     set_tests_properties(win32_fonts_software PROPERTIES LABELS interactive RUN_SERIAL TRUE TIMEOUT 30)
     add_test(NAME win32_border_software COMMAND win32_tree border)
     set_tests_properties(win32_border_software PROPERTIES LABELS interactive RUN_SERIAL TRUE TIMEOUT 30)
+    # This test posts Escape to a focused context menu and dialog. Another test
+    # opening a native window can dismiss the menu before the assertion.
+    set_tests_properties(win32_extensions PROPERTIES RUN_SERIAL TRUE)
     set_tests_properties(win32_tree win32_advanced_tree win32_extensions win32_glass_software
       PROPERTIES LABELS interactive)
     add_executable(win32_smoke tests/win32_smoke.c)

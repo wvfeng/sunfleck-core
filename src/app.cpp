@@ -109,7 +109,7 @@ std::wstring ui_node::accessible_label() const
     if (!accessible_name.empty()) return utf8_text::decode(accessible_name);
     if (kind == UI_COMMAND_BAR) return utf8_text::decode(fleck_id);
     if (kind == UI_EXPANDER) return header;
-    if (kind != UI_BUTTON && kind != UI_TOGGLE_BUTTON) return display_text();
+    if (kind != UI_BUTTON && kind != UI_TOGGLE_BUTTON && kind != UI_CHECK_BOX) return display_text();
     if (!display_text().empty()) return display_text();
     // Only descend through visual content. Do not expose nested editor values.
     std::wstring label;
@@ -474,6 +474,31 @@ struct ui_app : ui_window_context, ui_window_session {
         return result;
     }
 
+    // A model refresh must enforce exclusivity without writing back into the
+    // notifying model. Only a user gesture changes the sources of the old peers.
+    static bool clear_radio_peers(ui_node& selected, bool user_action)
+    {
+        std::vector<ui_node*> changed;
+        for (auto* peer : selected.parent->children) {
+            if (peer != &selected && peer->kind == UI_RADIO_BUTTON && peer->value) {
+                changed.push_back(peer);
+            }
+        }
+        // A setter can raise notifications, so don't hold a child iterator or
+        // leave a checked peer for a nested property application to clear again.
+        for (auto* peer : changed) peer->value = 0;
+        for (auto* peer : changed) {
+            if (user_action) {
+                binding_user_changed(*peer, UI_PROPERTY_VALUE);
+            } else {
+                properties::capture(*peer, UI_PROPERTY_VALUE);
+            }
+        }
+        // A rejected setter restores the old selection. Don't select a second
+        // radio or dispatch its command in that case.
+        return std::none_of(changed.begin(), changed.end(), [](const auto* peer) { return peer->value != 0; });
+    }
+
     void invoke(ui_node& node, unsigned value)
     {
         invoke(node, value, [] { return true; });
@@ -501,13 +526,7 @@ struct ui_app : ui_window_context, ui_window_session {
             return;
         }
         if (!prepare()) return;
-        if (node.kind == UI_RADIO_BUTTON && value && node.parent) {
-            for (auto* sibling : node.parent->children) {
-                if (sibling->kind == UI_RADIO_BUTTON) {
-                    sibling->value = 0;
-                }
-            }
-        }
+        if (node.kind == UI_RADIO_BUTTON && value && node.parent && !clear_radio_peers(node, true)) return;
         if (node.kind == UI_EXPANDER) {
             if (node.expanded == (value != 0)) return;
             node.expanded = value != 0;
@@ -522,9 +541,12 @@ struct ui_app : ui_window_context, ui_window_session {
             const auto source = node.table ? node.table->source_index(value) : value;
             if (source >= node.items_source->collection->items.size()) return;
             node.selected_identity = node.items_source->collection->items[source].identity;
+            node.selection_cleared = false;
+            node.pending_selection_model.reset();
             if (node.kind == UI_COMBO_BOX || node.selection_templates) queue_items_refresh(node);
         }
         binding_user_changed(node, UI_PROPERTY_VALUE);
+        if (is_selector(node.kind) && node.items_source) binding_user_changed(node, UI_PROPERTY_SELECTED_ITEM);
         if (node.component && fleck::range_template(node.kind))
             binding_app_error(this, ui_model_notify_property_changed(node.component->properties.get(), "Value"));
         dirty = true;
@@ -857,7 +879,19 @@ struct ui_app : ui_window_context, ui_window_session {
                 return true;
             });
         } else if (node.kind == UI_SPIN_BOX) {
-            invoke(node, std::min(100u, node.value + 1));
+            invoke(node, node.step_value(1));
+        } else if (node.kind == UI_CHECK_BOX) {
+            bool cycle_mixed = node.three_state;
+            // A Boolean source cannot round-trip indeterminate. Integer
+            // bindings and unbound three-state controls can represent 0/1/2.
+            if (cycle_mixed) {
+                for (const auto& binding : node.bindings) {
+                    if (binding.property != UI_PROPERTY_VALUE || !binding.model || binding.mode != UI_BIND_TWO_WAY) continue;
+                    const auto source = binding.model->properties.find(binding.path);
+                    if (source != binding.model->properties.end() && source->second.kind == UI_VALUE_BOOL) cycle_mixed = false;
+                }
+            }
+            invoke(node, cycle_mixed ? (node.value + 1) % 3 : node.value != 1);
         } else if (!is_editor(node.kind) && node.kind != UI_SPLIT_VIEW) {
             invoke(node, node.kind == UI_RADIO_BUTTON ? 1 : node.kind == UI_EXPANDER ? !node.expanded : !node.value);
         }
@@ -1109,7 +1143,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 const int third = (node.bounds.right - node.bounds.left) / 3;
                 if (x >= node.bounds.left + third && x < node.bounds.right - third) return;
                 const int delta = x >= node.bounds.right - third ? 1 : -1;
-                invoke(node, std::clamp(static_cast<int>(node.value) + delta, 0, 100));
+                invoke(node, node.step_value(delta));
             } else if (node.kind == UI_SLIDER) {
                 update_drag_value(node, x, y);
             } else {
@@ -1168,10 +1202,15 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             return;
         }
-        const int padding = node.kind == UI_SLIDER ? (gallery_style.gap * dpi + 48) / 96 : 0;
+        const int padding = node.kind == UI_SLIDER ? slider_padding(theme_shape, gallery_style, dpi, node.height >= 0,
+            node.bounds.right-node.bounds.left, node.bounds.bottom-node.bounds.top) : 0;
         const int left = node.bounds.left + padding;
         const int extent = std::max(1, node.bounds.right - padding - left);
-        const auto value = static_cast<unsigned>(std::clamp((x - left) * 100 / extent, 0, 100));
+        const auto offset = std::clamp<int64_t>(int64_t(x) - left, 0, extent);
+        const auto span = node.maximum - node.minimum;
+        const auto raw = offset * span / extent;
+        const auto snapped = ((raw + node.small_change/2) / node.small_change) * node.small_change;
+        const auto value = node.minimum + (offset == extent ? span : unsigned(std::min<int64_t>(span, snapped)));
         if (value != node.value) {
             invoke(node, value);
         }
@@ -1396,8 +1435,13 @@ struct ui_app : ui_window_context, ui_window_session {
                 focus->offset = std::clamp(focus->offset + adjustment * 12, 0.0, focus->scroll_limit); dirty = true;
             } else if ((focus->kind == UI_SLIDER || focus->kind == UI_SPIN_BOX ||
                  focus->kind == UI_SPLIT_VIEW) && adjustment) {
-                const int delta = focus->kind == UI_SPIN_BOX ? adjustment / 5 : adjustment;
-                invoke(*focus, std::clamp(static_cast<int>(focus->value) + delta, 0, 100));
+                // Keep the original five-unit arrow step only for sliders without an explicit SmallChange.
+                ui_property_source source = UI_PROPERTY_SOURCE_DEFAULT;
+                const bool explicit_step = focus->kind == UI_SLIDER &&
+                    ui_node_get_property_source(focus, UI_PROPERTY_SMALL_CHANGE, &source) == UI_OK &&
+                    source != UI_PROPERTY_SOURCE_DEFAULT;
+                const int delta = focus->kind == UI_SPIN_BOX || explicit_step ? adjustment / 5 : adjustment;
+                invoke(*focus, focus->step_value(delta));
             } else if (adjustment && (focus->kind == UI_COMBO_BOX || focus->kind == UI_TAB_ITEM ||
                                       is_list_item_or_row(focus->kind))) {
                 auto* selection = focus->kind == UI_COMBO_BOX ? focus : focus->parent;
@@ -2246,7 +2290,7 @@ struct ui_app : ui_window_context, ui_window_session {
             active = row->expanded;
             break;
         case ui_node::ItemState::Checked:
-            active = row->value != 0;
+            active = row->value == 1;
             break;
         case ui_node::ItemState::FocusWithin:
             active = keyboard_focus_within(*row);
@@ -2337,7 +2381,8 @@ struct ui_app : ui_window_context, ui_window_session {
                         pressed_control == control ? "Pressed" : "MouseOver";
                     update_host_state(node, "CommonStates", input_state, node.common_input_state, "Normal");
                     if (devtools::boolean_target(control->kind))
-                        update_host_state(node, "CheckStates", control->value ? "Checked" : "Unchecked", node.check_state);
+                        update_host_state(node, "CheckStates", control->value == 2 ? "Indeterminate" :
+                                          control->value ? "Checked" : "Unchecked", node.check_state);
                     const bool focus_within = keyboard_focus_within(*control);
                     const bool has_focus = keyboard_focus && focus_within;
                     update_host_state(node, "FocusStates", has_focus ? "Focused" : "Unfocused", node.focus_state);
@@ -2800,7 +2845,6 @@ std::wstring decode_ui_text(const char* utf8)
 }
 
 bool indexed(ui_node_kind kind);
-bool numeric(ui_node_kind kind);
 bool has_value(ui_node_kind kind);
 
 bool accepts_child(const ui_node& parent, ui_node_kind child)
@@ -3177,9 +3221,11 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     if (parent && !(template_root ? devtools::accepts_child(UI_PANEL, 0, node->kind) : accepts_child(*parent, node->kind))) {
         throw std::range_error("Invalid child for parent");
     }
+    const bool collection_bound = is_selector(node->kind) && std::any_of(element.bindings.begin(),element.bindings.end(),
+        [](const auto& binding){ return binding.property == UI_PROPERTY_ITEMS_SOURCE; });
     if (element.has_value && (!has_value(node->kind) || (indexed(node->kind)
-        ? element.value >= element.children.size()
-        : element.value > (numeric(node->kind) ? 100u : 1u)))) {
+        ? !collection_bound && element.value >= std::max<size_t>(1,element.children.size())
+        : !devtools::range_control(node->kind) && element.value > devtools::value_maximum(node->kind)))) {
         throw std::range_error("Invalid initial value for component");
     }
     node->text = decode_ui_text(element.text.c_str());
@@ -3595,6 +3641,12 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         for (const auto& frame : track.timeline.frames)
             if (properties::validate(*node,track.property,frame.value.value) != UI_OK)
                 throw std::range_error("Invalid Storyboard target value");
+    if (devtools::range_control(node->kind)) {
+        if (node->minimum > node->maximum || (element.has_value &&
+            (element.value < node->minimum || element.value > node->maximum))) throw std::range_error("Invalid numeric range");
+        if (!element.has_value) node->value = std::clamp(node->value,node->minimum,node->maximum);
+        node->fleck_value = node->value;
+    }
     if (element.has_value) properties::written(*node, UI_PROPERTY_VALUE);
     node->children.reserve(element.children.size());
     auto* result = node.get();
@@ -3749,13 +3801,14 @@ static void update_x11_accessibility(ui_app& app)
             if (label.empty() && is_editor(node.kind)) { label = node.kind == UI_PASSWORD_BOX ? "Password" : "Text"; }
             const bool focusable = std::find(app.interactive.begin(), app.interactive.end(), &node) != app.interactive.end();
             const bool checked = (node.kind == UI_CHECK_BOX || node.kind == UI_SWITCH ||
-                node.kind == UI_RADIO_BUTTON || node.kind == UI_TOGGLE_BUTTON) && node.value;
+                node.kind == UI_RADIO_BUTTON || node.kind == UI_TOGGLE_BUTTON) && node.value == 1;
             elements.push_back({node.debug_id, parent, node.kind, std::move(label),
                 is_editor(node.kind) && node.kind != UI_PASSWORD_BOX ? utf8_text::encode(node.display_text()) : std::string{},
                 origin_x + r.left, origin_y + r.top, r.right - r.left, r.bottom - r.top,
                 node.is_enabled(), focusable, app.focused && app.focus == &node, checked,
                 is_editor(node.kind) && node.kind != UI_PASSWORD_BOX ? static_cast<int>(node.caret) : 0});
             elements.back().expanded = node.expanded;
+            elements.back().indeterminate = devtools::three_values(node.kind) && node.value == 2;
             parent = node.debug_id;
         }
         for (auto* child_node : node.children) { self(self, *child_node, parent); }
@@ -3855,6 +3908,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                 if (inspect) {
                     accessibility::Element e;
                     e.id=node.debug_id; e.parent=parent; e.kind=node.kind; e.number=node.value;
+                    e.minimum=node.minimum; e.maximum=node.maximum; e.small_change=node.small_change;
                     e.enabled=node.is_enabled(); e.focusable=focusable; e.focused=app.focused && app.focus==&node;
                     e.expanded=node.expanded;
                     e.selected=node.kind==UI_RADIO_BUTTON ? node.value!=0 : node.kind==UI_TREE_ITEM ? node.tree_selected :
@@ -3904,10 +3958,15 @@ static HRESULT access_window(void* context, accessibility::Request& request)
             break;
         }
         target->expanded=request.action==Action::expand;
+        if (target->kind == UI_TREE_ITEM) {
+            target->value = target->expanded;
+            binding_user_changed(*target, UI_PROPERTY_VALUE);
+        }
         if(target->items_source) queue_items_refresh(*target);
         app.dirty=true; break;
     case Action::number:
         if(target->kind!=UI_SLIDER && target->kind!=UI_SPIN_BOX) return UIA_E_INVALIDOPERATION;
+        if (request.number < target->minimum || request.number > target->maximum) return E_INVALIDARG;
         app.invoke(*target,request.number); break;
     case Action::text:
         if(!is_editor(target->kind)) return UIA_E_INVALIDOPERATION;
@@ -4813,6 +4872,8 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                             if (ui_node_get_base_property(&existing,UI_PROPERTY_VALUE,&base) == UI_OK)
                                 next.value = static_cast<unsigned>(base.integer);
                         }
+                        if (devtools::range_control(next.kind))
+                            next.value = std::clamp(next.value, next.minimum, next.maximum);
                         if (next.value == existing.value && existing.local_properties.test(UI_PROPERTY_VALUE)) {
                             properties::written(next, UI_PROPERTY_VALUE);
                         }
@@ -8016,6 +8077,15 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     }
                 }
             }
+            if (is_selector(host.kind) && host.pending_selection_model) {
+                const auto wanted = *host.pending_selection_model;
+                auto row = std::find_if(items.begin(),items.end(),[&](const auto& entry) {
+                    return entry.model && entry.model->debug_id == wanted;
+                });
+                host.selection_cleared = row == items.end();
+                if (!host.selection_cleared) index = unsigned(row - items.begin());
+                if (!host.selection_cleared || !wanted) host.pending_selection_model.reset();
+            }
             const uint32_t first = std::min(host.first_realized,total);
             const uint32_t count = host.kind == UI_TREE_ITEM && !host.expanded ? 0 : (host.kind == UI_LIST_VIEW || host.kind == UI_DATA_GRID) ? std::min(host.realized_limit,total-first) : total;
             next.reserve(count);
@@ -8457,7 +8527,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             // its cursor for keyboard navigation without reselecting on scroll.
             const bool cleared = host.table && !host.table->multiple && source &&
                 host.table->selection_source == source->debug_id && !host.selected_identity && host.table->selected_rows.empty();
-            host.selected_identity = !cleared && source && !source->collection->items.empty()
+            host.selected_identity = !cleared && !host.selection_cleared && source && !source->collection->items.empty()
                 ? source->collection->items[position].identity : 0;
         }
         host.realized_source_id = source ? source->debug_id : 0;
@@ -8965,11 +9035,6 @@ bool indexed(ui_node_kind kind)
     return devtools::indexed(kind);
 }
 
-bool numeric(ui_node_kind kind)
-{
-    return devtools::numeric(kind);
-}
-
 bool has_value(ui_node_kind kind)
 {
     return devtools::has_value(kind);
@@ -8980,27 +9045,25 @@ ui_result ui_node_set_value(ui_node* node, uint32_t value)
 {
     if (node && !node->applying_property) { ui_binding_value v{}; v.kind = UI_VALUE_INT; v.integer = value; return ui_node_set_property(node, UI_PROPERTY_VALUE, &v); }
     if (!node || !has_value(node->kind) ||
-        (indexed(node->kind) ? value >= node->item_count()
-            : value > (numeric(node->kind) ? 100u : 1u))) {
+        (indexed(node->kind) ? value >= std::max<size_t>(1,node->item_count())
+            : devtools::range_control(node->kind) ? value < node->minimum || value > node->maximum
+            : value > devtools::value_maximum(node->kind))) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
     if (const auto status = check(node->owner); status != UI_OK) {
         return status;
     }
     if (node->kind == UI_RADIO_BUTTON && value && node->parent) {
-        for (auto* sibling : node->parent->children) {
-            if (sibling->kind == UI_RADIO_BUTTON) {
-                sibling->value = 0;
-                if (sibling != node) properties::capture(*sibling, UI_PROPERTY_VALUE);
-            }
-        }
+        ui_app::clear_radio_peers(*node, false);
     }
     binding_detach(*node, UI_PROPERTY_VALUE);
     properties::written(*node, UI_PROPERTY_VALUE);
     const bool changed = node->value != value;
     node->value = value;
     if (changed && node->kind == UI_DIALOG) ++node->owner->dialog_revision;
-    if (node->items_source && indexed(node->kind)) {
+    if (node->items_source && indexed(node->kind) && node->item_count()) {
+        node->selection_cleared = false;
+        node->pending_selection_model.reset();
         const auto source = node->table ? node->table->source_index(value) : value;
         if (source >= node->items_source->collection->items.size()) return UI_ERROR_INVALID_STATE;
         const auto id = node->items_source->collection->items[source].identity;
@@ -9052,7 +9115,7 @@ ui_result ui_node_set_key_binding(ui_node* node,unsigned key,unsigned modifiers,
 
 ui_result ui_node_set_routed_command(ui_node* node, const char* name)
 {
-    if (!node || !is_interactive(node->kind) || (name && !fleck::valid_binding_name(name))) return UI_ERROR_INVALID_ARGUMENT;
+    if (!node || !devtools::attribute_allowed(node->kind,"Command") || (name && !fleck::valid_binding_name(name))) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
     try {
         node->routed_command = name ? name : "";
@@ -9975,7 +10038,7 @@ void devtools::report(ui_node& node, ui_model* model, const ui_binding_options& 
         entry.message = node.binding_message;
         entry.status = status;
         entry.expected_type = property == UI_PROPERTY_TEXT ? (options.mode == UI_BIND_TWO_WAY || (options.mode == UI_BIND_DEFAULT && is_editor(node.kind)) ? "string" : "string|bool|integer|number")
-            : text_format::property(property) ? devtools::value_type(text_format::kind(property)) : visual_state::property(property) ? devtools::value_type(visual_state::kind(property)) : border::property(property) ? devtools::value_type(border::kind(property)) : property == UI_PROPERTY_DATA_CONTEXT ? "model" : visual_layout::scalar_metric(property) ? "number" : property == UI_PROPERTY_WEIGHT ? "integer" : visual_layout::dimension(property) ? "length" : property == UI_PROPERTY_MARGIN ? "thickness" : visual_layout::property(property) ? "string" : property == UI_PROPERTY_IS_ENABLED ? "bool" : property == UI_PROPERTY_COMMAND ? "command" : devtools::boolean_target(node.kind) ? "bool|integer(0..1)" : "integer(0..100)";
+            : text_format::property(property) ? devtools::value_type(text_format::kind(property)) : visual_state::property(property) ? devtools::value_type(visual_state::kind(property)) : border::property(property) ? devtools::value_type(border::kind(property)) : property == UI_PROPERTY_DATA_CONTEXT ? "model" : visual_layout::scalar_metric(property) ? "number" : property == UI_PROPERTY_WEIGHT ? "integer" : visual_layout::dimension(property) ? "length" : property == UI_PROPERTY_MARGIN ? "thickness" : visual_layout::property(property) ? "string" : property == UI_PROPERTY_IS_ENABLED ? "bool" : property == UI_PROPERTY_COMMAND ? "command" : property == UI_PROPERTY_IS_THREE_STATE ? "bool" : node.kind == UI_CHECK_BOX ? "bool|integer(0..2)" : devtools::boolean_target(node.kind) ? "bool|integer(0..1)" : "integer(0..100)";
         entry.actual_type = "unknown";
         if (model && options.path) {
             const auto registered = model->properties.find(options.path);
@@ -10884,7 +10947,8 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                     (node->in_overflow && node->parent && !node->parent->expanded)) return;
                 if (is_interactive(node->kind) || node->kind == UI_COMMAND_BAR ||
                     (node->kind == UI_ICON && !node->accessible_name.empty()) ||
-                    node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR)
+                    node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR ||
+                    node->kind == UI_PROGRESS_BAR)
                     include(node);
                 for (auto* child : node->children) self(self, child);
             };
@@ -10903,6 +10967,7 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                     node->kind == UI_DOCUMENT_VIEW ? "article" : node->kind == UI_TEXT_BLOCK || node->kind == UI_LABEL || node->kind == UI_INFO_BAR ? "status" : is_editor(node->kind) ? "textbox" :
                     node->kind == UI_CHECK_BOX || node->kind == UI_SWITCH || node->kind == UI_TOGGLE_BUTTON ? "checkbox" :
                     node->kind == UI_RADIO_BUTTON ? "radio" : node->kind == UI_SLIDER ? "slider" :
+                    node->kind == UI_SPIN_BOX ? "spinbutton" : node->kind == UI_PROGRESS_BAR ? "progressbar" :
                     node->kind == UI_TREE_ITEM ? "treeitem" : node->kind == UI_DATA_GRID_ROW ? "row" : node->kind == UI_LIST_ITEM ? "option" :
                     node->kind == UI_TAB_ITEM ? "tab" : "button";
                 std::string label;
@@ -10918,7 +10983,8 @@ ui_result ui_host_snapshot(ui_app* app, char* output, size_t* size)
                      << ",\"enabled\":" << (node->is_enabled() ? "true" : "false")
                      << ",\"focused\":" << (!toolbar && app->focus == node && app->focused ? "true" : "false")
                      << (more ? ",\"hasPopup\":true" : "")
-                     << ",\"checked\":" << (node->value ? "true" : "false")
+                     << ",\"checked\":" << (devtools::three_values(node->kind) && node->value == 2 ? "\"mixed\"" : node->value ? "true" : "false")
+                     << ",\"minimum\":" << node->minimum << ",\"maximum\":" << node->maximum
                      << ",\"number\":" << node->value << ",\"expanded\":" << (node->expanded ? "true" : "false")
                      << ",\"selected\":" << ((node->kind == UI_TREE_ITEM ? node->tree_selected : node->is_selected_item()) ? "true" : "false")
                      << ",\"x\":" << r.left << ",\"y\":" << r.top << ",\"width\":" << r.right-r.left << ",\"height\":" << r.bottom-r.top << '}';

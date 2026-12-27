@@ -330,7 +330,7 @@ struct Reader {
                  if (property.first.starts_with(".CommandBinding.")) return !fleck::valid_binding_name(std::string_view(property.first).substr(16)) || !binding_path(property.second);
                  if (property.first.starts_with(".PointerBinding.")) return !fleck::pointer_binding(property.first) || !fleck::valid_binding_name(property.second);
                  if (property.first.starts_with(".KeyBinding.")) return !fleck::key_binding_code(property.first) || !fleck::valid_binding_name(property.second);
-                 if (property.first == ".RoutedCommand") return !is_interactive(n.kind) || !fleck::valid_binding_name(property.second);
+                 if (property.first == ".RoutedCommand") return !devtools::attribute_allowed(n.kind,"Command") || !fleck::valid_binding_name(property.second);
                  if (property.first.starts_with(".State.")) {
                      const auto key = std::string_view(property.first).substr(7);
                      const auto split = key.find('/');

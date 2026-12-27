@@ -32,7 +32,7 @@ class CandidateIntegrity(unittest.TestCase):
                                (sdk / icon_license, 'Microsoft license'),
                                (source / 'global.json', '{}'), (source / 'tools/obj/generated.cs', 'generated'),
                                (sdk / 'share/sunfleck/LICENSE', 'MIT License'),
-                               (sdk / 'lib/cmake/Sunfleck/SunfleckConfigVersion.cmake', 'set(PACKAGE_VERSION "1.3.0")')):
+                               (sdk / 'lib/cmake/Sunfleck/SunfleckConfigVersion.cmake', 'set(PACKAGE_VERSION "1.3.1")')):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(data, encoding='utf-8')
             with patch.object(package, 'ROOT', source):

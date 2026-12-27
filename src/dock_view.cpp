@@ -1,4 +1,5 @@
 #include "dock.h"
+#include "control_glyphs.h"
 #include "resource_limits.h"
 #include "fleck.h"
 #include "utf8_text.h"
@@ -416,13 +417,18 @@ struct Painter {
         }
         if (part == UI_DOCK_PART_MENU) {
             const int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-            for (int row = 0; row < 4; ++row) { fill(draw, {cx - px(4 - row), cy + px(row - 1), cx + px(4 - row), cy + px(row)}, fg); }
+            const int half = px(4);
+            const int top = cy - half / 2;
+            control_glyphs::triangle(*draw.commands, {cx - half, top, cx + half, top + half},
+                                     draw.clips.back(), theme_rgb(fg));
         } else if (part == UI_DOCK_PART_MENU_ITEM && menu_label) {
             auto label = r; label.left += px(12); (void)ui_draw_text(&draw, public_rect(label), menu_label, disabled ? border : fg);
         } else if (part == UI_DOCK_PART_CLOSE || part == UI_DOCK_PART_PIN || part == UI_DOCK_PART_FLOAT) {
             const int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, h = px(4);
             if (part == UI_DOCK_PART_CLOSE) {
-                for (int i = -h; i <= h; ++i) { fill(draw, {cx + i, cy + i, cx + i + px(1), cy + i + px(1)}, fg); fill(draw, {cx + i, cy - i, cx + i + px(1), cy - i + px(1)}, fg); }
+                const int radius = px(5);
+                control_glyphs::cross(*draw.commands, {cx - radius, cy - radius, cx + radius, cy + radius},
+                                      draw.clips.back(), theme_rgb(fg));
             } else {
                 (void)ui_draw_stroke(&draw, {cx - h, cy - h, 2 * h, 2 * h}, fg, px(1), 0);
                 if (part == UI_DOCK_PART_PIN) { fill(draw, {cx, cy + h, cx + px(1), cy + h + px(3)}, fg); }

@@ -61,6 +61,182 @@ void masks()
     require(!fluent_icons::current_cache().rasterizations(), "Catalog reads and isolated caches should not warm the UI thread");
 }
 
+void checkboxes(const char* preview)
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    auto* host = app.nativeHandle();
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1">
+      <StackPanel Padding="8" Spacing="4">
+        <CheckBox Id="normal" Text="Default" Value="true"/>
+        <CheckBox Id="empty" Text="Unchecked" Height="72" Width="220"/>
+        <CheckBox Id="large" Text="Checked" Height="72" Width="220" IsChecked="true"/>
+        <CheckBox Id="mixed" Text="Indeterminate" Height="72" Width="220" IsThreeState="true" IsChecked="null"/>
+      </StackPanel></Window>)");
+    app.openWindow();
+    for (int dpi : {96, 144, 192, 288}) {
+        const auto px = [&](int value){return (value*dpi+48)/96;};
+        require(ui_host_resize(host,px(272),px(316),dpi)==UI_OK,"Resize CheckBox preview");
+        require(ui_app_set_builtin_theme(host,UI_BUILTIN_FLUENT_2,false,false)==UI_OK,"Set CheckBox theme");
+        app.poll(0);
+        uint32_t width=0, height=0;
+        const auto* pixels=ui_host_pixels(host,&width,&height);
+        require(pixels && width==unsigned(px(272)) && height==unsigned(px(316)),"CheckBox pixel buffer");
+        const auto palette=builtin_palette(UI_BUILTIN_FLUENT_2,false,false);
+        const auto primary=theme_rgb(palette.colors[UI_THEME_PRIMARY]);
+        const auto mark=theme_rgb(palette.colors[UI_THEME_ON_PRIMARY]);
+        for (const auto* id : {"normal","large","empty","mixed"}) {
+            const auto bounds=app.findFleckNode(id).nativeHandle()->visible;
+            const int side=px(std::string_view(id)=="normal" ? 18 : 36);
+            require(bounds.bottom-bounds.top==2*side,"CheckBox row must fit without clipping");
+            const int left=bounds.left+px(palette.gap);
+            const int top=(bounds.top+bounds.bottom-side)/2;
+            require(left>0 && top>=0 && left+side<int(width) && top+side<=int(height),"Indicator fits preview");
+            const auto red=[&](int x,int y){return pixels[4*((top+y)*width+left+x)];};
+            if (std::string_view(id)=="empty") {
+                require(red(0,side/2)!=red(side/2,side/2) && red(side-1,side/2)==red(0,side/2),
+                        "Unchecked outline scales with Height");
+                continue;
+            }
+            require(red(-1,side/2)!=primary[0] && red(0,side/2)==primary[0] &&
+                    red(side-1,side/2)==primary[0] && red(side,side/2)!=primary[0],"Checked indicator width");
+            if (std::string_view(id)=="mixed") {
+                require(red(side/4,side/2)==mark[0] && red(3*side/4,side/2)==mark[0] &&
+                        red(side/2,side/3)==primary[0] && red(side/2,2*side/3)==primary[0],
+                        "Indeterminate indicator is a centered dash");
+                continue;
+            }
+            int partial=0, bright=0;
+            for (int y=side/5; y<side-side/5; ++y) {
+                for (int x=side/5; x<side-side/5; ++x) {
+                    const int r=red(x,y);
+                    partial += r>primary[0]+4 && r<mark[0]-4;
+                    bright += r>mark[0]-24;
+                }
+            }
+            require(partial>=side/2 && bright>=side*side/20,"Checkmark needs a bold stroke and antialiased edges");
+        }
+        if (preview && dpi==288) {
+            const auto file=std::string(preview)+"-checkbox.png";
+            require(test_png::save_png(file.c_str(),pixels,width,height),"Write CheckBox preview");
+        }
+    }
+}
+
+void input_states()
+{
+    enum class State { normal, hover, pressed, focus, disabled };
+    constexpr int width = 200;
+    for (int i=0; i<UI_BUILTIN_THEME_COUNT; ++i) for (bool dark : {false, true}) {
+        const auto style = builtin_palette(ui_builtin_theme(i), dark, false);
+        const auto& shape = builtin_themes[i].shape;
+        const auto draw = [&](ui_node& node, int height, State state) {
+            node.enabled = state != State::disabled;
+            node.height = height;
+            node.layout.horizontal_set = true;
+            const bool focus = state == State::focus;
+            std::vector<FillRectCommand> commands;
+            std::vector<ui_node*> interactive, scrollable;
+            render_tree(node, {0, 0, width, height}, style, shape, 96, focus ? &node : nullptr, focus, false,
+                        state == State::hover ? &node : nullptr, state == State::pressed ? &node : nullptr,
+                        commands, interactive, scrollable);
+            std::vector<uint8_t> pixels;
+            rasterize(pixels, width, height, commands);
+            return pixels;
+        };
+        const auto height_of_ink = [](const auto& pixels) {
+            int top = int(pixels.size()), bottom = -1;
+            for (int j=3; j<int(pixels.size()); j+=4) if (pixels[j]) {
+                top = std::min(top, j/(4*width));
+                bottom = std::max(bottom, j/(4*width));
+            }
+            return bottom - top + 1;
+        };
+        for (auto kind : {UI_CHECK_BOX, UI_RADIO_BUTTON, UI_SWITCH, UI_SLIDER, UI_PROGRESS_BAR,
+                          UI_SPINNER, UI_TEXT_BOX, UI_COMBO_BOX, UI_TOGGLE_BUTTON}) {
+            ui_node node{nullptr, kind};
+            for (unsigned value : {0u, 1u}) {
+                node.value = kind == UI_SLIDER || kind == UI_PROGRESS_BAR ? 50 * value : value;
+                const auto normal = draw(node, 36, State::normal);
+                require(normal != draw(node, 36, State::disabled), "Disabled controls need a non-text cue");
+                if (kind != UI_PROGRESS_BAR && kind != UI_SPINNER) {
+                    require(normal != draw(node, 36, State::focus), "Focus must be visible");
+                    require(normal != draw(node, 36, State::hover), "Hover must be visible");
+                    require(normal != draw(node, 36, State::pressed), "Press must be visible");
+                }
+            }
+            if (kind == UI_TEXT_BOX || kind == UI_COMBO_BOX) continue;
+            if (kind == UI_TOGGLE_BUTTON) {
+                const auto checked = draw(node, 36, State::normal);
+                node.value = 2;
+                require(checked != draw(node, 36, State::normal), "Mixed toggle has its own marker");
+                continue;
+            }
+            const int normal = height_of_ink(draw(node, 36, State::normal));
+            const int large = height_of_ink(draw(node, 72, State::normal));
+            require(normal > 0 && std::abs(large - normal * 2) <= 2, "Height scales the full indicator");
+            if (kind == UI_SLIDER || kind == UI_PROGRESS_BAR) {
+                if (kind == UI_SLIDER) require(normal > 6, "All themes need a visible Slider handle");
+                const auto reference = draw(node, 72, State::normal);
+                node.minimum = 100;
+                node.maximum = 2000000100;
+                node.value = 1000000100;
+                require(reference == draw(node, 72, State::normal), "Range midpoint uses the full numeric range");
+            }
+        }
+    }
+}
+
+void glyph_edges_and_status_colors()
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    auto* host = app.nativeHandle();
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1"><StackPanel Padding="0" Spacing="0">
+      <ComboBox Id="combo"><ListItem Text="Choice"/></ComboBox>
+      <TextBox Id="editor" Text="Clear" IsClearButtonEnabled="true"/>
+      <InfoBar Id="status" Severity="Success" Text="Done"/>
+      <CheckBox Id="box" IsChecked="true" Padding="0" Icon="Stop" CornerRadius="0"/>
+    </StackPanel></Window>)");
+    const std::string theme = R"(<Theme Version="1" Base="Fluent2">
+        <Resource Key="info.success" Value="#185B25"/>
+        <Resource Key="info.warning" Value="#BC8C00"/>
+        <Resource Key="info.error" Value="#D00D20"/>
+    </Theme>)";
+    ui_fleck_diagnostic diagnostic{};
+    require(ui_app_load_theme(host,theme.data(),theme.size(),&diagnostic)==UI_OK, diagnostic.message);
+    app.openWindow();
+    for (int scale : {1, 2, 3}) {
+        require(ui_host_resize(host, 272*scale, 224*scale, 96*scale)==UI_OK, "Resize glyphs");
+        app.poll(0);
+        unsigned width=0, height=0;
+        const auto* pixels = ui_host_pixels(host, &width, &height);
+        const auto pixel = [&](int x, int y) {
+            require(pixels && unsigned(x)<width && unsigned(y)<height, "Glyph fits viewport");
+            return pixels + 4*(width*y+x);
+        };
+        const auto combo = app.findFleckNode("combo").nativeHandle()->visible;
+        const auto button = app.findFleckNode("editor").nativeHandle()->clear_button_hit;
+        const auto info = app.findFleckNode("status").nativeHandle()->visible;
+        const auto box = app.findFleckNode("box").nativeHandle()->visible;
+        const auto has_coverage = [&](int cx, int cy, int radius, int lo, int hi) {
+            int partial = 0;
+            for (int y=cy-radius; y<cy+radius; ++y) for (int x=cx-radius; x<cx+radius; ++x) {
+                const int red = pixel(x,y)[0];
+                partial += red > lo && red < hi;
+            }
+            return partial >= 4 * scale;
+        };
+        require(has_coverage(combo.right-15*scale, (combo.top+combo.bottom)/2, 7*scale, 42, 240),
+                "ComboBox chevron uses antialiased coverage");
+        require(has_coverage((button.left+button.right)/2, (button.top+button.bottom)/2, 5*scale, 110, 240),
+                "TextBox clear symbol uses antialiased coverage");
+        const auto badge = pixel(info.left+20*scale, info.top+15*scale);
+        require(badge[0]==0x18 && badge[1]==0x5b && badge[2]==0x25, "InfoBar honors the status color resource");
+        const auto corner = pixel(box.left, box.top+9*scale);
+        require(corner[0]==0x0e && corner[1]==0x5d && corner[2]==0xaa,
+                "Explicit CheckBox padding and square corners apply to the indicator");
+    }
+}
+
 void buttons(const char* preview, bool compact)
 {
     const int dip = compact ? 16 : 20;
@@ -213,6 +389,9 @@ int main(int argc, char** argv)
         masks();
         buttons(argc > 1 ? argv[1] : nullptr, false);
         buttons(argc > 1 ? argv[1] : nullptr, true);
+        checkboxes(argc > 1 ? argv[1] : nullptr);
+        input_states();
+        glyph_edges_and_status_colors();
         resources();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

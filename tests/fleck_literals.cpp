@@ -89,6 +89,12 @@ void runtime(bool binary) {
           <Style Key="Action" TargetType="Button">
             <Setter Property="CommandParameter" Value="{StaticResource Verb}"/>
           </Style>
+          <Style Key="Checked" TargetType="CheckBox">
+            <Setter Property="IsChecked" Value="true"/>
+            <Style.Triggers>
+              <Trigger Property="IsChecked" Value="true"><Setter Property="Opacity" Value="0.5"/></Trigger>
+            </Style.Triggers>
+          </Style>
         </Window.Resources>
         <StackPanel>
           <Button Id="local" Style="Action" CommandParameter="保存 &amp; 退出"/>
@@ -97,9 +103,13 @@ void runtime(bool binary) {
           <Button Id="number" CommandParameter="007"/>
           <Button Id="escaped" CommandParameter="{}{Binding Name}"/>
           <CheckBox Id="box" Value="true"/>
+          <CheckBox Id="alias" IsChecked="true"/>
+          <CheckBox Id="byStyle" Style="Checked"/>
+          <CheckBox Id="override" Style="Checked" IsChecked="false"/>
+          <CheckBox Id="mixed" IsChecked="null" IsThreeState="true"/>
           <Switch Id="switch" Value="false"/>
           <RadioButton Id="radio" Value="true"/>
-          <ToggleButton Id="toggle" Value="false"/>
+          <ToggleButton Id="toggle" IsChecked="false"/>
         </StackPanel>)");
     ui_app_options options{sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
     ui_app* app = nullptr;
@@ -151,9 +161,18 @@ void runtime(bool binary) {
           "Same-frame activation must not fall through to the next button");
     check(ui_app_poll(app, 0) == UI_OK && ui_app_activate_button(app) == UI_OK && other_executions == 1,
           "The next frame selects the first available button");
-    for (const auto* id : {"box", "switch", "radio", "toggle"}) {
+    ui_property_id alias{}, original{};
+    check(ui_node_resolve_property(find("alias"), "IsChecked", &alias) == UI_OK &&
+          ui_node_resolve_property(find("alias"), "Value", &original) == UI_OK && alias == original,
+          "IsChecked must share the Value property");
+    check(find("byStyle")->opacity == 0.5 && find("override")->opacity == 1, "IsChecked style and trigger");
+    check(find("mixed")->three_state && find("mixed")->value == 2, "Three-state Fleck round trip");
+    check(devtools::node_properties_json(*find("mixed")).find(
+        R"("name":"IsChecked","value":null)") != std::string::npos, "Inspector indeterminate value");
+    for (const auto* id : {"box", "alias", "byStyle", "override", "switch", "radio", "toggle"}) {
         ui_binding_value value{};
-        const bool expected = std::string_view(id) == "box" || std::string_view(id) == "radio";
+        const bool expected = std::string_view(id) == "box" || std::string_view(id) == "radio" ||
+            std::string_view(id) == "alias" || std::string_view(id) == "byStyle";
         check(ui_node_get_property(find(id), UI_PROPERTY_VALUE, &value) == UI_OK &&
               value.kind == UI_VALUE_INT && value.integer == (expected ? 1 : 0), id);
     }
@@ -248,6 +267,13 @@ void reject_invalid() {
          "<Icon Source='UnknownSymbol'/>", "<Button Icon='app:'/>", "<Button Appearance='Choose'/>",
          "<Button Icon='Open'><Label Text='x'/></Button>", "<Button Icon='{Binding Glyph}'><Image/></Button>",
          "<CommandBar><TextBlock/></CommandBar>", "<ToggleButton Overflow='Hidden'/>",
+         "<CheckBox IsChecked='true' Value='0'/>", "<ToggleButton Value='1' IsChecked='{Binding Flag}'/>",
+         "<CheckBox IsChecked='yes'/>", "<Slider IsChecked='true'/>",
+         "<CheckBox IsChecked='3'/>", "<Switch Value='2'/>", "<RadioButton IsThreeState='true'/>",
+         "<Switch IsChecked='true' Value='false'/>", "<TreeItem IsExpanded='false' Value='1'/>",
+         "<ComboBox SelectedIndex='0' Value='0'/>", "<ProgressBar SmallChange='2'/>",
+         "<Slider Minimum='5' Maximum='2'/>", "<SpinBox SmallChange='0'/>",
+         "<ProgressBar Minimum='20' Value='10'/>", "<Slider Maximum='20' Value='21'/>",
          "<Switch Value='yes'/>", "<Slider Value='true'/>", "<ComboBox Value='false'/>"}) {
         fleck::Page page;
         ui_fleck_diagnostic diagnostic{};

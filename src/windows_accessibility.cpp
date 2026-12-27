@@ -195,14 +195,17 @@ public:
     }
     IFACEMETHODIMP Invoke() override {return action(Action::invoke);}
     IFACEMETHODIMP Toggle() override {return action(Action::toggle);}
-    IFACEMETHODIMP get_ToggleState(ToggleState* out) override {return read([&](const Element& e,const auto&){*out=e.number ? ToggleState_On : ToggleState_Off;return S_OK;});}
-    IFACEMETHODIMP SetValue(double v) override {return std::isfinite(v) && v>=0 && v<=100 ? action(Action::number,static_cast<unsigned>(std::round(v))) : E_INVALIDARG;}
+    IFACEMETHODIMP get_ToggleState(ToggleState* out) override {return read([&](const Element& e,const auto&){
+        *out=(e.kind==UI_CHECK_BOX || e.kind==UI_TOGGLE_BUTTON) && e.number==2 ? ToggleState_Indeterminate : e.number ? ToggleState_On : ToggleState_Off;
+        return S_OK;
+    });}
+    IFACEMETHODIMP SetValue(double v) override {return std::isfinite(v) && v>=0 && v<=INT32_MAX ? action(Action::number,static_cast<unsigned>(std::round(v))) : E_INVALIDARG;}
     IFACEMETHODIMP get_Value(double* out) override {return read([&](const Element& e,const auto&){*out=e.number;return S_OK;});}
     IFACEMETHODIMP get_IsReadOnly(BOOL* out) override {return read([&](const Element& e,const auto&){*out=e.kind==UI_PROGRESS_BAR;return S_OK;});}
-    IFACEMETHODIMP get_Maximum(double* out) override {*out=100;return S_OK;}
-    IFACEMETHODIMP get_Minimum(double* out) override {*out=0;return S_OK;}
+    IFACEMETHODIMP get_Maximum(double* out) override {return read([&](const Element& e,const auto&){*out=e.maximum;return S_OK;});}
+    IFACEMETHODIMP get_Minimum(double* out) override {return read([&](const Element& e,const auto&){*out=e.minimum;return S_OK;});}
     IFACEMETHODIMP get_LargeChange(double* out) override {*out=10;return S_OK;}
-    IFACEMETHODIMP get_SmallChange(double* out) override {*out=1;return S_OK;}
+    IFACEMETHODIMP get_SmallChange(double* out) override {return read([&](const Element& e,const auto&){*out=e.small_change;return S_OK;});}
     IFACEMETHODIMP SetValue(LPCWSTR value) override {return value ? action(Action::text,0,value) : E_INVALIDARG;}
     IFACEMETHODIMP get_Value(BSTR* out) override {
         *out=nullptr;return read([&](const Element& e,const auto&) -> HRESULT {

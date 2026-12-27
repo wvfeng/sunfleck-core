@@ -21,7 +21,7 @@ struct LayoutInputs {
     double spacing = -1, padding = 0;
     unsigned weight = 1, value = 0;
     unsigned dpi = 0, gap = 0, control_height = 0;
-    int toggle_height = 0;
+    int toggle_height = 0, toggle_width = 0;
     ui_visibility visibility = UI_VISIBLE;
     ui_node_kind kind = UI_STACK_PANEL, parent_kind = UI_STACK_PANEL;
     ui_dock_edge dock = UI_DOCK_LEFT;

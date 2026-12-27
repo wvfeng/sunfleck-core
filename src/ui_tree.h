@@ -138,6 +138,9 @@ struct ui_node {
     std::string_view common_input_state, check_state, focus_state, selection_state, validation_state;
     uint32_t first_realized = 0, realized_limit = 12;
     uint64_t selected_identity = 0, realized_source_id = 0;
+    // Resolve an object selection after ItemsSource, independent of attribute order.
+    std::optional<uint64_t> pending_selection_model;
+    bool selection_cleared = false;
     size_t item_count() const {
         if (items_source && table && !table->depth_path.empty() && !table->order.empty())
             return std::min(table->order.size(), items_source->collection->items.size());
@@ -323,6 +326,11 @@ struct ui_node {
     // Views refer only to canonical string literals in command_options.
     std::string_view appearance = "Default", overflow_mode = "Auto";
     bool equal_width = false;
+    bool three_state = false;
+    uint32_t minimum = 0, maximum = 100, small_change = 1;
+    uint32_t step_value(int steps) const {
+        return uint32_t(std::clamp<int64_t>(int64_t(value) + int64_t(steps) * small_change, minimum, maximum));
+    }
     std::wstring accessible_label() const;
     std::array<std::uint32_t, UI_THEME_COLOR_COUNT> theme_overrides{};
     unsigned theme_override_mask = 0;

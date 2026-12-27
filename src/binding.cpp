@@ -63,7 +63,7 @@ bool boolean_target(const ui_node& node)
 bool writable(const ui_node& node, ui_property property)
 {
     return property == UI_PROPERTY_TEXT ? is_editor(node.kind)
-        : property == UI_PROPERTY_SELECTED_ITEM || property == UI_PROPERTY_SELECTED_ITEMS || property == UI_PROPERTY_IS_EXPANDED || (property == UI_PROPERTY_VALUE && (boolean_target(node) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR)));
+        : property == UI_PROPERTY_SELECTED_ITEM || property == UI_PROPERTY_SELECTED_ITEMS || property == UI_PROPERTY_IS_EXPANDED || (property == UI_PROPERTY_VALUE && (boolean_target(node) || node.kind == UI_TREE_ITEM || devtools::indexed(node.kind) || (numeric_target(node) && node.kind != UI_PROGRESS_BAR)));
 }
 bool valid_format(std::string_view format)
 {
@@ -92,6 +92,7 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
+    case UI_PROPERTY_IS_THREE_STATE:
     case UI_PROPERTY_IS_EQUAL_WIDTH:
     case UI_PROPERTY_IS_ENABLED: return type != UI_VALUE_BOOL ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_VALUE:
@@ -130,15 +131,20 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
+    case UI_PROPERTY_IS_THREE_STATE:
     case UI_PROPERTY_IS_EQUAL_WIDTH:
     case UI_PROPERTY_EXPAND_DIRECTION:
     case UI_PROPERTY_IS_ENABLED:
         break;
+    case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE:
+        if (v.kind != UI_VALUE_INT) return UI_ERROR_INVALID_ARGUMENT;
+        break;
     case UI_PROPERTY_VALUE: {
-        if (v.kind != UI_VALUE_INT && v.kind != UI_VALUE_DOUBLE && !(boolean_target(node) && v.kind == UI_VALUE_BOOL)) { return UI_ERROR_INVALID_ARGUMENT; }
+        if (v.kind != UI_VALUE_INT && v.kind != UI_VALUE_DOUBLE && !((boolean_target(node) || node.kind == UI_TREE_ITEM) && v.kind == UI_VALUE_BOOL)) { return UI_ERROR_INVALID_ARGUMENT; }
         const double number = v.kind == UI_VALUE_DOUBLE ? v.number : static_cast<double>(v.integer);
         // Existing native Value is integral; never silently truncate floating point data.
-        if (number < 0 || number > (boolean_target(node) ? 1 : 100) || std::floor(number) != number) { return UI_ERROR_INVALID_ARGUMENT; }
+        const auto limit = devtools::indexed(node.kind) || devtools::range_control(node.kind) ? unsigned(INT32_MAX) : devtools::value_maximum(node.kind);
+        if (number < 0 || number > limit || std::floor(number) != number) { return UI_ERROR_INVALID_ARGUMENT; }
         ui_binding_value converted{}; converted.kind = UI_VALUE_INT; converted.integer = static_cast<int64_t>(number);
         if (auto status = binding_copy_value(converted, target, converted.kind); status != UI_OK) return status;
         break;
@@ -1007,7 +1013,7 @@ ui_result ui_node_bind_element_property(ui_node* target,ui_node* source,const ui
     if (auto status=binding_app_check(target->owner);status!=UI_OK) return status;
     if (auto status=binding_validate(*target,*options);status!=UI_OK) return status;
     ui_property property;
-    if (!properties::find(options->path,property)) return UI_ERROR_INVALID_ARGUMENT;
+    if (!properties::find(properties::canonical_name(source->kind, options->path),property)) return UI_ERROR_INVALID_ARGUMENT;
     property=properties::canonical(property);
     ui_property_descriptor descriptor{sizeof(descriptor),1};
     if (auto status=ui_property_describe(source->kind,property,&descriptor);status!=UI_OK) return status;

@@ -52,12 +52,22 @@ struct Slot {
         return nullptr;
     }
 };
-inline constexpr unsigned count = UI_PROPERTY_IS_EQUAL_WIDTH + 1;
+inline constexpr unsigned count = UI_PROPERTY_SMALL_CHANGE + 1;
 inline bool metric(ui_property property) { return property >= UI_PROPERTY_SPACING && property <= UI_PROPERTY_WEIGHT; }
 inline bool text_box_property(ui_property property) { return property >= UI_PROPERTY_ACCEPTS_RETURN && property <= UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED; }
 inline bool expander_property(ui_property property) { return property >= UI_PROPERTY_HEADER && property <= UI_PROPERTY_EXPAND_DIRECTION; }
 inline ui_property canonical(ui_property property) {
     return property == UI_PROPERTY_CONTENT ? UI_PROPERTY_TEXT : property;
+}
+// IsChecked is the Boolean view of the existing two-way Value slot. Keep the
+// native property id, binding notifications and compiled Fleck format stable.
+inline std::string_view canonical_name(ui_node_kind kind, std::string_view name) {
+    if (name == "IsChecked" && (kind == UI_CHECK_BOX || kind == UI_TOGGLE_BUTTON ||
+        kind == UI_RADIO_BUTTON || kind == UI_SWITCH)) return "Value";
+    if (name == "IsExpanded" && kind == UI_TREE_ITEM) return "Value";
+    if (name == "SelectedIndex" && (kind == UI_COMBO_BOX || kind == UI_LIST_VIEW ||
+        kind == UI_TAB_VIEW || kind == UI_NAVIGATION_VIEW || kind == UI_DOCK_GROUP)) return "Value";
+    return name;
 }
 bool valid(ui_property property);
 ui_property_id allocate_id();

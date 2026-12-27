@@ -342,8 +342,10 @@ ui_result ui_node_set_image_rgba(ui_node* node, const uint8_t* rgba, uint32_t wi
    updates all Images whose Source names it. Unresolved keys display no image. */
 ui_result ui_app_register_image_rgba(ui_app* app, const char* key, const uint8_t* rgba, uint32_t width, uint32_t height);
 ui_result ui_node_set_image(ui_node* node, const uint8_t* rgb, uint32_t width, uint32_t height);
-/* Selection is 0/1; slider and progress values are 0–100.
-   Radio buttons with the same parent are mutually exclusive. */
+/* CheckBox and ToggleButton accept 0/1/2 (off/on/mixed). RadioButton and
+   Switch accept 0/1. Radio buttons with the same parent are exclusive.
+   Slider, SpinBox and ProgressBar use Minimum..Maximum (default 0..100).
+   Selector indices are zero-based. Property aliases share UI_PROPERTY_VALUE. */
 ui_result ui_node_set_value(ui_node* node, uint32_t value);
 ui_result ui_node_get_value(ui_node* node, uint32_t* value);
 /* User input invokes the callback on the UI thread; programmatic updates do not.
@@ -467,7 +469,8 @@ typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS
     UI_PROPERTY_OVERLAY_OPACITY, UI_PROPERTY_SEVERITY, UI_PROPERTY_IS_TEXT_SELECTION_ENABLED, UI_PROPERTY_X1, UI_PROPERTY_Y1, UI_PROPERTY_X2, UI_PROPERTY_Y2, UI_PROPERTY_STROKE_THICKNESS, UI_PROPERTY_FILL, UI_PROPERTY_STROKE, UI_PROPERTY_DATA,
     UI_PROPERTY_COMMAND_PARAMETER, UI_PROPERTY_SELECTED_ITEM,
     UI_PROPERTY_ICON, UI_PROPERTY_APPEARANCE, UI_PROPERTY_ACCESSIBLE_NAME, UI_PROPERTY_TOOL_TIP,
-    UI_PROPERTY_OVERFLOW, UI_PROPERTY_IS_EQUAL_WIDTH } ui_property;
+    UI_PROPERTY_OVERFLOW, UI_PROPERTY_IS_EQUAL_WIDTH, UI_PROPERTY_IS_THREE_STATE,
+    UI_PROPERTY_MINIMUM, UI_PROPERTY_MAXIMUM, UI_PROPERTY_SMALL_CHANGE } ui_property;
 /* Property descriptor v1 covers existing built-in mutable properties. Querying
    an unsupported kind/property pair fails. String defaults have static lifetime.
    Effects describe dependencies; they do not promise incremental rendering. */

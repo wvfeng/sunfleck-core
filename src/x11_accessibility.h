@@ -13,7 +13,7 @@ struct Element {
     int x = 0, y = 0, width = 0, height = 0;
     bool enabled = true, focusable = false, focused = false, checked = false;
     int caret = 0;
-    bool active = false, expanded = false;
+    bool active = false, expanded = false, indeterminate = false;
 };
 
 enum class Action { focus, activate };

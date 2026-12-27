@@ -46,7 +46,7 @@ ui_result ui_node_resolve_property(ui_node* node, const char* name, ui_property_
         }
     }
     ui_property builtin;
-    if (!properties::find(name, builtin)) return UI_ERROR_INVALID_ARGUMENT;
+    if (!properties::find(properties::canonical_name(node->kind, name), builtin)) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     const auto id = ui_property_id(builtin) + 1;
     if (auto result = resolve(node, id, target); result != UI_OK) return result;

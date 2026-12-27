@@ -111,7 +111,7 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
       live.add(node.id);
       let element = semanticNodes.get(node.id);
       if (!element) {
-        const passive = ['status', 'img', 'toolbar'].includes(node.role);
+        const passive = ['status', 'img', 'toolbar', 'progressbar'].includes(node.role);
         const tag = passive ? (node.role === 'toolbar' ? 'div' : 'span') :
           ['treeitem', 'slider', 'option', 'article'].includes(node.role) ? 'div' : 'button';
         element = document.createElement(tag);
@@ -171,8 +171,8 @@ export function attachHost(canvas, backend, viewId = 0, rendererMode = new URL(l
       if (node.role === 'checkbox' || node.role === 'radio') element.setAttribute('aria-checked', String(node.checked));
       if (['option', 'tab', 'treeitem'].includes(node.role)) element.setAttribute('aria-selected', String(node.selected));
       if (node.role === 'treeitem' || node.hasPopup) element.setAttribute('aria-expanded', String(node.expanded));
-      if (node.role === 'slider') {
-        element.setAttribute('aria-valuemin', '0'); element.setAttribute('aria-valuemax', '100'); element.setAttribute('aria-valuenow', String(node.number));
+      if (['slider', 'spinbutton', 'progressbar'].includes(node.role)) {
+        element.setAttribute('aria-valuemin', String(node.minimum ?? 0)); element.setAttribute('aria-valuemax', String(node.maximum ?? 100)); element.setAttribute('aria-valuenow', String(node.number));
       }
       if (node.role === 'textbox') element.setAttribute('aria-valuetext', node.value);
     }

@@ -1,8 +1,15 @@
 # SDK 迁移
 
-当前契约为 **SDK 1.3.0 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+当前契约为 **SDK 1.3.1 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
 
 沿用 1.2.3 的 Windows TextBox 分块排版。超长单行和无硬换行的多行文本仍使用原文 UTF-16 位置。应用无须手动插入换行或修改声明。
+
+## 从 1.3.0 升级到 1.3.1
+
+1. 同步更新 `fleckc`、运行库、头文件、类型目录和托管程序集，重新生成绑定并编译应用。使用新属性时，CMake 项目可声明 `find_package(Sunfleck 1.3.1 CONFIG REQUIRED)`。旧的 v16 页面仍可加载，新增的属性需要新版运行库。
+2. C++ 和 C# 中的 `Button` 改为继承 `ButtonBase`。原先接收 `LayoutElement` 的按钮辅助函数应根据用途接收 `ButtonBase` 或 `VisualElement`。C# 的 `CommandParameter` 可接收不同类型，返回值为 `object?`。只接受文本的代码可用 `as string` 读取。C++ 属性描述符改为使用 `ui_binding_value`。
+3. 保留旧页面中的 `Value`，或者按控件改用 `IsChecked`、`SelectedIndex` 和 `IsExpanded`。每个状态只声明一个名称。三态复选框可用 `IsChecked="null"` 表示半选，单选按钮与开关只接受两态。
+4. 复核显式高度、禁用外观和高 DPI 截图。使用范围控件时，请确认上下界和步长符合数据模型。详见[控件属性和迁移](sdk.md#控件属性和迁移)。
 
 ## 从 1.2.x 升级到 1.3.0
 
@@ -98,7 +105,7 @@
 ## 重建顺序
 
 1. 使用同一源码候选重建并安装原生库、头文件、C# 程序集、fleckc、组件生成器和开发工具。
-2. 原生消费者使用 `find_package(Sunfleck 1.3.0 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
+2. 原生消费者使用 `find_package(Sunfleck 1.3.1 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，升级时需要更新现有项目的 `find_package` 版本要求。
 3. 重新导出组件元数据并编译页面，更新 `.flkb`、生成 C/C++ 页面和内嵌组件资源。只重新链接旧生成页面不够。
 4. 重新编译应用并成套部署托管与原生产物。独立 Demos 的私有 SDK 和开发工具也需更新。
 5. 从安装后的 SDK 验证三语言消费，记录实际源码、库和资源身份；不要沿用旧候选的通过结论。

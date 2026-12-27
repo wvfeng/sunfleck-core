@@ -17,6 +17,25 @@ static int color(ui_app* app, unsigned x, unsigned y, unsigned red)
     return pixels && x < width && y < height && pixels[(y * width + x) * 4] == red;
 }
 
+static int empty_progress_track(ui_app* app, unsigned x, unsigned y, const ui_theme* theme)
+{
+    uint32_t width, height;
+    const uint8_t* pixels = ui_app_pixels(app, &width, &height);
+    if (!pixels || x >= width || y >= height) {
+        return 0;
+    }
+    /* Blend in 24% of the divider to keep the empty track visible on a card. */
+    for (unsigned channel = 0; channel < 3; ++channel) {
+        const unsigned shift = (2 - channel) * 8;
+        const unsigned control = (theme->colors[UI_THEME_CONTROL] >> shift) & 0xff;
+        const unsigned divider = (theme->colors[UI_THEME_DIVIDER] >> shift) & 0xff;
+        if (pixels[(y * width + x) * 4 + channel] != (control * 76 + divider * 24 + 50) / 100) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int verify(ui_app* app)
 {
     ui_node* scroll = create(app, 0, UI_SCROLL_VIEW);
@@ -52,16 +71,16 @@ static int verify(ui_app* app)
         return 2;
     }
     pixels[0] = 90;
-    if (ui_app_poll(app, 0) != UI_TIMEOUT || !color(app, 36, 36, 173) ||
+    ui_theme theme;
+    if (ui_theme_init(&theme, 1, 0) != UI_OK ||
+        ui_app_poll(app, 0) != UI_TIMEOUT || !color(app, 36, 36, 173) ||
         ui_node_set_image(image, pixels, 1, 1) != UI_OK ||
         ui_node_set_value(progress, 0) != UI_OK ||
         ui_app_set_style(app, 1, 0) != UI_OK || ui_app_poll(app, 0) != UI_OK ||
-        !color(app, 36, 36, 90) || !color(app, 60, 103, 58)) {
+        !color(app, 36, 36, 90) || !empty_progress_track(app, 60, 103, &theme)) {
         return 3;
     }
-    ui_theme theme;
-    if (ui_theme_init(&theme, 1, 0) != UI_OK ||
-        ui_theme_apply_overrides(&theme, "background=#102030\ngap=999") != UI_ERROR_INVALID_ARGUMENT ||
+    if (ui_theme_apply_overrides(&theme, "background=#102030\ngap=999") != UI_ERROR_INVALID_ARGUMENT ||
         theme.colors[UI_THEME_BACKGROUND] != 0x211c17 ||
         ui_theme_apply_overrides(&theme, " background = #102030\r\nprimary=#aa5533\n") != UI_OK ||
         ui_node_set_theme_color(progress, UI_THEME_PRIMARY, 0x554433) != UI_OK ||

@@ -603,6 +603,185 @@ static void native_template_properties()
     }
 }
 
+static void checked_binding()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel model(app);
+    bool flag = true;
+    model.property("Flag",[&]{return flag;},[&](bool value){flag=value;});
+    int state = 2;
+    model.property("State",[&]{return state;},[&](int value){state=value;});
+    const std::string xml=R"(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+        <CheckBox Id="box" IsChecked="{Binding Flag}" IsThreeState="true" Height="72" Text="Save"/>
+        <ToggleButton Id="peer" Value="{Binding Flag}"/>
+        <CheckBox Id="mixed" Value="{Binding State}" IsThreeState="true"/>
+    </StackPanel></Window>)";
+    ui_fleck_diagnostic diagnostic{};
+    REQUIRE(ui_app_load_fleck_with_model(app.nativeHandle(),xml.data(),xml.size(),model.nativeHandle(),nullptr,&diagnostic)==UI_OK);
+    app.openWindow();
+    app.poll(0);
+    auto box=app.findFleckNode("box"), peer=app.findFleckNode("peer");
+    REQUIRE(box.value()==1 && peer.value()==1);
+    auto bounds=box.nativeHandle()->visible;
+    const int x=bounds.left+20, y=(bounds.top+bounds.bottom)/2;
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,x,y)==UI_OK);
+    REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,x,y)==UI_OK);
+    app.poll(0);
+    REQUIRE(!flag && !box.value() && !peer.value());
+    flag=true;
+    model.notify("Flag");
+    app.poll(0);
+    REQUIRE(box.value()==1 && peer.value()==1);
+    auto mixed=app.findFleckNode("mixed");
+    REQUIRE(mixed.value()==2);
+    bounds=mixed.nativeHandle()->visible;
+    const int cy=(bounds.top+bounds.bottom)/2;
+    for (int expected : {0,1,2,0}) {
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_DOWN,bounds.left+20,cy)==UI_OK);
+        REQUIRE(ui_host_pointer(app.nativeHandle(),UI_POINTER_UP,bounds.left+20,cy)==UI_OK);
+        app.poll(0);
+        REQUIRE(state==expected && mixed.value()==unsigned(expected));
+    }
+}
+
+static void radio_group_binding()
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::PropertyModel model(app);
+    bool first = true, second = false, one_way = false;
+    unsigned first_writes = 0, second_writes = 0, one_way_writes = 0;
+    model.property("First", [&] { return first; }, [&](bool value) {
+        ++first_writes;
+        first = value;
+        // A source may notify all properties while the group is changing.
+        model.notify();
+    });
+    model.property("Second", [&] { return second; }, [&](bool value) {
+        ++second_writes;
+        second = value;
+    });
+    model.property("OneWay", [&] { return one_way; }, [&](bool value) {
+        ++one_way_writes;
+        one_way = value;
+    });
+    const std::string page = R"(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+        <RadioButton Id="first" Value="{Binding First, Mode=TwoWay}"/>
+        <RadioButton Id="second" Value="{Binding Second}"/>
+        <RadioButton Id="oneWay" Value="{Binding OneWay, Mode=OneWay}"/>
+        <CheckBox Id="mirror" Value="{Binding First}"/>
+        <StackPanel><RadioButton Id="other" Value="true"/></StackPanel>
+    </StackPanel></Window>)";
+    ui_fleck_diagnostic diagnostic{};
+    REQUIRE(ui_app_load_fleck_with_model(app.nativeHandle(), page.data(), page.size(), model.nativeHandle(), nullptr, &diagnostic) == UI_OK);
+    app.openWindow();
+    app.poll(0);
+    const auto a = app.findFleckNode("first"), b = app.findFleckNode("second");
+    const auto mirror = app.findFleckNode("mirror"), other = app.findFleckNode("other");
+    const auto click = [&](sunfleck::Node node) {
+        const auto bounds = node.nativeHandle()->visible;
+        const int x = bounds.left + 12, y = (bounds.top + bounds.bottom) / 2;
+        REQUIRE(ui_host_pointer(app.nativeHandle(), UI_POINTER_DOWN, x, y) == UI_OK);
+        REQUIRE(ui_host_pointer(app.nativeHandle(), UI_POINTER_UP, x, y) == UI_OK);
+        app.poll(0);
+    };
+    REQUIRE(a.value() && !b.value() && mirror.value() && other.value());
+    click(b);
+    REQUIRE(!first && second && !a.value() && b.value() && !mirror.value() && other.value());
+    model.notify("First");
+    app.poll(0);
+    REQUIRE(!a.value() && b.value());
+    click(b);
+    REQUIRE(first_writes == 1 && second_writes == 1);
+    click(a);
+    REQUIRE(first && !second && a.value() && !b.value() && mirror.value());
+    REQUIRE(first_writes == 2 && second_writes == 2);
+
+    // A programmatic change affects only the UI. It must not write back to
+    // another binding while its source model is notifying.
+    one_way = true;
+    model.notify("OneWay");
+    app.poll(0);
+    REQUIRE(first && !a.value() && app.findFleckNode("oneWay").value());
+    REQUIRE(first_writes == 2 && second_writes == 2);
+    click(b);
+    REQUIRE(!app.findFleckNode("oneWay").value() && one_way && one_way_writes == 0);
+    REQUIRE(other.value());
+}
+
+static void selector_and_range_bindings()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel page(app), rows(app), a(app), b(app);
+    rows.enableTextCollection();
+    const char* labels[]={"first","second"};
+    ui_model* models[]={a.nativeHandle(),b.nativeHandle()};
+    rows.spliceModels(0,0,labels,models);
+    ui_model* current = b.nativeHandle();
+    int index = 1, level = 150;
+    bool expanded = true, enabled = false;
+    page.property("Current",[&]{return current;},[&](ui_model* v){current=v;});
+    page.property("Index",[&]{return index;},[&](int v){index=v;});
+    page.property("Level",[&]{return level;},[&](int v){level=v;});
+    page.property("Expanded",[&]{return expanded;},[&](bool v){expanded=v;});
+    page.property("On",[&]{return enabled;},[&](bool v){enabled=v;});
+    const std::string xml=R"(<Window xmlns="urn:sunfleck:v1"><StackPanel>
+      <ComboBox Id="combo" SelectedIndex="{Binding Index}"><ListItem Text="A"/><ListItem Text="B"/></ComboBox>
+      <ListView Id="list" Height="104"/>
+      <SpinBox Id="spin" Minimum="120" Maximum="160" SmallChange="7" Value="{Binding Level}"/>
+      <ProgressBar Id="bar" Maximum="200" Minimum="120" Value="{Binding Level}"/>
+      <Slider Id="slider" Maximum="200" Minimum="120" SmallChange="4"/>
+      <Slider Id="fine" SmallChange="1"/>
+      <Switch Id="switch" IsChecked="{Binding On}"/>
+      <TreeView Height="100"><TreeItem Id="tree" IsExpanded="{Binding Expanded}" Text="parent"><TreeItem Text="child"/></TreeItem></TreeView>
+    </StackPanel></Window>)";
+    auto* host=app.nativeHandle();
+    ui_fleck_diagnostic diag{};
+    REQUIRE(ui_app_load_fleck_with_model(host,xml.data(),xml.size(),page.nativeHandle(),nullptr,&diag)==UI_OK);
+    auto list=app.findFleckNode("list"), combo=app.findFleckNode("combo"), spin=app.findFleckNode("spin");
+    list.setItemsSource(rows.nativeHandle());
+    page.bind(list,UI_PROPERTY_SELECTED_ITEM,"Current",UI_BIND_TWO_WAY);
+    app.openWindow();
+    REQUIRE(ui_host_resize(host,480,680,96)==UI_OK);
+    app.poll(0);
+    REQUIRE(combo.value()==1 && list.value()==1);
+    REQUIRE(list.propertyValue(UI_PROPERTY_SELECTED_ITEM).model==b.nativeHandle());
+    REQUIRE(spin.value()==150 && app.findFleckNode("bar").value()==150 && app.findFleckNode("slider").value()==120);
+    REQUIRE(app.findFleckNode("tree").nativeHandle()->expanded);
+    REQUIRE(ui_host_focus(host,1)==UI_OK);
+    app.findFleckNode("fine").focus();
+    REQUIRE(ui_host_key_event(host,UI_HOST_RIGHT,0)==UI_OK);
+    REQUIRE(app.findFleckNode("fine").value()==1);
+    app.findFleckNode("slider").focus();
+    REQUIRE(ui_host_key_event(host,UI_HOST_RIGHT,0)==UI_OK);
+    REQUIRE(app.findFleckNode("slider").value()==124);
+    auto click=[&](sunfleck::Node node,bool right=false) {
+        auto rect=node.nativeHandle()->visible;
+        int x=right ? rect.right-15 : rect.left+15, y=(rect.top+rect.bottom)/2;
+        REQUIRE(ui_host_pointer(host,UI_POINTER_DOWN,x,y)==UI_OK);
+        REQUIRE(ui_host_pointer(host,UI_POINTER_UP,x,y)==UI_OK);
+        app.poll(0);
+    };
+    click(list.child(UI_VISUAL_TREE,0));
+    REQUIRE(current==a.nativeHandle() && list.value()==0);
+    current=b.nativeHandle();
+    page.notify("Current");
+    app.poll(0);
+    REQUIRE(list.value()==1);
+    click(spin,true);
+    REQUIRE(level==157 && app.findFleckNode("bar").value()==157);
+    click(spin,true);
+    REQUIRE(level==160);
+    click(app.findFleckNode("switch"));
+    REQUIRE(enabled);
+    click(app.findFleckNode("tree"));
+    REQUIRE(!expanded);
+    index=0;
+    page.notify("Index");
+    app.poll(0);
+    REQUIRE(combo.value()==0);
+    REQUIRE(ui_node_set_value(spin.nativeHandle(),161)==UI_ERROR_INVALID_ARGUMENT);
+}
+
 static void native_state_templates()
 {
     for (const std::string kind : {"CheckBox","RadioButton","ToggleButton","Switch"}) {
@@ -1967,6 +2146,9 @@ int main(int argc, char** argv)
         template_value_editing();
         row_template_states();
         native_template_properties();
+        checked_binding();
+        radio_group_binding();
+        selector_and_range_bindings();
         native_state_templates();
         native_content_templates();
         content_templates();

@@ -27,7 +27,7 @@ static_assert(std::size(bases) == UI_BUILTIN_THEME_COUNT);
 
 inline constexpr const char* visual_attributes[] = {
     "Id", "Anchor", "IsEnabled", "DragText", "AllowDrop", "DataContext",
-    "Text", "Content", "Command", "CommandParameter", "CommandMode", "Value",
+    "Text", "Content", "Command", "CommandParameter", "CommandMode", "Value", "IsChecked", "IsThreeState", "SelectedIndex", "Minimum", "Maximum", "SmallChange",
     "Spacing", "Padding", "Style", "Template", "ItemContainerStyle", "ItemsSource",
     "ItemModel", "SelectionMode", "SelectedItem", "SelectedItems", "RowDepthPath", "Height",
     "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment",

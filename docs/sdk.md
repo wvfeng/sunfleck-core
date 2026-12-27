@@ -4,7 +4,7 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.3.0 沿用 API v5 和 Fleck 资源 v16。普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
+SDK 1.3.1 沿用 API v5 和 Fleck 资源 v16。普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
 
 安装后的 `share/sunfleck/examples/command-bar.fleck` 演示内置图标、六种按钮外观、纯图标命令、分组、溢出和等宽 Flex。缩窄窗口或点击更多按钮可查看菜单。`commands.fleck` 保留不使用新属性的原有示例。两个示例只展示界面，应用可绑定自己的命令。
 
@@ -101,7 +101,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.3.0 CONFIG REQUIRED)
+find_package(Sunfleck 1.3.1 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)
@@ -121,6 +121,68 @@ endif()
 ```
 
 `Sunfleck::fleckc` 为安装的编译工具，生成头按 Fleck 声明自动适配字段、属性和命令。先包含模型定义，再包含生成头；`sunfleck::generated::load_main::load(app, model, xml)` 可加载原始 XML。完整 C/C++ 消费示例位于 SDK 的 `share/sunfleck/examples`。
+
+## 复选框
+
+C# 和 C++ 的 `CheckBox` 继承 `ToggleButton`。C# 的 `IsChecked` 为 `bool?`，可用 `null` 表示半选。C++ 用 `isChecked()`、`setChecked(bool)`、`isIndeterminate()` 和 `setIndeterminate()`。C 的 `ui_CheckBox_IsCheckedProperty` 指向原有的 `UI_PROPERTY_VALUE`。
+
+未选中、已选中、半选对应 `Value` 的 0、1、2。半选显示横杠。设置 `IsThreeState="true"` 后可以循环切换三种状态，默认只切换两种。双向绑定普通布尔字段时保留两态。保存三态可用 `Value` 绑定整数字段，C# 也可将 `IsChecked` 绑定到 `bool?` 属性。
+
+Fleck 中 `IsChecked` 和 `Value` 共用一个状态，同一元素只设置其一。下例把默认 18 DIP 的方框放大到 36 DIP。显式指定高度时，方框和对号按实际高度的一半缩放，受可用宽度限制。文字大小由 `FontSize` 控制。
+
+```xml
+<CheckBox Text="同步文件夹" Height="72" IsThreeState="true" IsChecked="null"/>
+```
+
+## 控件属性和迁移
+
+内置控件的 C++ 与 C# 类型由同一份 Fleck 定义生成。C 的结构体布局和访问路径保持不变。语言服务通过类型目录中的 `baseType` 和 `declaringType` 查找声明。原生属性与绑定能力分别判断，未开放绑定的属性也能通过相应的原生属性编号读写，例如 `InfoBar.Severity`、`Dialog.OverlayOpacity`、`TextBlock.IsTextSelectionEnabled` 和图形的坐标、填充、描边。
+
+| 直接基类 | 派生控件 | 共同能力 |
+| --- | --- | --- |
+| ButtonBase | Button、ToggleButton | 文本、命令、图标、外观、辅助名称、提示和圆角 |
+| ToggleButton | CheckBox | 选中、未选中和半选状态 |
+| CheckableBase | RadioButton、Switch | 布尔选中状态与命令 |
+| RangeBase | Slider、SpinBox、ProgressBar | 范围上下界和模板 |
+| TextBoxBase | TextBox、PasswordBox | 编辑文本、拖放和命令 |
+| ItemsControlBase | ItemsControl、TreeView、DataGrid、MenuBar、ToolBar、Selector | 数据集合及容器样式 |
+| Selector | ListView、ComboBox、TabView、NavigationView | 索引、选中模型和命令 |
+
+更新 SDK 后请重新编译调用方。原先将 `Button` 作为 `LayoutElement` 传递的代码，可根据用途改用 `ButtonBase` 或 `VisualElement`。按钮仍支持 `Spacing` 和 `Padding`。普通 Button 与 Hyperlink 的 `Value` 保留给既有回调，新增页面应使用命令处理激活。C# 的 `CommandParameter` 改为 `object?`，支持绑定数值、布尔、字符串和模型，未设置时为 null。读取时可使用类型匹配，原先直接赋给字符串的代码改用 `as string` 或按需转换。
+
+### 选择与绑定
+
+`RadioButton` 和 `Switch` 的 `IsChecked` 为 bool。同一父容器内点击另一个 RadioButton 时，原选项和新选项都会更新各自的双向绑定。普通 ToggleButton 可手动设置半选，默认仍按两态切换。CheckBox 的 `Icon` 可替换选中标记，`Padding` 可调留白，`ToolTip`、`AccessibleName` 可为无标签选项补充说明。溢出选项只在支持溢出菜单的命令宿主中生效。
+
+`TreeItem.IsExpanded` 和选择容器的 `SelectedIndex` 都是本控件 `Value` 的别名，声明时不能同时写同一槽位的两个名字。索引从 0 开始，静态选项按子元素顺序编号。DockGroup 也支持 `SelectedIndex`。模型集合可在 Selector 上用 `SelectedItem` 按模型实例选择。若仅用纯文本条目，请绑定索引。DataGrid 的单选和多选分别使用 `SelectedItem` 与 `SelectedItems`，可将对应的可空属性清空。
+
+```xml
+<StackPanel>
+  <ComboBox SelectedIndex="{Binding Index}">
+    <ListItem Text="标准"/>
+    <ListItem Text="紧凑"/>
+  </ComboBox>
+  <ListView ItemsSource="{Binding Rows}" SelectedItem="{Binding Current}"/>
+  <TreeView>
+    <TreeItem Text="文件" IsExpanded="true"><TreeItem Text="项目"/></TreeItem>
+  </TreeView>
+  <Switch Text="自动保存" IsChecked="{Binding AutoSave}"/>
+</StackPanel>
+```
+
+### 范围和主题
+
+`Minimum` 和 `Maximum` 为 0 到 2147483647 之间的整数，默认 0 和 100。Slider 和 SpinBox 支持正整数 `SmallChange`。Slider 未指定步长时保留方向键每次调整 5 的原有行为，显式设置 `SmallChange="1"` 后每次调整 1。Fleck 中未设置 Value 时从下界开始，显式越界值会被拒绝。运行时缩小范围会将当前值限制到新范围内。用代码把整个区间提高到 100 以上时应先设置上界。ProgressBar 的 Value 默认单向绑定，Slider 和 SpinBox 默认双向绑定。
+
+```xml
+<StackPanel>
+  <SpinBox Minimum="10" Maximum="250" SmallChange="5" Value="{Binding Count}"/>
+  <Slider Height="48" Minimum="10" Maximum="250" SmallChange="5" Value="{Binding Count}"/>
+  <ProgressBar Height="48" Minimum="10" Maximum="250" Value="{Binding Count}"/>
+</StackPanel>
+```
+
+未指定高度时保留主题默认尺寸。显式高度可调整指示器、滑块与轨道尺寸，可用宽度会限制图形大小。文字单独使用 `FontSize`。主题可通过 `info.success`、`info.warning` 和 `info.error` 配置 InfoBar 的语义色，使用六位 RGB 色值。自定义主题应同时检查禁用、悬停、按下和键盘焦点效果。
 
 ## 动态资源
 

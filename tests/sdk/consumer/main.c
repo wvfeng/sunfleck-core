@@ -11,6 +11,12 @@ int main(void)
     mode.kind = UI_VALUE_BOOL;
     if (ui_TabView_create(app, &tabs) != UI_OK ||
         ui_node_set_property(ui_TabView_node(&tabs), ui_TabView_IsEqualWidthProperty.target, &mode) != UI_OK) return 3;
+    ui_CheckBox choice;
+    mode.integer = 1;
+    uint32_t checked = 0;
+    if (ui_CheckBox_create(app, &choice) != UI_OK ||
+        ui_node_set_property(ui_CheckBox_node(&choice), ui_CheckBox_IsCheckedProperty.target, &mode) != UI_OK ||
+        ui_node_get_value(ui_CheckBox_node(&choice), &checked) != UI_OK || checked != 1) return 4;
     ui_Icon icon;
     ui_Button button;
     ui_CommandBar bar;

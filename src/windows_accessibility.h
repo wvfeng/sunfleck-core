@@ -17,6 +17,7 @@ struct Element {
     RECT screen{};
     std::wstring name, automation_id, value;
     unsigned number{};
+    unsigned minimum{}, maximum{100}, small_change{1};
     bool enabled{}, focusable{}, focused{}, expanded{}, selected{};
 };
 struct Request {

@@ -14,7 +14,7 @@ inline bool parse(std::string_view text, ui_corner_mode& result) {
 }
 inline bool supported(ui_node_kind kind) {
     switch (kind) {
-    case UI_BORDER: case UI_BUTTON: case UI_TOGGLE_BUTTON:
+    case UI_BORDER: case UI_BUTTON: case UI_TOGGLE_BUTTON: case UI_CHECK_BOX:
     case UI_TEXT_BOX: case UI_PASSWORD_BOX: case UI_COMBO_BOX:
     case UI_DATA_GRID_ROW: case UI_LIST_ITEM: case UI_TAB_ITEM: case UI_TREE_ITEM:
     case UI_POPUP: case UI_DIALOG: case UI_CONTEXT_MENU: case UI_TOOLTIP:

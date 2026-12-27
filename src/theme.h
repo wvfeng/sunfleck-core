@@ -1,8 +1,10 @@
 #pragma once
 
 #include <sunfleck/ui.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <string_view>
 
 inline constexpr unsigned glass_opacity = 190;
 
@@ -19,6 +21,8 @@ struct ScrollBarTemplate {
     bool operator==(const ScrollBarTemplate&) const = default;
 };
 
+inline constexpr std::string_view status_color_keys[] = {"info.success", "info.warning", "info.error"};
+
 struct ThemeShape {
     int button_radius, input_radius, card_radius, popup_radius;
     bool glass;
@@ -33,8 +37,34 @@ struct ThemeShape {
     ui_corner_mode app_corner_mode = UI_CORNER_INHERIT;
     // Per-render system accessibility setting. Never stored in a theme file.
     bool high_contrast = false;
+    // A theme file can override individual status colors without changing the
+    // public ui_theme layout. Values outside 24-bit RGB select adaptive colors.
+    std::array<std::uint32_t, 3> status_colors{0xffffffff, 0xffffffff, 0xffffffff};
     bool operator==(const ThemeShape&) const = default;
 };
+
+// Keep automatic rows at their theme size even in a stretching container.
+// An explicit height scales the 36-DIP reference row at device precision.
+inline int control_metric(int dip, unsigned dpi, bool explicit_height, int height)
+{
+    if (explicit_height) return int((std::int64_t(dip) * std::max(height, 0) + 18) / 36);
+    return int((std::int64_t(dip) * dpi + 48) / 96);
+}
+
+inline int slider_radius(const ThemeShape& shape, unsigned dpi, bool explicit_height, int width, int height)
+{
+    const int radius = control_metric(shape.slider_thumb_radius, dpi, explicit_height, height);
+    return std::max(0, std::min({std::max(1, radius), height / 2, width / 2}));
+}
+
+// The pointer and renderer must agree about both ends of a scaled slider.
+inline int slider_padding(const ThemeShape& shape, const ui_theme& theme, unsigned dpi,
+                          bool explicit_height, int width, int height)
+{
+    const int gap = control_metric(int(theme.gap), dpi, false, height);
+    const int radius = slider_radius(shape, dpi, explicit_height, width, height);
+    return std::min(std::max(0, (width - 1) / 2), std::max(gap, radius));
+}
 
 struct BuiltinTheme {
     const char* name;
@@ -61,12 +91,12 @@ inline constexpr BuiltinTheme builtin_themes[] = {
     {"Apple Liquid Glass",
      {{0xf5f7fcU, 0xeaf1fdU, 0xffffffU, 0x19263aU, 0x075cafU, 0xffffffU, 0xd8e8feU, 0xf0f5ffU, 0x0057a9U, 0x6a7a94U, 0x8997acU},
       {0x161d2cU, 0x26334bU, 0x252e40U, 0xf4f7ffU, 0x9bcaffU, 0x132742U, 0x35496bU, 0x29364cU, 0x9bcaffU, 0x95a6c1U, 0x0f1520U}},
-     {20, 10, 12, 20, true, {38, 22, 18, 18, 18, 1, true}, 0, false,
+     {20, 10, 12, 20, true, {38, 22, 18, 18, 18, 1, true}, 9, true,
       {UI_THEME_PANEL, UI_THEME_DIVIDER, UI_THEME_PRIMARY, 8, 2, 160, 224}, 8}},
     {"Sunfleck Lite",
      {{0xfbf8f2U, 0xf0eae0U, 0xfffdf8U, 0x2c241dU, 0x884900U, 0xffffffU, 0xf3dfbeU, 0xf6efe4U, 0x854500U, 0x827467U, 0x9e9285U},
       {0x211c17U, 0x2d251dU, 0x352d24U, 0xf9efe1U, 0xf3ba68U, 0x342000U, 0x503921U, 0x3a3025U, 0xf3ba68U, 0xa89580U, 0x110e0bU}},
-     {5, 4, 6, 8, false, {32, 16, 10, 10, 12, 1, false}, 0, false,
+     {5, 4, 6, 8, false, {32, 16, 10, 10, 12, 1, false}, 7, false,
       {UI_THEME_CONTROL, UI_THEME_DIVIDER, UI_THEME_PRIMARY, 2, 1}}},
 };
 static_assert(std::size(builtin_themes) == UI_BUILTIN_THEME_COUNT);

@@ -9,7 +9,7 @@ namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
     "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled", "SelectedItems",
     "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "X1", "Y1", "X2", "Y2", "StrokeThickness", "Fill", "Stroke", "Data", "CommandParameter", "SelectedItem",
-    "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth"};
+    "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth", "IsThreeState", "Minimum", "Maximum", "SmallChange"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -22,7 +22,7 @@ ui_result describe_node(const ui_node* node, ui_property property, ui_property_d
 }
 }
 
-bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property <= UI_PROPERTY_IS_EQUAL_WIDTH; }
+bool properties::valid(ui_property property) { return property >= UI_PROPERTY_TEXT && property < ui_property(count); }
 const char* properties::name(ui_property property) { return valid(property) ? names[property] : "Unknown"; }
 bool properties::find(std::string_view name, ui_property& property) {
     for (unsigned i = 0; i < count; ++i) if (name == names[i]) { property = ui_property(i); return true; }
@@ -37,7 +37,7 @@ void properties::initialize(ui_node& node) {
     // capture its nondefault values once, never on subsequent reads.
     for (const auto& attribute : node.location.attributes) {
         ui_property property;
-        if (find(attribute.name, property)) written(node, property);
+        if (find(canonical_name(node.kind, attribute.name), property)) written(node, property);
     }
     if (!node.text.empty()) written(node, UI_PROPERTY_TEXT);
     if (!node.enabled) written(node, UI_PROPERTY_IS_ENABLED);
@@ -73,6 +73,7 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
         !ui_node_kind_is_valid(kind) || !properties::valid(property) ||
         (property >= UI_PROPERTY_ICON && !command_options::property(kind, property)) ||
+        (property == UI_PROPERTY_IS_EXPANDED && kind == UI_TREE_ITEM) ||
         (!devtools::attribute_allowed(kind, names[property]) && property != UI_PROPERTY_DATA_CONTEXT && !(property == UI_PROPERTY_COMMAND && devtools::indexed(kind)))) return UI_ERROR_INVALID_ARGUMENT;
     ui_property_descriptor result{};
     result.struct_size = sizeof(result); result.version = 1; result.property = property; result.name = names[property];
@@ -122,6 +123,14 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         *descriptor = result; return UI_OK;
     }
     switch (property) {
+    case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE:
+        result.default_value = integer(property == UI_PROPERTY_MAXIMUM ? 100 : property == UI_PROPERTY_SMALL_CHANGE ? 1 : 0);
+        result.flags |= UI_PROPERTY_AFFECTS_INPUT | UI_PROPERTY_AFFECTS_RENDER;
+        break;
+    case UI_PROPERTY_IS_THREE_STATE:
+        result.default_value.kind = UI_VALUE_BOOL;
+        result.flags |= UI_PROPERTY_AFFECTS_INPUT;
+        break;
     case UI_PROPERTY_IS_EQUAL_WIDTH:
         result.default_value.kind = UI_VALUE_BOOL;
         result.default_value.integer = kind == UI_TAB_VIEW;
@@ -205,7 +214,7 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         result.default_value = integer(kind == UI_SPLIT_VIEW || kind == UI_DOCK_SPLIT ? 50 : 0);
         result.flags = UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
         if (devtools::numeric_target(kind)) result.flags |= UI_PROPERTY_ANIMATABLE;
-        if (devtools::numeric_target(kind) || devtools::boolean_target(kind)) result.flags |= UI_PROPERTY_BINDABLE;
+        if (devtools::numeric_target(kind) || devtools::boolean_target(kind) || devtools::indexed(kind) || kind == UI_TREE_ITEM) result.flags |= UI_PROPERTY_BINDABLE;
         if ((result.flags & UI_PROPERTY_BINDABLE) && kind != UI_PROGRESS_BAR) result.flags |= UI_PROPERTY_TWO_WAY;
         if (kind == UI_SPLIT_VIEW || kind == UI_DOCK_SPLIT || kind == UI_TREE_ITEM || is_popup(kind)) result.flags |= UI_PROPERTY_AFFECTS_MEASURE;
         break;
@@ -288,6 +297,13 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
     }
     if (command_options::property(node->kind, property)) {
         command_options::assign(*node, property, *value);
+        if (property == UI_PROPERTY_MINIMUM || property == UI_PROPERTY_MAXIMUM) {
+            const auto clamped = std::clamp(node->value, node->minimum, node->maximum);
+            if (clamped != node->value) {
+                node->value = clamped;
+                properties::capture(*node, UI_PROPERTY_VALUE);
+            }
+        }
         if (descriptor.flags & UI_PROPERTY_AFFECTS_MEASURE) invalidate_layout(*node, descriptor.flags);
         binding_app_dirty(node->owner);
         return UI_OK;
@@ -442,6 +458,10 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
         case UI_PROPERTY_APPEARANCE: result.string = node->appearance.data(); break;
         case UI_PROPERTY_OVERFLOW: result.string = node->overflow_mode.data(); break;
         case UI_PROPERTY_IS_EQUAL_WIDTH: result.integer = node->equal_width; break;
+        case UI_PROPERTY_MINIMUM: result.integer = node->minimum; break;
+        case UI_PROPERTY_MAXIMUM: result.integer = node->maximum; break;
+        case UI_PROPERTY_SMALL_CHANGE: result.integer = node->small_change; break;
+        case UI_PROPERTY_IS_THREE_STATE: result.integer = node->three_state; break;
         case UI_PROPERTY_ACCESSIBLE_NAME: result.string = node->accessible_name.c_str(); break;
         case UI_PROPERTY_TOOL_TIP:
             node->property_text = utf8_text::encode(node->tool_tip); result.string = node->property_text.c_str(); break;
@@ -513,6 +533,8 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
     }
     if (command_options::property(node.kind, property)) {
         if (!command_options::valid(property, value)) return UI_ERROR_INVALID_ARGUMENT;
+        if ((property == UI_PROPERTY_MINIMUM && value.integer > node.maximum) ||
+            (property == UI_PROPERTY_MAXIMUM && value.integer < node.minimum)) return UI_ERROR_INVALID_ARGUMENT;
         if (property == UI_PROPERTY_ICON && *value.string && !node.children.empty() && !node.component)
             return UI_ERROR_INVALID_STATE;
         return UI_OK;
@@ -536,7 +558,7 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         if (node.table && (node.table->multiple || node.table->selection_model)) return UI_ERROR_INVALID_ARGUMENT;
         return !value.model || value.model->owner == node.owner ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_SELECTED_ITEMS:
-        if (node.table && node.table->single_binding) return UI_ERROR_INVALID_ARGUMENT;
+        if (value.model && node.table && node.table->single_binding) return UI_ERROR_INVALID_ARGUMENT;
         return !value.model || (value.model != node.items_source && value.model->owner == node.owner &&
                value.model->collection && !value.model->collection->read_only) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_ITEMS_SOURCE:
@@ -567,8 +589,10 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
     }
     case UI_PROPERTY_HEIGHT: { double height; return visual_layout::decode(property,value,height)?UI_OK:UI_ERROR_INVALID_ARGUMENT; }
     case UI_PROPERTY_VALUE:
-        return value.integer >= 0 && (devtools::indexed(node.kind) ? uint64_t(value.integer) < node.item_count() :
-            value.integer <= (devtools::numeric(node.kind) ? 100 : 1)) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+        if (devtools::range_control(node.kind))
+            return value.integer >= node.minimum && value.integer <= node.maximum ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+        return value.integer >= 0 && (devtools::indexed(node.kind) ? uint64_t(value.integer) < std::max(1u,unsigned(node.item_count())) :
+            value.integer <= devtools::value_maximum(node.kind)) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_COMMAND:
         if (value.command && (value.command->owner != node.owner ||
             (node.command_mode == UI_COMMAND_ASYNC && !value.command->asynchronous() && !value.command->task_adapter) ||
@@ -589,6 +613,20 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         return UI_OK;
     }
     if (property == UI_PROPERTY_SELECTED_ITEM) {
+        if (is_selector(node->kind)) {
+            node->pending_selection_model = effective.model ? effective.model->debug_id : uint64_t{0};
+            if (node->items_source) {
+                const auto& items = node->items_source->collection->items;
+                auto row = std::find_if(items.begin(),items.end(),[&](const auto& entry) {
+                    return effective.model && entry.model == effective.model;
+                });
+                node->selection_cleared = row == items.end();
+                node->selected_identity = node->selection_cleared ? 0 : row->identity;
+                if (!node->selection_cleared) node->value = unsigned(row - items.begin());
+                queue_items_refresh(*node);
+            }
+            return UI_OK;
+        }
         if (!node->table) node->table = std::make_unique<DataGridState>();
         auto& table = *node->table;
         table.single_binding = selected;
@@ -598,6 +636,8 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         return UI_OK;
     }
     if (property == UI_PROPERTY_SELECTED_ITEMS) {
+        // Clearing the unused multiple-selection slot must not disturb a single selection.
+        if (!effective.model && node->table && node->table->single_binding) return UI_OK;
         if (!node->table) node->table = std::make_unique<DataGridState>();
         auto& table = *node->table;
         table.selection_model = effective.model ? effective.model->debug_id : 0;
@@ -635,7 +675,7 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         (property == UI_PROPERTY_TEXT && node->text_source && precedence == UI_PRECEDENCE_LOCAL) ||
         (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && !node->layout.horizontal_set && selected) ||
         // Explicit zero removes the density inset, clearing it restores that inset.
-        (property == UI_PROPERTY_PADDING && (node->kind == UI_BUTTON || node->kind == UI_TOGGLE_BUTTON));
+        (property == UI_PROPERTY_PADDING && (node->kind == UI_BUTTON || node->kind == UI_TOGGLE_BUTTON || node->kind == UI_CHECK_BOX));
     if (!needsApply) return UI_OK;
     struct Guard {
         ui_node& node; bool property, binding;
@@ -648,6 +688,13 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
     }
     return apply_property(node, property, &effective);
 }
+ui_binding_value normalize_input(ui_node_kind kind, ui_property property, ui_binding_value value) {
+    if (property == UI_PROPERTY_VALUE && value.kind == UI_VALUE_BOOL && (devtools::boolean_target(kind) || kind == UI_TREE_ITEM) &&
+        (value.integer == 0 || value.integer == 1)) {
+        value.kind = UI_VALUE_INT;
+    }
+    return visual_layout::normalize(property,value);
+}
 ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence precedence, const ui_binding_value* input) {
     ui_property_descriptor descriptor{};
     if (auto result = describe_node(node, property, descriptor); result != UI_OK) return result;
@@ -658,7 +705,7 @@ ui_result change_layer(ui_node* node, ui_property property, ui_value_precedence 
         BindingValue copied;
         std::wstring decoded;
         if (input) {
-            if (auto status = binding_copy_value(visual_layout::normalize(property,*input), copied, property == UI_PROPERTY_COMMAND_PARAMETER ? input->kind : descriptor.kind); status != UI_OK) return status;
+            if (auto status = binding_copy_value(normalize_input(node->kind,property,*input), copied, property == UI_PROPERTY_COMMAND_PARAMETER ? input->kind : descriptor.kind); status != UI_OK) return status;
             if (auto status = validate_value(*node, property, copied.value, &decoded); status != UI_OK) return status;
         }
         auto [where, inserted] = node->property_slots.try_emplace(property);
@@ -722,7 +769,7 @@ ui_result properties::validate(ui_node& node, ui_property property, const ui_bin
     if (auto status = describe_node(&node, property, descriptor); status != UI_OK) return status;
     try {
         BindingValue copy;
-        if (auto status = binding_copy_value(visual_layout::normalize(property,value), copy, property == UI_PROPERTY_COMMAND_PARAMETER ? value.kind : descriptor.kind); status != UI_OK) return status;
+        if (auto status = binding_copy_value(normalize_input(node.kind,property,value), copy, property == UI_PROPERTY_COMMAND_PARAMETER ? value.kind : descriptor.kind); status != UI_OK) return status;
         return validate_value(node, property, copy.value);
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }

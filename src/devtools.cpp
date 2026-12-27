@@ -158,6 +158,12 @@ bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child)
 }
 bool attribute_allowed(ui_node_kind kind, std::string_view name)
 {
+    if (name == "IsChecked" || name == "SelectedIndex") return properties::canonical_name(kind,name) == "Value";
+    if (name == "Minimum" || name == "Maximum") return range_control(kind);
+    if (name == "SmallChange") return kind == UI_SLIDER || kind == UI_SPIN_BOX;
+    if (name == "SelectedItem" && is_selector(kind)) return true;
+    if (name == "IsExpanded" && kind == UI_TREE_ITEM) return true;
+    if (name == "IsThreeState") return kind == UI_CHECK_BOX;
     if (name == "AcceptsReturn" || name == "PlaceholderText" || name == "IsClearButtonEnabled") return kind == UI_TEXT_BOX;
     if (name == "Header" || name == "IsExpanded" || name == "ExpandDirection") return kind == UI_EXPANDER;
     if (control_options::supports(kind, name)) return true;
@@ -171,7 +177,7 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "IsEqualWidth") return kind == UI_COMMAND_BAR || kind == UI_TAB_VIEW;
     if (name == "AccessibleName") return command_options::property(kind, UI_PROPERTY_ACCESSIBLE_NAME);
     if (name == "Appearance" || name == "ToolTip" || name == "Overflow" || name == "Icon") {
-        if (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON) return true;
+        if (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON || kind == UI_CHECK_BOX) return true;
         return name == "Icon" && (kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL);
     }
     if (visual_layout::scroll_policy_name(name)) return kind == UI_SCROLL_VIEW;
@@ -193,9 +199,9 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "Anchor") { return kind == UI_LABEL || is_popup(kind); }
     if (name == "Text") { return text_target(kind) && !drawing::shape_kind(kind) && kind != UI_SPIN_BOX && kind != UI_SPINNER; }
     if (name == "Content") { return has_content(kind); }
-    if (name == "Command" || name == "CommandParameter" || name == "CommandMode") { return is_interactive(kind); }
+    if (name == "Command" || name == "CommandParameter" || name == "CommandMode") { return is_interactive(kind) || indexed(kind); }
     if (name == "Value") { return has_value(kind); }
-    if (name == "Spacing" || name == "Padding") { return is_container(kind) || (kind == UI_TOGGLE_BUTTON && name == "Padding"); }
+    if (name == "Spacing" || name == "Padding") { return is_container(kind) || ((kind == UI_TOGGLE_BUTTON || kind == UI_CHECK_BOX) && name == "Padding"); }
     if (kind == UI_DOCK_SPLIT && (name == "Orientation" || name == "Ratio")) { return true; }
     return (kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL) &&
         (name == "Title" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide" || name == "MinWidth" || name == "MinHeight");
@@ -329,12 +335,18 @@ std::string property_value(const ui_node& node, std::string_view name)
     if (name == "Text" || name == "Content") return quote(node.kind == UI_PASSWORD_BOX ? "" : utf8_text::encode(node.display_text()));
     if (name == "Command") return node.command ? quote("Attached") : "null";
     if (name == "CommandParameter" && node.command_parameter) return value_json(*node.command_parameter);
-    if (name == "RowDepthPath") return node.table ? quote(node.table->depth_path) : "null";
+    if (name == "RowDepthPath") return quote(node.table ? node.table->depth_path : "");
     if (name == "SelectedItems") return node.table && node.table->selection_model ? quote("Attached") : "null";
     if (name == "SelectionMode") return quote(node.table && node.table->multiple ? "Multiple" : "Single");
     if (name == "ItemsSource") return node.items_source ? quote("Attached") : "null";
     if (name == "CommandMode") return quote(node.command_mode == UI_COMMAND_ASYNC ? "Async" : "Sync");
-    if (name == "Value" || name == "Ratio") return number(node.value);
+    if (name == "IsThreeState") return boolean(node.three_state);
+    if (name == "IsChecked") return node.value == 2 ? "null" : boolean(node.value == 1);
+    if (name == "Minimum") return number(node.minimum);
+    if (name == "Maximum") return number(node.maximum);
+    if (name == "SmallChange") return number(node.small_change);
+    if (name == "SelectedItem") return node.selected_identity ? quote("Attached") : "null";
+    if (name == "SelectedIndex" || name == "Value" || name == "Ratio") return number(node.value);
     if (name == "Spacing") return node.spacing < 0 ? quote("Theme") : number(node.spacing);
     if (name == "Padding") return number(node.padding);
     if (name == "Width") return node.layout.width < 0 ? quote("Auto") : number(node.layout.width);
@@ -355,7 +367,7 @@ std::string property_value(const ui_node& node, std::string_view name)
 
     if (name == "Orientation") return quote((node.kind==UI_DOCK_SPLIT ? node.dock==UI_DOCK_TOP : node.vertical()) ? "Vertical" : "Horizontal");
     if (name == "Title") return quote(node.dock_title);
-    if (name == "Icon") return quote(node.kind == UI_BUTTON || node.kind == UI_TOGGLE_BUTTON ? node.icon_name : node.dock_icon);
+    if (name == "Icon") return quote(node.kind == UI_BUTTON || node.kind == UI_TOGGLE_BUTTON || node.kind == UI_CHECK_BOX ? node.icon_name : node.dock_icon);
     if (name == "CanClose") return boolean(node.dock_capabilities & UI_DOCK_CAN_CLOSE);
     if (name == "CanFloat") return boolean(node.dock_capabilities & UI_DOCK_CAN_FLOAT);
     if (name == "CanAutoHide") return boolean(node.dock_capabilities & UI_DOCK_CAN_AUTO_HIDE);
@@ -369,6 +381,8 @@ std::string default_property(ui_node_kind kind, std::string_view name)
 }
 const char* property_effect(std::string_view name)
 {
+    if (name == "IsChecked") return "Boolean view of Value. Set either IsChecked or Value on the element.";
+    if (name == "IsThreeState") return "Cycle through unchecked, checked and indeterminate on activation.";
     if (name == "OverlayOpacity") return "Dialog scrim opacity multiplier from 0 to 1. Does not affect modal input.";
     if (name == "Appearance") return "Theme-aware command appearance, independent of toggle state.";
     if (name == "Overflow") return "CommandBar placement when space is limited.";
@@ -407,7 +421,7 @@ std::string node_properties_json(const ui_node& node)
             << ",\"description\":" << quote(property_effect(name));
         ui_property property;
         ui_property_source source;
-        if (properties::find(name, property) && ui_node_get_property_source(&node, property, &source) == UI_OK) {
+        if (properties::find(properties::canonical_name(node.kind,name), property) && ui_node_get_property_source(&node, property, &source) == UI_OK) {
             out << ",\"valueSource\":" << quote(properties::source_name(source));
             out << ",\"propertyId\":" << quote(std::to_string(ui_property_id(property) + 1));
             if (property == UI_PROPERTY_CORNER_RADIUS && node.painted_corners.source && node.visible.right > node.visible.left && node.visible.bottom > node.visible.top) {
@@ -527,7 +541,7 @@ std::string schema_json()
     object("Timeline",{"Property","DurationMs","DelayMs","RepeatCount","AutoReverse","HoldEnd"});
     object("KeyFrame",{"Position","Value","Easing"});
     out << R"(},"visualStateGroups":{"CommonStates":["Normal","MouseOver","Pressed","Disabled"],)"
-           R"("FocusStates":["Focused","Unfocused"],"CheckStates":["Checked","Unchecked"],)"
+           R"("FocusStates":["Focused","Unfocused"],"CheckStates":["Checked","Unchecked","Indeterminate"],)"
            R"("SelectionStates":["Selected","Unselected"],"ValidationStates":["Valid","InvalidFocused","InvalidUnfocused"])";
     out << "},\"styleObjects\":{";
     first_transform=true;
@@ -550,20 +564,23 @@ std::string schema_json()
             const std::string_view name(attribute);
             ui_property property;
             ui_property_descriptor descriptor{}; descriptor.struct_size = sizeof(descriptor); descriptor.version = 1;
-            const bool described = properties::find(name, property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
+            const bool described = properties::find(properties::canonical_name(kind,name), property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
             const bool bindable = described && (descriptor.flags & UI_PROPERTY_BINDABLE);
             const bool two_way = described && (descriptor.flags & UI_PROPERTY_TWO_WAY);
-            const bool boolean = name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
-            const bool integer = name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
-            const auto type = name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
+            const bool boolean = name == "IsThreeState" || name == "IsChecked" || name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
+            const bool integer = name == "SelectedIndex" || name == "Minimum" || name == "Maximum" || name == "SmallChange" || name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
+            const auto type = name == "CommandParameter" ? "object" : name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
                 << ",\"animatable\":" << (described && (descriptor.flags & UI_PROPERTY_ANIMATABLE) ? "true" : "false")
                 << ",\"dynamicResource\":" << (described && descriptor.kind != UI_VALUE_MODEL && descriptor.kind != UI_VALUE_COMMAND ? "true" : "false")
                 << ",\"propertyFlags\":" << (described ? descriptor.flags : 0)
                 << ",\"twoWay\":" << (two_way ? "true" : "false") << ",\"defaultMode\":" << quote(two_way ? "TwoWay" : "OneWay") << ",\"values\":[";
-            if (boolean) { out << "\"true\",\"false\""; }
+            if (three_values(kind) && name == "IsChecked") { out << R"("true","false","null","0","1","2")"; }
+            else if (name == "IsChecked" || (name == "IsExpanded" && kind == UI_TREE_ITEM)) { out << R"("true","false","0","1")"; }
+            else if (three_values(kind) && name == "Value") { out << R"("0","1","2","true","false","null")"; }
+            else if (boolean) { out << "\"true\",\"false\""; }
             else if (name == "Appearance" || name == "Overflow" || (name == "Source" && kind == UI_ICON) ||
-                     (name == "Icon" && (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON))) {
+                     (name == "Icon" && (kind == UI_BUTTON || kind == UI_TOGGLE_BUTTON || kind == UI_CHECK_BOX))) {
                 const auto choices = name == "Appearance" ? std::span<const std::string_view>(command_options::appearances)
                     : name == "Overflow" ? std::span<const std::string_view>(command_options::overflow_modes) : fluent_icons::names();
                 bool separator = false;
@@ -572,7 +589,7 @@ std::string schema_json()
                     out << quote(item);
                 }
             }
-            else if (name == "Value" && boolean_target(kind)) { out << R"("0","1","true","false")"; }
+            else if (name == "Value" && (boolean_target(kind) || kind == UI_TREE_ITEM)) { out << R"("0","1","true","false")"; }
             else if (name == "Severity") { out << R"("Information","Success","Warning","Error")"; }
             else if (name == "CornerMode" || name == "ChildCornerMode") { out << "\"Inherit\",\"Fixed\",\"Concentric\",\"Adaptive\""; }
             else if (name == "TextAlignment") { out << "\"Left\",\"Center\",\"Right\",\"Justify\""; }
@@ -602,11 +619,16 @@ std::string schema_json()
             if (bindable && fleck::supports_template(kind) && template_states::host_property(property))
                 template_properties.push_back(attribute);
             if (described && visual_state::trigger_source(property)) out << ",\"triggerSource\":true";
-            if (name == "Value") {
+            if (properties::canonical_name(kind,name) != name) out << ",\"aliasOf\":\"Value\"";
+            if (name == "Value" && (kind == UI_BUTTON || kind == UI_HYPERLINK)) out << ",\"legacy\":true";
+            if (name == "Minimum" || name == "Maximum" || name == "SmallChange")
+                out << ",\"minimum\":" << (name == "SmallChange" ? 1 : 0) << ",\"maximum\":2147483647";
+            if (name == "Value" || name == "SelectedIndex") {
                 if (fleck::range_template(kind)) out << ",\"templateBindingSource\":true";
                 out << ",\"minimum\":0";
                 if (indexed(kind)) { out << ",\"maximumFrom\":\"children.count-1\""; }
-                else { out << ",\"maximum\":" << (numeric(kind) ? 100 : 1); }
+                else if (range_control(kind)) { out << ",\"minimumFrom\":\"Minimum\",\"maximumFrom\":\"Maximum\",\"maximum\":2147483647"; }
+                else { out << ",\"maximum\":" << value_maximum(kind); }
             }
             if (name == "Grid.RowSpan" || name == "Grid.ColumnSpan") out << ",\"minimum\":1,\"maximum\":4294967295";
             if (name == "Grid.Row" || name == "Grid.Column") out << ",\"minimum\":0,\"maximum\":4294967295";
@@ -708,7 +730,9 @@ std::string schema_json()
         out << '}';
     }
     out << "]},\"themeResources\":{\"colors\":";
-    strings_json(out, fleck::schema::colors);
+    std::vector<std::string_view> theme_colors(std::begin(fleck::schema::colors), std::end(fleck::schema::colors));
+    theme_colors.insert(theme_colors.end(), std::begin(status_color_keys), std::end(status_color_keys));
+    strings_json(out, theme_colors);
     out << ",\"colorPrefixes\":[\"dock.\",\"custom.\"],\"colorPattern\":\"^#[0-9A-Fa-f]{6}$\",\"metrics\":";
     std::vector<fleck::schema::Attribute> metrics;
     for (const auto& metric : fleck::schema::palette_metrics) {

@@ -1,5 +1,95 @@
 using Sunfleck;
+using (var controls = new App(Renderer.Software, headless: true))
+{
+    var box = new Sunfleck.Elements.CheckBox(controls)
+    {
+        Icon = "Save", Padding = 4, AccessibleName = "Save", ToolTip = "Save changes",
+        Appearance = "Primary", Overflow = "Never", CornerMode = CornerMode.Fixed,
+        CornerRadius = default
+    };
+    if (box.Icon != "Save" || box.Padding != 4 || box.AccessibleName != "Save" ||
+        box.ToolTip != "Save changes" || box.Appearance != "Primary" || box.Overflow != "Never" ||
+        box.CornerMode != CornerMode.Fixed || box.CornerRadius != default)
+    {
+        throw new Exception("Inherited CheckBox properties must round-trip");
+    }
+    var range = new Sunfleck.Elements.SpinBox(controls) { Maximum = 300, Minimum = 120, SmallChange = 5, Value = 150 };
+    var info = new Sunfleck.Elements.InfoBar(controls) { Severity = InfoSeverity.Warning };
+    var radio = new Sunfleck.Elements.RadioButton(controls) { IsChecked = true };
+    var tree = new Sunfleck.Elements.TreeItem(controls) { IsExpanded = true };
+    var toggle = new Sunfleck.Elements.ToggleButton(controls) { IsChecked = null };
+    if (range.Value != 150 || range.Minimum != 120 || range.Maximum != 300 || range.SmallChange != 5 ||
+        info.Severity != InfoSeverity.Warning || !radio.IsChecked || !tree.IsExpanded || toggle.Value != 2)
+    {
+        throw new Exception("Typed controls must preserve native values");
+    }
+}
 using var app = new App(Renderer.Software, headless: true);
+var choice = new Sunfleck.Elements.CheckBox(app) { IsChecked = true, IsThreeState = true };
+Sunfleck.Elements.ToggleButton check = choice;
+if (check.Value != 1 || check.IsChecked != true || !choice.IsThreeState)
+{
+    throw new Exception("IsChecked did not set Value");
+}
+check.Value = 0;
+if (check.IsChecked != false)
+{
+    throw new Exception("IsChecked did not follow Value");
+}
+check.IsChecked = null;
+if (check.Value != 2 || choice.IsChecked is not null)
+{
+    throw new Exception("Indeterminate CheckBox did not round-trip");
+}
+using (var toggles = new App(Renderer.Software, headless: true))
+{
+    bool? selection = null;
+    using var model = toggles.CreatePropertyModel().Add("Selection", () => selection, value => selection = value);
+    toggles.LoadFleck("<Window xmlns='urn:sunfleck:v1'><CheckBox Id='box' IsThreeState='true' IsChecked='{Binding Selection}'/></Window>", model);
+    var box = new Sunfleck.Elements.CheckBox(toggles.FindFleckNode("box"));
+    if (box.IsChecked is not null || !box.IsThreeState)
+    {
+        throw new Exception("Nullable CheckBox binding lost its initial state");
+    }
+    selection = true;
+    model.NotifyPropertyChanged("Selection");
+    if (box.IsChecked != true)
+    {
+        throw new Exception("Nullable CheckBox binding lost its updated state");
+    }
+}
+using (var parameterApp = new App(Renderer.Software, headless: true))
+using (var parameters = parameterApp.CreatePropertyModel().Add("Number", () => 42))
+{
+    parameterApp.LoadFleck("<Window xmlns='urn:sunfleck:v1'><Button Id='action' CommandParameter='{Binding Number}'/></Window>", parameters);
+    var action = new Sunfleck.Elements.Button(parameterApp.FindFleckNode("action"));
+    if (action.CommandParameter is not 42L)
+    {
+        throw new Exception("CommandParameter lost its integer binding");
+    }
+    foreach (object? parameter in new object?[] { "Open", true, 2.5, parameters, null })
+    {
+        action.CommandParameter = parameter;
+        if (!Equals(action.CommandParameter, parameter))
+        {
+            throw new Exception("CommandParameter changed type or value");
+        }
+    }
+    var single = new Sunfleck.Elements.DataGrid(parameterApp) { SelectedItem = null };
+    var multiple = new Sunfleck.Elements.DataGrid(parameterApp) { SelectedItems = null };
+    using var selected = parameterApp.CreatePropertyModel();
+    selected.ObserveTextCollection(new System.Collections.ObjectModel.ObservableCollection<string> { "one" });
+    multiple.SelectedItems = selected;
+    if (multiple.SelectedItems != selected)
+    {
+        throw new Exception("DataGrid.SelectedItems did not expose its selection model");
+    }
+    multiple.SelectedItems = null;
+    if (single.SelectedItem is not null || multiple.SelectedItems is not null)
+    {
+        throw new Exception("DataGrid selection could not be cleared");
+    }
+}
 var tabs = new Sunfleck.Elements.TabView(app);
 if (!tabs.IsEqualWidth)
 {

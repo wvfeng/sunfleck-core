@@ -228,7 +228,7 @@ public sealed partial class PropertyModel : IDisposable
 
     private static bool Supported(Type type)
         => ComponentValues.TypedKind(type) is not null || type == typeof(string) || type == typeof(bool) || type == typeof(Command) || StandardCommand(type) || IsModel(type) ||
-           type == typeof(byte) || type == typeof(short) || type == typeof(int) || type == typeof(long) ||
+           type == typeof(bool?) || type == typeof(byte) || type == typeof(short) || type == typeof(int) || type == typeof(long) ||
            type == typeof(ushort) || type == typeof(uint) || type == typeof(sbyte) ||
            type == typeof(float) || type == typeof(double);
 
@@ -270,6 +270,10 @@ public sealed partial class PropertyModel : IDisposable
                             break;
                         case Native.ValueKind.Bool:
                             value.Integer = (bool)result ? 1 : 0;
+                            break;
+                        case Native.ValueKind.Int when type == typeof(bool?):
+                            // The checkbox uses the integer Value slot for all three states.
+                            value.Integer = result switch { false => 0, true => 1, _ => 2 };
                             break;
                         case Native.ValueKind.Command:
                             if (StandardCommand(type))
@@ -326,6 +330,13 @@ public sealed partial class PropertyModel : IDisposable
                             ? App.ResolveComponentModel(value.Command) : App.ResolveComponentModel(value.Command).RowObject!,
                         Native.ValueKind.String => Marshal.PtrToStringUTF8(value.Text)!,
                         Native.ValueKind.Bool => value.Integer != 0,
+                        Native.ValueKind.Int when type == typeof(bool?) => value.Integer switch
+                        {
+                            0 => false,
+                            1 => true,
+                            2 => null!,
+                            _ => throw new ArgumentOutOfRangeException(nameof(value))
+                        },
                         Native.ValueKind.Double => Convert.ChangeType(value.Number, type, CultureInfo.InvariantCulture),
                         _ => Convert.ChangeType(value.Integer, type, CultureInfo.InvariantCulture)
                     };

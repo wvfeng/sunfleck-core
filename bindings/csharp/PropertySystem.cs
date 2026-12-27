@@ -143,7 +143,13 @@ public sealed partial class Node
     public void SetPropertyLayer(PropertyTarget property, ValuePrecedence precedence, object? value) {
         if (value is Command command) { App.CheckOwner(command.App); }
         if (value is PropertyModel model) { App.CheckOwner(model.App); }
-        var type = value?.GetType() ?? (property == PropertyTarget.Command ? typeof(Command) : property is PropertyTarget.DataContext or PropertyTarget.ItemsSource ? typeof(PropertyModel) : throw new ArgumentNullException(nameof(value)));
+        var type = value?.GetType() ?? (property switch
+        {
+            PropertyTarget.Command => typeof(Command),
+            PropertyTarget.DataContext or PropertyTarget.ItemsSource or PropertyTarget.SelectedItem or
+                PropertyTarget.SelectedItems or PropertyTarget.CommandParameter => typeof(PropertyModel),
+            _ => throw new ArgumentNullException(nameof(value))
+        });
         using var encoded = new ComponentValues(value, type);
         SunfleckException.Check(Native.SetPropertyLayer(Handle, property, precedence, in encoded.Value));
         if (precedence == ValuePrecedence.Local)

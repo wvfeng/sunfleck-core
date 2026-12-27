@@ -64,7 +64,8 @@ struct Failure {
 // Boolean controls store Value as 0/1, whether set inline or by a style.
 std::string_view value_literal(ui_node_kind kind, std::string_view text)
 {
-    if (devtools::boolean_target(kind)) {
+    if (devtools::boolean_target(kind) || kind == UI_TREE_ITEM) {
+        if (devtools::three_values(kind) && text == "null") return "2";
         if (text == "true") return "1";
         if (text == "false") return "0";
     }
@@ -427,12 +428,17 @@ public:
                     auto& mode = key == "corner_mode" ? theme.shape.corner_mode :
                         key == "popup.child_corner_mode" ? theme.shape.popup_child_mode : theme.shape.card_child_mode;
                     if (!corners::parse(value, mode)) fail(UI_FLECK_VALUE, "Invalid corner mode");
-                } else if (key.starts_with("dock.") || key.starts_with("custom.")) {
+                } else if (const auto status = std::find(std::begin(status_color_keys), std::end(status_color_keys), key);
+                           status != std::end(status_color_keys) || key.starts_with("dock.") || key.starts_with("custom.")) {
                     if (value.size() == 7 && value.front() == '#') {
                         uint32_t rgb = 0; const auto parsed = std::from_chars(value.data() + 1, value.data() + value.size(), rgb, 16);
                         if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size()) { fail(UI_FLECK_VALUE, "Invalid theme color"); }
+                        if (status != std::end(status_color_keys)) {
+                            theme.shape.status_colors[status - std::begin(status_color_keys)] = rgb;
+                        }
                         theme.colors[key] = rgb;
                     } else {
+                        if (status != std::end(status_color_keys)) fail(UI_FLECK_VALUE, "Invalid status color");
                         const auto* metric = schema::find(schema::dock_metrics, key);
                         if (!metric) { fail(UI_FLECK_VALUE, "Unknown Dock metric"); }
                         const Attribute number_attribute{"Value", value, offset_};
@@ -1170,7 +1176,7 @@ private:
         Attribute property{}, value{};
         bool has_property = false, has_value = false;
         for (const auto& a : attributes()) {
-            if (a.name == "Property") { property = a; has_property = true; }
+            if (a.name == "Property") { property = a; property.value = properties::canonical_name(kind,a.value); has_property = true; }
             else if (a.name == "Value") { value = a; has_value = true; }
             else fail(UI_FLECK_ATTRIBUTE, "Unknown Setter attribute");
         }
@@ -1201,7 +1207,7 @@ private:
     {
         std::string condition, literal;
         for (const auto& a : attributes()) {
-            if (a.name == "Property") condition = a.value;
+            if (a.name == "Property") condition = properties::canonical_name(kind,a.value);
             else if (a.name == "Value") literal = a.value;
             else throw Failure{a.offset,UI_FLECK_ATTRIBUTE,"Unknown trigger condition attribute"};
         }
@@ -1580,6 +1586,7 @@ private:
         for (auto a : attrs) {
             if (a.name == "xmlns" || a.name.starts_with("xmlns:")) { continue; }
             node.location.attributes.push_back({std::string(a.name), source_index_.span(a.offset, a.length), source_index_.span(a.value_offset, a.value_length)});
+            a.name = properties::canonical_name(node.kind, a.name);
             if ((custom || fleck::supports_template(node.kind)) && a.name == "Template") {
                 auto qualified = qualify(a.value);
                 node.template_namespace = qualified.first; node.template_name = qualified.second; continue;
@@ -1775,7 +1782,7 @@ private:
             } else if (node.kind == UI_DOCK_SPLIT && a.name == "Ratio") {
                 node.value = number(a, 1, 99); node.has_value = true;
             } else if ((container && (a.name == "Spacing" || a.name == "Padding")) ||
-                       (node.kind == UI_TOGGLE_BUTTON && a.name == "Padding")) {
+                       ((node.kind == UI_TOGGLE_BUTTON || node.kind == UI_CHECK_BOX) && a.name == "Padding")) {
                 const bool spacing=a.name=="Spacing";
                 ui_binding_value value{};
                 if (spacing && a.value=="Theme") { value.kind=UI_VALUE_DOUBLE; value.number=-1; }
@@ -1806,6 +1813,8 @@ private:
                 if (parsed.ec != std::errc{} || parsed.ptr != end) {
                     throw Failure{a.offset, UI_FLECK_VALUE, "Expected an unsigned integer"};
                 }
+                if ((devtools::boolean_target(node.kind) || node.kind == UI_TREE_ITEM) && node.value > devtools::value_maximum(node.kind))
+                    throw Failure{a.offset, UI_FLECK_VALUE, "Invalid toggle state"};
                 node.has_value = true;
             } else if (a.name == "Height") {
                 ui_binding_value height{};
@@ -1841,6 +1850,29 @@ private:
                     node.properties.emplace(".DynamicStyle." + property, key);
                 } else node.properties.emplace(".Style." + property, value);
             }
+        }
+        // Resolve dependencies before Value, regardless of the order of XML attributes.
+        if (is_selector(node.kind) || devtools::range_control(node.kind)) {
+            const auto priority = [](const Binding& binding) {
+                switch (binding.property) {
+                case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_MAXIMUM: return 0;
+                case UI_PROPERTY_MINIMUM: return 1;
+                case UI_PROPERTY_VALUE: case UI_PROPERTY_SELECTED_ITEM: return 3;
+                default: return 2;
+                }
+            };
+            std::stable_sort(node.bindings.begin(),node.bindings.end(),[&](const auto& a, const auto& b) {
+                return priority(a) < priority(b);
+            });
+        }
+        if (devtools::range_control(node.kind)) {
+            const auto limit = [&](const char* name, unsigned fallback) {
+                auto it = node.properties.find(name);
+                return it == node.properties.end() ? fallback : static_cast<unsigned>(number({name, it->second, node.offset}, 0, INT32_MAX));
+            };
+            const auto lo = limit("Minimum",0), hi = limit("Maximum",100);
+            if (lo > hi || (node.has_value && (node.value < lo || node.value > hi)))
+                throw Failure{node.offset,UI_FLECK_VALUE,"Expected Minimum <= Value <= Maximum"};
         }
         const bool new_command = std::any_of(node.bindings.begin(), node.bindings.end(), [](const auto& b) { return b.property == UI_PROPERTY_COMMAND; });
         if (!visual_layout::valid(node.layout)) { throw Failure{node.offset, UI_FLECK_VALUE, "Minimum size cannot exceed maximum size"}; }
@@ -1891,11 +1923,14 @@ private:
                 // In MSVC Debug their combined frame can exhaust a 1 MiB stack before depth 64.
                 const auto parse_property = [&]() -> bool {
                     ui_property bound_property;
-                    if (properties::find(key,bound_property) && devtools::attribute_allowed(node.kind,key)) {
+                    const auto target_name = properties::canonical_name(node.kind,key);
+                    if (properties::find(target_name,bound_property) && devtools::attribute_allowed(node.kind,key)) {
                         const auto before = offset_;
                         whitespace(); expect(">"); trivia();
                         if (input_.substr(offset_).starts_with("<MultiBinding")) {
-                            if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& attr){return attr.name==key;}))
+                            if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& attr){
+                                    return properties::canonical_name(node.kind,attr.name)==target_name;
+                                }))
                                 fail(UI_FLECK_ATTRIBUTE,"Duplicate bound property");
                             open_tag(); if (name()!="MultiBinding") fail(UI_FLECK_ELEMENT,"Expected MultiBinding");
                             const auto attrs=attributes();

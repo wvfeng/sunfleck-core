@@ -54,6 +54,9 @@ bool numeric_target(ui_node_kind kind);
 bool boolean_target(ui_node_kind kind);
 bool indexed(ui_node_kind kind);
 bool numeric(ui_node_kind kind);
+inline bool range_control(ui_node_kind kind) { return kind == UI_SLIDER || kind == UI_SPIN_BOX || kind == UI_PROGRESS_BAR; }
+inline bool three_values(ui_node_kind kind) { return kind == UI_CHECK_BOX || kind == UI_TOGGLE_BUTTON; }
+inline unsigned value_maximum(ui_node_kind kind) { return three_values(kind) ? 2u : numeric(kind) ? 100u : 1u; }
 bool has_value(ui_node_kind kind);
 bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child);
 bool attribute_allowed(ui_node_kind kind, std::string_view name);

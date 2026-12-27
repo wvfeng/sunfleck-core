@@ -1,4 +1,5 @@
 #include "ui_tree.h"
+#include "control_glyphs.h"
 #include "fluent_icons.h"
 #include <numeric>
 #include "dwrite_text.h"
@@ -91,8 +92,7 @@ void rounded(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color
 
 void tree_chevron(std::vector<FillRectCommand>& commands, Rect area, Rect clip, Color color, ui_expand_direction direction)
 {
-    const double size = area.right - area.left;
-    std::array<std::array<double, 2>, 3> points{{{0.25, 0.375}, {0.5, 0.625}, {0.75, 0.375}}};
+    control_glyphs::StrokePoints points{{{0.25, 0.375}, {0.5, 0.625}, {0.75, 0.375}}};
     for (auto& [x, y] : points) {
         switch (direction) {
         case UI_EXPAND_UP: y = 1 - y; break;
@@ -101,30 +101,7 @@ void tree_chevron(std::vector<FillRectCommand>& commands, Rect area, Rect clip, 
         default: break;
         }
     }
-    const double radius = size / 24.0;
-    for (int y = area.top; y < area.bottom; ++y) {
-        for (int x = area.left; x < area.right; ++x) {
-            unsigned covered = 0;
-            for (unsigned sample = 0; sample < 16; ++sample) {
-                const double sx = x - area.left + (sample % 4 + 0.5) / 4;
-                const double sy = y - area.top + (sample / 4 + 0.5) / 4;
-                bool inside = false;
-                for (unsigned segment = 0; segment < 2; ++segment) {
-                    const double ax = points[segment][0] * size, ay = points[segment][1] * size;
-                    const double dx = (points[segment + 1][0] - points[segment][0]) * size;
-                    const double dy = (points[segment + 1][1] - points[segment][1]) * size;
-                    const double t = std::clamp(((sx - ax) * dx + (sy - ay) * dy) / (dx * dx + dy * dy), 0.0, 1.0);
-                    inside |= std::hypot(sx - ax - t * dx, sy - ay - t * dy) <= radius;
-                }
-                covered += inside;
-            }
-            if (covered) {
-                auto pixel = color;
-                pixel[3] = static_cast<std::uint8_t>((color[3] * covered + 8) / 16);
-                fill(commands, {x, y, x + 1, y + 1}, clip, pixel);
-            }
-        }
-    }
+    control_glyphs::polyline(commands, area, clip, color, points, 1. / 24);
 }
 
 struct Painter {
@@ -240,7 +217,8 @@ struct Painter {
             old.value != value || old.expanded != node.expanded || old.image != image_slot ||
             old.button_content != button_content(node) || old.component != bool(node.component) || old.kind != node.kind || old.visibility != node.visibility ||
             old.dock != node.dock || old.dpi != dpi || old.gap != style.gap || old.control_height != style.control_height ||
-            old.toggle_height != shape.toggle.height || old.glass != shape.glass || old.font_revision != text_resource_revision;
+            old.toggle_height != shape.toggle.height || old.toggle_width != shape.toggle.width ||
+            old.glass != shape.glass || old.font_revision != text_resource_revision;
         if (changed || alignment_changed) {
             old.equal_width = node.equal_width; old.always_overflow = always_overflow;
             old.font = node.resolved_font;
@@ -251,7 +229,8 @@ struct Painter {
             old.expanded = node.expanded; old.image = image_slot; old.component = bool(node.component); old.button_content = button_content(node);
             old.visibility = node.visibility; old.kind = node.kind; old.parent_kind = parent; old.dock = node.dock;
             old.dpi = dpi; old.gap = style.gap; old.control_height = style.control_height;
-            old.toggle_height = shape.toggle.height; old.glass = shape.glass; old.font_revision = text_resource_revision;
+            old.toggle_height = shape.toggle.height; old.toggle_width = shape.toggle.width;
+            old.glass = shape.glass; old.font_revision = text_resource_revision;
             cache.initialized = true;
         }
         for (auto* child : node.children) changed = prepare_layout(*child) || changed;
@@ -303,14 +282,18 @@ struct Painter {
         }
     };
 
+    static bool has_padding(const ui_node& node) {
+        const auto slot = node.property_slots.find(UI_PROPERTY_PADDING);
+        return node.padding != 0 || node.local_properties.test(UI_PROPERTY_PADDING) ||
+            (slot != node.property_slots.end() && !slot->second.values.empty());
+    }
+
     ButtonMetrics button_metrics(const ui_node& node) const {
         const bool compact = style.control_height <= 28;
         const auto* child = node.layout_children.empty() ? nullptr : node.layout_children.front();
         const bool icon = (!node.icon_name.empty() && node.display_text().empty()) ||
             (child && (child->kind == UI_IMAGE || child->kind == UI_ICON));
-        const auto slot = node.property_slots.find(UI_PROPERTY_PADDING);
-        const bool specified = node.padding != 0 || node.local_properties.test(UI_PROPERTY_PADDING) ||
-            (slot != node.property_slots.end() && !slot->second.values.empty());
+        const bool specified = has_padding(node);
         const double x = icon ? (compact ? 6 : 8) : (compact ? 8 : 12);
         return {scaled(icon ? style.control_height : compact ? 56 : 64),
                 scaled(specified ? node.padding : x), scaled(specified ? node.padding : compact ? 2 : 4)};
@@ -318,11 +301,36 @@ struct Painter {
 
     int icon_dip() const { return style.control_height <= 28 ? 16 : 20; }
 
-    double command_width(const ui_node& node) const {
-        if (node.display_text().empty()) return px(icon_dip());
+    int indicator_width(const ui_node& node, int height) const {
+        const int dip = node.kind == UI_SWITCH ? shape.toggle.width :
+                        node.kind == UI_RADIO_BUTTON ? 20 : node.kind == UI_SPINNER ? 32 : 18;
+        return control_metric(dip, dpi, node.height >= 0, height);
+    }
+
+    int indicator_padding(const ui_node& node) const {
+        return node.kind == UI_CHECK_BOX && has_padding(node) ? int(std::round(scaled(node.padding))) : gap();
+    }
+
+    double label_width(const ui_node& node) const {
         auto& advance = node.layout_cache.command_text_width;
         if (advance < 0) advance = std::ceil(metric_width(node.display_text().c_str(), dpi));
-        return px(icon_dip()) + px(icon_dip() == 16 ? 4 : 6) + advance;
+        return advance;
+    }
+
+    int fit_indicator(const ui_node& node, int target, int available) const {
+        const int width = std::min(target, available);
+        if (node.height < 0 || node.display_text().empty()) return width;
+        // Growing a mark in a narrow row must not swallow the label. Keep at
+        // least the theme's normal mark and let the regular text trim apply.
+        const int normal = indicator_width(node, px(36));
+        if (width <= normal) return width;
+        const int spare = available - 2 * indicator_padding(node) - gap();
+        return std::clamp(spare - int(std::min(label_width(node), double(available))), normal, width);
+    }
+
+    double command_width(const ui_node& node) const {
+        if (node.display_text().empty()) return px(icon_dip());
+        return px(icon_dip()) + px(icon_dip() == 16 ? 4 : 6) + label_width(node);
     }
 
     double command_height(const ui_node& node) const {
@@ -913,7 +921,6 @@ struct Painter {
             if (node.kind == UI_ICON && !node.icon_name.empty()) return scaled(icon_dip());
             if (node.kind == UI_IMAGE || node.kind == UI_ICON)
                 return scaled(button_content(node) ? (style.control_height <= 28 ? 16 : 20) : 40);
-            if (node.kind == UI_SPINNER) return scaled(32);
             if (node.kind == UI_INFO_BAR) return metric_width(node.display_text().c_str(), dpi) + scaled(52);
 #ifdef _WIN32
             if (node.kind == UI_TEXT_BOX && node.text.size() > TextPages::page_size)
@@ -931,6 +938,15 @@ struct Painter {
             if (node.kind == UI_LABEL)
                 return button_content(node) ? std::ceil(metric_width(node.display_text().c_str(),dpi)) :
                     std::ceil(metric_width(node.display_text().c_str(), dpi)) + 2*gap();
+            if (node.kind == UI_CHECK_BOX || node.kind == UI_RADIO_BUTTON ||
+                node.kind == UI_SWITCH || node.kind == UI_SPINNER) {
+                const auto height = std::clamp(node.height, node.layout.min_height, node.layout.max_height);
+                const auto side = indicator_width(node, int(std::round(scaled(height))));
+                if (node.kind == UI_SPINNER) return side;
+                const auto& text = node.display_text();
+                return std::max(scaled(96), side + 2*indicator_padding(node) +
+                    (text.empty() ? 0. : gap() + label_width(node)));
+            }
             return std::max(scaled(96), metric_width(node.display_text().c_str(), dpi) + scaled(20));
         }
         const double spacing = node.spacing < 0 ? default_gap(node) : scaled(node.spacing);
@@ -1223,7 +1239,7 @@ struct Painter {
         return radii;
     }
 
-    corners::Result resolve(const ui_node& node, Rect area, int base, bool overlay = false) const {
+    corners::Result resolve(const ui_node& node, Rect area, double base, bool overlay = false) const {
         corners::Result result;
         result.base = base;
         result.radius.fill(base);
@@ -1299,7 +1315,13 @@ struct Painter {
 
     void outlined(const ui_node& node, Rect area, Rect clip, Color background, Pixels radii) {
         const int stroke = px(1);
-        drawing::rounded(commands, area, clip, color(node, UI_THEME_DIVIDER), radii);
+        auto edge = color(node, UI_THEME_DIVIDER);
+        if (!node.is_enabled()) {
+            if (!shape.high_contrast) edge = tint(edge, background, 54);
+        } else if (&node == pressed || &node == hovered) {
+            edge = &node == pressed ? color(node, UI_THEME_FOCUS) : color(node, UI_THEME_PRIMARY);
+        }
+        drawing::rounded(commands, area, clip, edge, radii);
         drawing::rounded(commands, inset(area, stroke), clip, background, inset_radii(radii, stroke));
     }
 
@@ -1350,7 +1372,10 @@ struct Painter {
             const auto surface = tint(face, toward, amount);
             return {surface, surface, specified ? custom : ink, ink, true};
         }
-        if (checked) return {tint(token(UI_THEME_SELECTED), text, amount), accent, specified ? custom : text, accent};
+        if (checked) {
+            const auto face = node.value == 2 ? tint(token(UI_THEME_CONTROL), token(UI_THEME_SELECTED), 45) : token(UI_THEME_SELECTED);
+            return {tint(face, text, amount), accent, specified ? custom : text, accent};
+        }
         if (quiet) {
             const bool transparent = role == "Transparent";
             Color surface = text;
@@ -1383,17 +1408,26 @@ struct Painter {
         auto area=initial_area;
         TextFormatScope font_scope(node.resolved_font);
         InlineTextScope runs_scope(node.resolved_runs);
-        const bool show_focus = keyboard_focus && &node == focus;
-        const Color ink = color(node, node.is_enabled() ? UI_THEME_TEXT : UI_THEME_DIVIDER);
-        const Color blue = color(node, UI_THEME_PRIMARY);
-        const Color track = color(node, UI_THEME_CONTROL);
+        const bool enabled = node.is_enabled();
+        const bool show_focus = enabled && keyboard_focus && &node == focus;
+        const bool over = enabled && &node == hovered;
+        const bool down = enabled && &node == pressed;
+        const Color ink = color(node, enabled ? UI_THEME_TEXT : UI_THEME_DIVIDER);
+        const Color base = color(node, UI_THEME_CONTROL);
+        const Color divider = color(node, UI_THEME_DIVIDER);
+        const Color track = enabled || shape.high_contrast ? base : tint(base, divider, 11);
+        const Color primary = color(node, UI_THEME_PRIMARY);
+        const Color blue = enabled ? primary : divider;
+        const Color on_accent = enabled ? color(node, UI_THEME_ON_PRIMARY) : base;
+        const Color border_ink = enabled || shape.high_contrast ? divider : tint(base, divider, 54);
+        const Color accent = shape.high_contrast ? blue : tint(blue, on_accent, down ? 18 : over ? 9 : 0);
         const Color selected = color(node, UI_THEME_SELECTED);
         const bool disabled_button = !node.is_enabled() || (node.action_busy() && (is_button(node.kind) || node.kind == UI_HYPERLINK));
         const bool glass_bar = shape.glass && node.parent && (node.parent->kind == UI_TOOL_BAR || node.parent->kind == UI_MENU_BAR);
         const bool glass_navigation_item = shape.glass && node.kind == UI_TAB_ITEM &&
             node.parent && node.parent->kind == UI_NAVIGATION_VIEW;
         Pixels radii{};
-        if (corners::supported(node.kind)) {
+        if (corners::supported(node.kind) && node.kind != UI_CHECK_BOX) {
             node.painted_corners = resolve(node, area, is_button(node.kind) ? shape.button_radius : shape.input_radius);
             radii = pixels(node.painted_corners.radius);
         } else radii.fill(px(shape.input_radius));
@@ -1488,7 +1522,11 @@ struct Painter {
             // Keep the checked indicator independent of hover, focus and busy state.
             if (checked && area.bottom-area.top >= px(12) && area.right-area.left >= px(16)) {
                 const auto cx = area.left + (area.right-area.left)/2;
-                fill(commands, {cx-px(6),area.bottom-px(5),cx+px(6),area.bottom-px(3)}, clip, paint.marker);
+                if (node.value == 2) {
+                    rounded(commands, {cx-px(4),area.bottom-px(6),cx+px(4),area.bottom-px(3)}, clip, paint.marker, px(2));
+                } else {
+                    fill(commands, {cx-px(6),area.bottom-px(5),cx+px(6),area.bottom-px(3)}, clip, paint.marker);
+                }
             }
             if (node.kind == UI_BUTTON && !node.layout_children.empty()) return;
             label = button_metrics(node).inner(logical_area);
@@ -1505,39 +1543,37 @@ struct Painter {
             append_text(commands, label, clip, disabled_button ? ink : blue, dpi, node.text.c_str(), true);
             return;
         case UI_INFO_BAR: {
-            auto accent = blue;
-            if (node.severity == UI_INFO_SUCCESS) accent = {21,128,91,255};
-            if (node.severity == UI_INFO_WARNING) accent = {172,91,8,255};
-            if (node.severity == UI_INFO_ERROR) accent = {192,52,63,255};
-            if (!node.is_enabled()) accent = ink;
+            auto status = blue;
+            auto glyph = on_accent;
+            if (enabled && !shape.high_contrast && node.severity != UI_INFO_INFORMATION) {
+                // Adapt the semantic hues to the current palette, unless a theme
+                // supplies exact colors. Pick contrasting ink for custom colors.
+                constexpr std::uint32_t light[]{0x157755, 0xa45a05, 0xb62c42};
+                constexpr std::uint32_t dark[]{0x60d7aa, 0xffbf60, 0xff9a9b};
+                const auto index = node.severity - UI_INFO_SUCCESS;
+                const auto override_color = shape.status_colors[index];
+                const bool dark_surface = track[0] + track[1] + track[2] < 382;
+                status = override_color <= 0xffffff ? theme_rgb(override_color)
+                    : tint(theme_rgb((dark_surface ? dark : light)[index]), primary, 8);
+                glyph = status[0] * 299 + status[1] * 587 + status[2] * 114 >= 135000
+                    ? theme_rgb(0x121212) : theme_rgb(0xffffff);
+            }
             const int radius = px(shape.input_radius);
-            rounded(commands, area, clip, tint(track, accent, 24), radius);
-            rounded(commands, inset(area, px(1)), clip, tint(track, accent, 7), std::max(0, radius - px(1)));
+            rounded(commands, area, clip, shape.high_contrast ? status : tint(track, status, 32), radius);
+            rounded(commands, inset(area, px(1)), clip, shape.high_contrast ? track : tint(track, status, 9),
+                    std::max(0, radius - px(1)));
             const int cx = area.left + px(20), cy = std::min(area.top + px(21), (area.top + area.bottom) / 2);
-            const auto glyph = node.severity == UI_INFO_INFORMATION || !node.is_enabled()
-                ? color(node, UI_THEME_ON_PRIMARY) : Color{255,255,255,255};
-            rounded(commands, {cx-px(9),cy-px(9),cx+px(9),cy+px(9)}, clip, accent, px(9));
+            const Rect badge{cx-px(9), cy-px(9), cx+px(9), cy+px(9)};
+            rounded(commands, badge, clip, status, px(9));
             if (node.severity == UI_INFO_INFORMATION || node.severity == UI_INFO_WARNING) {
                 const int sign = node.severity == UI_INFO_INFORMATION ? 1 : -1;
                 const int dot = cy - sign*px(4), stem = cy + sign*px(2);
                 rounded(commands, {cx-px(1),dot-px(1),cx+px(1),dot+px(1)}, clip, glyph, px(1));
-                fill(commands, {cx-px(1),stem-px(3),cx+px(1),stem+px(3)}, clip, glyph);
+                rounded(commands, {cx-px(1),stem-px(3),cx+px(1),stem+px(3)}, clip, glyph, px(1));
+            } else if (node.severity == UI_INFO_SUCCESS) {
+                control_glyphs::check(commands, badge, clip, glyph);
             } else {
-                const auto stroke = [&](int x1,int y1,int x2,int y2) {
-                    const int steps = std::max(1,px(std::max(std::abs(x2-x1),std::abs(y2-y1))));
-                    for (int i=0; i<=steps; ++i) {
-                        const int x=cx+px(x1)+(px(x2)-px(x1))*i/steps;
-                        const int y=cy+px(y1)+(px(y2)-px(y1))*i/steps;
-                        rounded(commands, {x-px(1),y-px(1),x+px(1),y+px(1)},clip,glyph,px(1));
-                    }
-                };
-                if (node.severity == UI_INFO_SUCCESS) {
-                    stroke(-4,0,-1,3);
-                    stroke(-1,3,4,-3);
-                } else {
-                    stroke(-3,-3,3,3);
-                    stroke(3,-3,-3,3);
-                }
+                control_glyphs::cross(commands, inset(badge, px(4)), clip, glyph);
             }
             label = {area.left + px(40), area.top + px(10), area.right - px(12), area.bottom - px(4)};
             if (label.right > label.left)
@@ -1545,17 +1581,18 @@ struct Painter {
             return;
         }
         case UI_SPINNER: {
-            const int size = std::min({area.right-area.left, area.bottom-area.top, px(32)});
-            if (size < 8) return;
+            const int row = area.bottom - area.top;
+            const int size = std::min({area.right-area.left, row, indicator_width(node, row)});
+            if (size < 4) return;
             const int cx = (area.left+area.right)/2, cy = (area.top+area.bottom)/2;
             const int r = std::max(1, size/10);
-            const double orbit = size*0.5-r-1;
+            const double orbit = size*0.5-r;
             for (int i = 0; i < 8; ++i) {
                 const double angle = i * 0.7853981633974483;
                 const int x = cx + int(std::round(orbit * std::sin(angle)));
                 const int y = cy - int(std::round(orbit * std::cos(angle)));
                 const int age = (node.value + 8 - i) % 8;
-                const auto dot = tint(track, node.is_enabled() ? blue : ink, 100 - age * 11);
+                const auto dot = tint(track, blue, 100 - age * 11);
                 rounded(commands, {x-r, y-r, x+r, y+r}, clip, dot, r);
             }
             return;
@@ -1564,13 +1601,14 @@ struct Painter {
             outlined(node, area, clip, track, radii);
             const int third = (area.right - area.left) / 3;
             const int cy = (area.top + area.bottom) / 2;
-            const int half = std::min({px(6), third / 4, (area.bottom - area.top) / 4});
-            const int pen = std::max(1,px(2));
+            const int half = std::min({control_metric(6, dpi, node.height >= 0, area.bottom - area.top),
+                                       third / 4, (area.bottom - area.top) / 4});
+            const int pen = std::max(1, (half + 1) / 3);
             for (bool plus : {false,true}) {
                 const int cx = plus ? area.right - third / 2 : area.left + third / 2;
                 const int edge = plus ? area.right - third : area.left + third;
-                const bool enabled = node.is_enabled() && (plus ? node.value < 100 : node.value > 0);
-                const auto symbol = enabled ? blue : tint(track, ink, 35);
+                const bool available = enabled && (plus ? node.value < node.maximum : node.value > node.minimum);
+                const auto symbol = available ? accent : tint(track, ink, 35);
                 const auto bounds = intersect(area,clip);
                 fill(commands, {edge,cy-half*3/2,edge+px(1),cy+half*3/2},bounds,tint(track,ink,22));
                 fill(commands, {cx-half,cy-pen/2,cx+half,cy-pen/2+pen},bounds,symbol);
@@ -1628,12 +1666,12 @@ struct Painter {
             const auto button = node.clear_button_hit;
             if (button.right > button.left) {
                 const int cx = (button.left + button.right)/2, cy = (button.top + button.bottom)/2;
-                const auto icon = node.clearing_text || (&node == hovered && node.is_enabled()) ? blue : tint(track, ink, 68);
-                rounded(commands, {cx-px(8),cy-px(8),cx+px(8),cy+px(8)}, clip, icon, px(8));
-                for (int i = -px(3); i <= px(3); ++i) {
-                    for (int dy : {i, -i})
-                        fill(commands, {cx+i-px(1),cy+dy-px(1),cx+i+px(1),cy+dy+px(1)}, clip, track);
-                }
+                const bool active = node.clearing_text || over;
+                const auto badge = active ? accent : tint(track, ink, 68);
+                rounded(commands, {cx-px(8),cy-px(8),cx+px(8),cy+px(8)}, clip, badge, px(8));
+                const int radius = px(5);
+                control_glyphs::cross(commands, {cx-radius, cy-radius, cx+radius, cy+radius},
+                                      clip, active ? on_accent : track);
                 clip.right = std::min(clip.right, button.left);
             }
             if (displayed.empty() && !node.placeholder_text.empty() && !(hosted && hosted->composing))
@@ -1744,110 +1782,146 @@ struct Painter {
             outlined(node, area, clip, track, radii);
             const int center_x = area.right - gap() - px(5);
             const int center_y = (area.top + area.bottom) / 2;
-            const int step = px(1);
-            for (int row = 0; row < 4; ++row) {
-                const int left = center_x - (4 - row) * step;
-                const int right = center_x + (4 - row) * step;
-                const int y = center_y + (row - 2) * step;
-                fill(commands, {left, y, left + 2 * step, y + step}, clip, ink);
-                fill(commands, {right - step, y, right + step, y + step}, clip, ink);
-            }
+            const int half = px(10);
+            tree_chevron(commands, {center_x-half, center_y-half, center_x+half, center_y+half},
+                         intersect(area, clip), over || down || node.expanded ? accent : ink,
+                         node.expanded ? UI_EXPAND_UP : UI_EXPAND_DOWN);
             label.right = center_x - px(8);
             if (node.value < node.children.size() && node.children[node.value]->selection_visual()) return;
-            if ((!node.parent || node.parent->kind != UI_MENU_BAR) && node.value < node.children.size() && node.children[node.value]->visibility != UI_COLLAPSED) {
-                if (node.kind == UI_BUTTON && !node.layout_children.empty()) return;
-            if (glass_bar) { append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, node.children[node.value]->text.c_str()); }
-                else { append_text(commands, label, clip, ink, dpi, node.children[node.value]->text.c_str()); }
-            } else {
-                if (node.kind == UI_BUTTON && !node.layout_children.empty()) return;
-            if (glass_bar) { append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, node.text.c_str()); }
-                else { append_text(commands, label, clip, ink, dpi, node.text.c_str()); }
-            }
+            const bool show_item = (!node.parent || node.parent->kind != UI_MENU_BAR) &&
+                node.value < node.children.size() && node.children[node.value]->visibility != UI_COLLAPSED;
+            const auto* caption = show_item ? node.children[node.value]->text.c_str() : node.text.c_str();
+            if (glass_bar) append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, caption);
+            else append_text(commands, label, clip, ink, dpi, caption);
             return;
         }
         case UI_SWITCH: {
             const auto& toggle = shape.toggle;
-            const int height = px(toggle.height);
-            const int width = px(toggle.width);
-            const int left = label.left;
+            const int row = area.bottom - area.top;
+            const int available = area.right - area.left;
+            const int target_width = indicator_width(node, row);
+            const int width = fit_indicator(node, target_width, available);
+            if (row <= 0 || width <= 0) return;
+            const auto metric = [&](int dip) {
+                const int natural = control_metric(dip, dpi, node.height >= 0, row);
+                return std::max(1, int((std::int64_t(natural) * width + target_width / 2) / target_width));
+            };
+            const int height = std::min(row, metric(toggle.height));
+            const int left = area.left + std::min(gap(), (available - width) / 2);
             const int top = (area.top + area.bottom - height) / 2;
             const Rect bounds{left, top, left + width, top + height};
-            const auto outline = color(node, UI_THEME_DIVIDER);
             if (show_focus) {
                 rounded(commands, inset(bounds, -px(2)), clip, color(node, UI_THEME_FOCUS), height / 2 + px(2));
             }
-            const int stroke = px(toggle.stroke);
-            const auto background = node.value ? blue : &node == hovered ? selected : track;
-            if (!node.value) {
-                rounded(commands, bounds, clip, outline, height / 2);
-            }
+            const int stroke = std::min(height / 2, metric(toggle.stroke));
+            const auto background = node.value ? accent : down ? tint(selected, divider, 12) : over ? selected : track;
+            if (!node.value) rounded(commands, bounds, clip, border_ink, height / 2);
             rounded(commands, node.value ? bounds : inset(bounds, stroke), clip, background,
-                    height / 2 - (node.value ? 0 : stroke));
-            const int diameter = px(&node == pressed ? toggle.pressed_thumb :
-                                    node.value ? toggle.on_thumb : toggle.off_thumb);
+                    std::max(0, height / 2 - (node.value ? 0 : stroke)));
+            const int diameter = std::min(height, metric(down ? toggle.pressed_thumb :
+                                          node.value ? toggle.on_thumb : toggle.off_thumb));
             const int thumb_top = top + (height - diameter) / 2;
-            const int margin = std::max(stroke, (height - diameter) / 2);
+            const int margin = std::min((width - diameter) / 2, std::max(stroke, (height - diameter) / 2));
             const int thumb_left = node.value ? bounds.right - margin - diameter : left + margin;
-            const Color thumb = toggle.light_thumb ? Color{255, 255, 255, 255} :
-                node.value ? color(node, UI_THEME_ON_PRIMARY) : outline;
+            const Color thumb = toggle.light_thumb && enabled && !shape.high_contrast
+                ? theme_rgb(0xffffff) : node.value ? on_accent : border_ink;
             rounded(commands, {thumb_left, thumb_top, thumb_left + diameter, thumb_top + diameter},
                     clip, thumb, diameter / 2);
-            label.left += width + gap();
+            label.left = bounds.right + gap();
             break;
         }
         case UI_CHECK_BOX:
         case UI_RADIO_BUTTON: {
             const bool radio = node.kind == UI_RADIO_BUTTON;
-            const int side = px(radio ? 20 : 18);
+            const int height = area.bottom - area.top;
+            const int width = area.right - area.left;
+            const int side = std::min(height, fit_indicator(node, indicator_width(node, height), width));
+            if (side <= 0) return;
             const int top = (area.top + area.bottom - side) / 2;
-            const int left = label.left;
+            const int padding = std::min(indicator_padding(node), (width - side) / 2);
+            const int left = area.left + padding;
             const Rect indicator{left, top, left + side, top + side};
-            const int radius = radio ? 10 : 3;
-            if (show_focus) {
-                surface(inset(indicator, -px(2)), clip, color(node, UI_THEME_FOCUS), radius + 2);
-            }
-            const auto background = &node == pressed || &node == hovered ? selected : track;
-            if (node.value && !radio) {
-                surface(indicator, clip, blue, radius);
-                const auto mark = color(node, UI_THEME_ON_PRIMARY);
-                for (int step = 0; step < 7; ++step) {
-                    const int x = left + px(5 + step);
-                    const int y = top + px(step < 3 ? 9 + step : 13 - step);
-                    fill(commands, {x, y, x + px(2), y + px(2)}, clip, mark);
-                }
+            if (radio) {
+                radii.fill(side / 2);
             } else {
-                surface(indicator, clip, node.value ? blue : color(node, UI_THEME_DIVIDER), radius);
-                surface(inset(indicator, px(radio ? 2 : 1)), clip, background, radius - 1);
+                node.painted_corners = resolve(node, indicator, side * 16. / dpi);
+                radii = pixels(node.painted_corners.radius);
+            }
+            if (show_focus) {
+                drawing::rounded(commands, inset(indicator, -px(2)), clip, color(node, UI_THEME_FOCUS),
+                                 inset_radii(radii, -px(2)), px(2));
+            }
+            const auto background = down ? tint(selected, divider, 12) : over ? selected : track;
+            const int border = radio ? std::max(1, (side + 5) / 10) : std::max(1, (side + 9) / 18);
+            const auto edge = down || over ? accent : border_ink;
+            if (radio) {
+                drawing::rounded(commands, indicator, clip, node.value ? accent : edge, radii);
+                drawing::rounded(commands, inset(indicator, border), clip, background, inset_radii(radii, border));
+                if (node.value) rounded(commands, inset(indicator, side / 4), clip, accent, side / 2);
+            } else {
+                const auto role = node.appearance;
+                const bool transparent = role == "Transparent" && !shape.high_contrast;
+                const bool quiet = transparent || role == "Subtle" || role == "Secondary";
+                const bool filled = node.value && (!quiet || shape.high_contrast);
+                const bool danger = role == "Danger" && enabled && !shape.high_contrast;
+                const auto danger_paint = danger ? button_paint(node, false) : ButtonPaint{};
+                const auto selected_color = danger ? danger_paint.face : accent;
+                const auto frame = node.value || danger || (enabled && role == "Primary") ? selected_color : edge;
+                if (filled) {
+                    drawing::rounded(commands, indicator, clip, selected_color, radii);
+                } else if (transparent && !over && !down) {
+                    drawing::rounded(commands, indicator, clip, frame, radii, border);
+                } else {
+                    const auto face = node.value && role == "Secondary" && enabled ? selected : background;
+                    drawing::rounded(commands, indicator, clip, frame, radii);
+                    drawing::rounded(commands, inset(indicator, border), clip, face, inset_radii(radii, border));
+                }
                 if (node.value) {
-                    surface(inset(indicator, px(5)), clip, blue, 5);
+                    const auto mark = danger ? danger_paint.marker : filled ? on_accent : accent;
+                    if (node.value == 1 && !node.icon_name.empty()) {
+                        icon(node.icon_name, inset(indicator, side / 10), clip, mark, &node, UI_STRETCH_UNIFORM);
+                    } else {
+                        control_glyphs::check(commands, indicator, clip, mark, node.value == 2);
+                    }
                 }
             }
-            label.left += side + gap();
+            label.left = indicator.right + gap();
+            label.right = area.right - padding;
             break;
         }
         case UI_SLIDER:
         case UI_PROGRESS_BAR: {
             const bool slider = node.kind == UI_SLIDER;
+            const int height = area.bottom - area.top;
+            const int width = area.right - area.left;
+            if (width < 2 || height < 2) return;
+            const bool explicit_height = node.height >= 0;
             const int y = (area.top + area.bottom) / 2;
-            const int half_track = px(slider ? 2 : 3);
-            const Rect bar{label.left, y - half_track, label.right, y + half_track};
-            const int end = bar.left + (bar.right - bar.left) * static_cast<int>(node.value) / 100;
-            rounded(commands, bar, clip, track, half_track);
-            rounded(commands, {bar.left, bar.top, end, bar.bottom}, clip, blue, half_track);
+            const int half_track = std::clamp(control_metric(slider ? 2 : 3, dpi, explicit_height, height), 1, height / 2);
+            const int padding = slider ? slider_padding(shape, style, dpi, explicit_height, width, height)
+                                       : std::min(gap(), (width - 1) / 2);
+            const Rect bar{area.left + padding, y - half_track, area.right - padding, y + half_track};
+            const auto fraction = node.maximum > node.minimum
+                ? (double(node.value) - node.minimum) / (node.maximum - node.minimum) : 0.;
+            const int end = bar.left + int((bar.right - bar.left) * std::clamp(fraction, 0., 1.));
+            const auto rail = shape.high_contrast ? divider : tint(track, divider, enabled ? 24 : 11);
+            rounded(commands, bar, clip, rail, half_track);
+            rounded(commands, {bar.left, bar.top, end, bar.bottom}, clip, accent, half_track);
             if (slider) {
                 if (show_focus) {
                     drawing::rounded(commands, area, clip, color(node, UI_THEME_FOCUS),
                                      px(shape.input_radius), px(2));
                 }
-                const int radius = px(shape.slider_thumb_radius);
+                const int radius = slider_radius(shape, dpi, explicit_height, width, height);
                 const Rect thumb{end - radius, y - radius, end + radius, y + radius};
-                if (show_focus || &node == hovered || node.dragging) {
+                if (show_focus || over || down || node.dragging) {
                     rounded(commands, inset(thumb, -px(2)), clip,
                             color(node, show_focus ? UI_THEME_FOCUS : UI_THEME_SELECTED), radius + px(2));
                 }
-                rounded(commands, thumb, clip, blue, radius);
-                if (shape.slider_ring) {
-                    rounded(commands, inset(thumb, px(3)), clip, color(node, UI_THEME_ON_PRIMARY), radius - px(3));
+                rounded(commands, thumb, clip, accent, radius);
+                const int ring = std::max(1, control_metric(3, dpi, explicit_height, height));
+                if (shape.slider_ring && radius > ring) {
+                    rounded(commands, inset(thumb, ring), clip, on_accent, radius - ring);
                 }
             }
             return;
@@ -2884,7 +2958,7 @@ struct Painter {
         // Only consider a live target in the final input scope. An explicit
         // anchored ToolTip owns its popup; this lightweight hint never takes input.
         if (!hovered || pressed || std::find(interactive.begin(), interactive.end(), hovered) == interactive.end() ||
-            !is_button(hovered->kind) || hovered->tool_tip.empty() || empty(hovered->visible))
+            hovered->tool_tip.empty() || empty(hovered->visible))
             return;
         for (const auto* popup : popups)
             if (popup->kind == UI_TOOLTIP && popup->anchor == hovered) return;
