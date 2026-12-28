@@ -1,6 +1,6 @@
 # Microsoft Fluent System Icons
 
-Sunfleck 1.3.1 内置 100 个 Regular 图标。[名称表](names.txt) 按 SDK 名称和上游文件名列出 101 个标识符。`Close` 与 `Dismiss` 共用图形。名称区分大小写。SDK 编译时已包含图标轮廓，应用可离线使用，无需安装字体或注册内置资源。
+Sunfleck 1.3.2 内置 100 个 Regular 图标。[名称表](names.txt) 按 SDK 名称和上游文件名列出 101 个标识符。`Close` 与 `Dismiss` 共用图形。名称区分大小写。SDK 编译时已包含图标轮廓，应用可离线使用，无需安装字体或注册内置资源。
 
 ## Fleck 用法
 

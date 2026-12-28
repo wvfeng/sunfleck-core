@@ -4,7 +4,9 @@
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.3.1 沿用 API v5 和 Fleck 资源 v16。普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
+SDK 1.3.2 沿用 API v5 和 Fleck 资源 v16。`Expander` 折叠时箭头指向标题文字，展开后指向内容。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
+
+普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。
 
 安装后的 `share/sunfleck/examples/command-bar.fleck` 演示内置图标、六种按钮外观、纯图标命令、分组、溢出和等宽 Flex。缩窄窗口或点击更多按钮可查看菜单。`commands.fleck` 保留不使用新属性的原有示例。两个示例只展示界面，应用可绑定自己的命令。
 
@@ -101,7 +103,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.3.1 CONFIG REQUIRED)
+find_package(Sunfleck 1.3.2 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)
