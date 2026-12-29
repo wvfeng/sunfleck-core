@@ -2,6 +2,15 @@
 
 Sunfleck 自有源码采用 [MIT](../LICENSE)。MIT 不替代外部依赖、操作系统字体及工具链的许可。
 
+## 跨仓库发布顺序
+
+各仓库可以独立发布，重大更新时再统一标签。发布前记录本次涉及的仓库、各自的标签和实际依赖的 Core SDK 标签。只推送计划内的仓库。
+
+1. 如果需要新版 Core，先推送 Core 源码，再推送对应的版本标签。记录标签指向的提交。
+2. **推送 Docs 或 DevTools 的源码和标签前，必须等待所依赖的 Core 构建成功。** 在 [Publish SDK](https://github.com/wvfeng/sunfleck-core/actions/workflows/release-sdk.yml) 中核对标签和提交，确认包括 `publish` 在内的工作流已成功，并在 [Core Releases](https://github.com/wvfeng/sunfleck-core/releases) 核对所需的 SDK 文件已经发布、可以下载。排队、构建中、失败或缺少产物时，暂停下游推送。
+3. Docs 核对站点使用的 Wasm SDK、桌面 `fleckc`、Makers 脚本和下载链接。DevTools 核对发布工作流的 `sdk_tag` 输入或 `SUNFLECK_SDK_TAG` 仓库变量。使用已发布的 Core 时，直接核验该版本的构建和产物，无需重发 Core。
+4. 逐仓推送下游源码，再推送各自的标签。跨仓库链接应使用目标仓库已发布的标签。Samples 当前按自身标签下载同名 Core SDK，单独发布前应先核对该标签是否有可用的 SDK。
+
 ## GitHub Releases
 
 推送 `v*` 标签会触发 SDK 构建。所有平台通过后，工作流将以下文件上传到同一标签的 GitHub Release 的 Assets 区域。[发布工作流](../.github/workflows/release-sdk.yml)
