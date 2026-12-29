@@ -10,6 +10,7 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dwmapi.h>
 #else
 #include "x11_test_window.h"
 #include <X11/Xlib.h>
@@ -239,15 +240,19 @@ int main(int argc, char** argv)
             POINT point{x, y}; ClientToScreen(main, &point);
             return SendMessageW(main, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y));
         };
-        const auto frame = docking::window_frame(dock_app_theme(app.nativeHandle()), 900, GetDpiForWindow(main));
-        CHECK(hit_at(100, frame.height / 2) == HTCAPTION); CHECK(hit_at(1, 1) == HTTOPLEFT);
-        CHECK(hit_at((frame.close.left + frame.close.right) / 2, frame.height / 2) == HTCLIENT);
         RECT client{}, outer{}; CHECK(GetClientRect(main, &client)); CHECK(GetWindowRect(main, &outer));
         CHECK(client.right == outer.right - outer.left && client.bottom == outer.bottom - outer.top);
+        UINT thickness{};
+        const bool native_border = SUCCEEDED(DwmGetWindowAttribute(main, 37, &thickness, sizeof(thickness))); // DWMWA_VISIBLE_FRAME_BORDER_THICKNESS
+        const auto frame = docking::window_frame(dock_app_theme(app.nativeHandle()), client.right, GetDpiForWindow(main), native_border);
+        CHECK(hit_at(100, frame.height / 2) == HTCAPTION); CHECK(hit_at(1, 1) == HTTOPLEFT);
+        CHECK(hit_at((frame.close.left + frame.close.right) / 2, frame.height / 2) == HTCLIENT);
         const int mx = (frame.maximize.left + frame.maximize.right) / 2, my = frame.height / 2;
         pointer(main, UI_POINTER_DOWN, mx, my); pointer(main, UI_POINTER_UP, mx, my); pump(); CHECK(IsZoomed(main));
         RECT maximized_client{}; CHECK(GetClientRect(main, &maximized_client));
-        const auto maximized_frame = docking::window_frame(dock_app_theme(app.nativeHandle()), maximized_client.right, GetDpiForWindow(main));
+        // With no resize grip or client-side outline, the top row belongs to the caption.
+        if (native_border) { CHECK(hit_at(100, 0) == HTCAPTION); }
+        const auto maximized_frame = docking::window_frame(dock_app_theme(app.nativeHandle()), maximized_client.right, GetDpiForWindow(main), native_border);
         const int rx = (maximized_frame.maximize.left + maximized_frame.maximize.right) / 2;
         pointer(main, UI_POINTER_DOWN, rx, my); pointer(main, UI_POINTER_UP, rx, my); pump(); CHECK(!IsZoomed(main));
         CHECK(GetWindowRect(main, &outer)); CHECK(outer.right - outer.left == client.right && outer.bottom - outer.top == client.bottom);
@@ -570,6 +575,15 @@ int main(int argc, char** argv)
         CHECK(dock_app_theme(app.nativeHandle()).shape == builtin_themes[UI_BUILTIN_MATERIAL_3].shape);
         CHECK(dock.save() == before_selection);
         editor.floatWindow(); pump(); const auto final_float = named("Sunfleck Dock"); CHECK(final_float);
+#ifdef _WIN32
+        constexpr DWORD corner_preference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
+        DWORD corner{};
+        if (SUCCEEDED(DwmGetWindowAttribute(main, corner_preference, &corner, sizeof(corner)))) {
+            CHECK(corner == 2); // DWMWCP_ROUND
+            CHECK(SUCCEEDED(DwmGetWindowAttribute(final_float, corner_preference, &corner, sizeof(corner))));
+            CHECK(corner == 2);
+        }
+#endif
         close_window(main); CHECK(app.poll(0) == UI_EXITED); CHECK(!exists(main)); CHECK(!exists(final_float));
 #ifdef _WIN32
         sunfleck::App reload(renderer);

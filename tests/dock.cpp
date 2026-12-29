@@ -281,7 +281,7 @@ void chrome_appearance()
                 const auto frame = docking::window_frame(dock_app_theme(f.app.nativeHandle()), width, 96);
                 REQUIRE(group.top >= frame.height); REQUIRE(frame.title.right == frame.minimize.left); REQUIRE(frame.maximize.right == frame.close.left);
                 REQUIRE(color(40, 3) == palette.colors[UI_THEME_PANEL]);
-                // Rounded client outline follows the native top corners.
+                // Headless surfaces keep the antialiased client outline.
                 REQUIRE(color(3, 2) != palette.colors[UI_THEME_DIVIDER]);
                 REQUIRE(color(3, 2) != palette.colors[UI_THEME_PANEL]);
                 REQUIRE(color(3, 2) == color(static_cast<int>(width) - 4, 2));
@@ -299,6 +299,38 @@ void chrome_appearance()
     uint32_t width = 0, height = 0; const auto* pixels = ui_app_pixels(f.app.nativeHandle(), &width, &height); REQUIRE(pixels);
     REQUIRE(pixels[(3 * width + 40) * 4] == 0x12);
     REQUIRE(docking::window_frame(dock_app_theme(f.app.nativeHandle()), width, 96).height == 42);
+}
+void native_window_border()
+{
+    Fixture f;
+    sunfleck::loadTheme(f.app, "<Theme Base='Fluent2'><Resource Key='dock.window_title.background' Value='#123456'/>"
+                               "<Resource Key='dock.window_title.border' Value='#987654'/></Theme>");
+    const auto& theme = dock_app_theme(f.app.nativeHandle());
+    constexpr int width = 600, height = 180;
+    for (const unsigned dpi : {96u, 120u, 144u, 192u}) {
+        for (const bool native : {false, true}) {
+            const auto frame = docking::window_frame(theme, width, dpi, native);
+            std::vector<FillRectCommand> commands;
+            docking::paint_window_frame(*f.dock.nativeHandle(), frame, width, height, dpi, "Dock", true, false,
+                                        UI_DOCK_PART_WINDOW_CLOSE, UI_DOCK_PART_COUNT, commands);
+            std::vector<uint8_t> pixels;
+            rasterize(pixels, width, height, commands);
+            const auto pixel = [&](int x, int y) {
+                const auto* p = pixels.data() + (y * width + x) * 4;
+                return std::array<uint8_t, 4>{p[0], p[1], p[2], p[3]};
+            };
+            if (native) {
+                REQUIRE(pixel(0, 0) == theme_rgb(0x123456));
+                REQUIRE(pixel(width - 1, 0) == theme_rgb(0xc42b1c));
+                REQUIRE(pixel(0, frame.height - 1) == theme_rgb(theme.palette.colors[UI_THEME_DIVIDER]));
+                REQUIRE(pixel(0, height / 2)[3] == 0);
+                REQUIRE(pixel(width / 2, height - 1)[3] == 0);
+            } else {
+                REQUIRE(pixel(width / 2, 0) == theme_rgb(0x987654));
+                REQUIRE(pixel(0, height / 2) == theme_rgb(0x987654));
+            }
+        }
+    }
 }
 void tab_close_buttons()
 {
@@ -764,6 +796,6 @@ void fleck_parity()
 }
 int main()
 {
-    try { model(); return_positions(); persistence(); partial_close(); drag(); tab_order(); chrome_and_menu(); direction_targets(); themes(); chrome_appearance(); tab_close_buttons(); glass_toolbar_layout(); floating_padding(); rotated_labels(); auto_hide_labels(); auto_hide_skins(); fleck_mixed_refresh(); fleck_item_type_refresh(); fleck_parity(); return 0; }
+    try { model(); return_positions(); persistence(); partial_close(); drag(); tab_order(); chrome_and_menu(); direction_targets(); themes(); chrome_appearance(); native_window_border(); tab_close_buttons(); glass_toolbar_layout(); floating_padding(); rotated_labels(); auto_hide_labels(); auto_hide_skins(); fleck_mixed_refresh(); fleck_item_type_refresh(); fleck_parity(); return 0; }
     catch (const std::exception& error) { std::fprintf(stderr, "%s\n", error.what()); return 1; }
 }

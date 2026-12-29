@@ -95,9 +95,10 @@ struct Skin { ui_dock_painter painter; void* context; };
 struct WindowFrame {
     layout::Rect title{}, minimize{}, maximize{}, close{};
     int height = 0, resize = 0;
+    bool native_border = false;
 };
-WindowFrame window_frame(const Theme& theme, int width, unsigned dpi);
-void paint_window_frame(ui_dock& dock, int width, int height, unsigned dpi, const char* title,
+WindowFrame window_frame(const Theme& theme, int width, unsigned dpi, bool native_border = false);
+void paint_window_frame(ui_dock& dock, const WindowFrame& frame, int width, int height, unsigned dpi, const char* title,
                         bool active, bool maximized, ui_dock_part hovered, ui_dock_part pressed,
                         std::vector<FillRectCommand>& commands);
 

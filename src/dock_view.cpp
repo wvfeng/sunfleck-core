@@ -531,22 +531,23 @@ struct Painter {
 };
 }
 
-WindowFrame window_frame(const Theme& theme, int width, unsigned dpi)
+WindowFrame window_frame(const Theme& theme, int width, unsigned dpi, bool native_border)
 {
     const auto px = [dpi](int value) { return static_cast<int>((value * dpi + 48) / 96); };
     const auto metric = theme.metrics.find("dock.window_title_height");
     const int height = px(metric == theme.metrics.end() ? std::max(32u, theme.palette.control_height) : std::max(28u, metric->second));
-    const int button = std::min(px(44), std::max(1, (width - 2) / 4));
-    const int right = std::max(1, width - 1);
-    return {{1, 1, right - 3 * button, height}, {right - 3 * button, 1, right - 2 * button, height},
-        {right - 2 * button, 1, right - button, height}, {right - button, 1, right, height}, height, px(6)};
+    // The compositor overlays its border on the client surface, including at fractional DPI.
+    const int inset = native_border ? 0 : 1;
+    const int button = std::min(px(44), std::max(1, (width - 2 * inset) / 4));
+    const int right = std::max(inset, width - inset);
+    return {{inset, inset, right - 3 * button, height}, {right - 3 * button, inset, right - 2 * button, height},
+        {right - 2 * button, inset, right - button, height}, {right - button, inset, right, height}, height, px(6), native_border};
 }
-void paint_window_frame(ui_dock& dock, int width, int height, unsigned dpi, const char* title,
+void paint_window_frame(ui_dock& dock, const WindowFrame& frame, int width, int height, unsigned dpi, const char* title,
                         bool active, bool maximized, ui_dock_part hovered, ui_dock_part pressed,
                         std::vector<FillRectCommand>& commands)
 {
     const auto& theme = dock_app_theme(dock.owner);
-    const auto frame = window_frame(theme, width, dpi);
     View view; view.dpi = dpi; view.area = {0, 0, width, height};
     Painter painter{dock, view, theme.palette, theme.shape, dock_app_theme(dock.owner), {&commands, {view.area}, dpi}, {}};
     painter.menu_label = title; painter.chrome_hover = hovered; painter.chrome_pressed = pressed; painter.window_maximized = maximized;
@@ -554,9 +555,11 @@ void paint_window_frame(ui_dock& dock, int width, int height, unsigned dpi, cons
     painter.part(UI_DOCK_PART_WINDOW_MINIMIZE, frame.minimize, nullptr, 0, false, false);
     painter.part(UI_DOCK_PART_WINDOW_MAXIMIZE, frame.maximize, nullptr, 0, false, false);
     painter.part(UI_DOCK_PART_WINDOW_CLOSE, frame.close, nullptr, 0, false, false);
-    const auto border = painter.color("dock.window_title.border", theme.palette.colors[active ? UI_THEME_PRIMARY : UI_THEME_DIVIDER]);
-    (void)ui_draw_stroke(&painter.draw, {0, 0, width, height}, border, painter.px(1), maximized ? 0 : painter.px(8));
-    fill(painter.draw, {1, frame.height - painter.px(1), width - 1, frame.height}, theme.palette.colors[UI_THEME_DIVIDER]);
+    if (!frame.native_border) {
+        const auto border = painter.color("dock.window_title.border", theme.palette.colors[active ? UI_THEME_PRIMARY : UI_THEME_DIVIDER]);
+        (void)ui_draw_stroke(&painter.draw, {0, 0, width, height}, border, painter.px(1), maximized ? 0 : painter.px(8));
+    }
+    fill(painter.draw, {frame.title.left, frame.height - painter.px(1), frame.close.right, frame.height}, theme.palette.colors[UI_THEME_DIVIDER]);
 }
 
 void paint(ui_dock& dock, unsigned window, layout::Rect area, layout::Rect clip, GalleryStyle style,

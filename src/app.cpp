@@ -180,6 +180,7 @@ struct ui_window_context {
     std::vector<FillRectCommand> hosted_commands;
 #ifdef _WIN32
     HWND window = nullptr;
+    std::optional<COLORREF> dwm_border_color;
     accessibility::Window accessibility_window;
     bool drop_registered = false, drop_attempted = false, drop_requested = false;
     POINT drag_origin{};
@@ -2074,6 +2075,27 @@ struct ui_app : ui_window_context, ui_window_session {
         }
     }
 
+#ifdef _WIN32
+    void sync_dwm_border()
+    {
+        // Keep building with pre-Windows 11 SDKs. A successful border request
+        // lets DWM own the outline even when it chooses square corners (Snap).
+        constexpr DWORD border_attribute = 34; // DWMWA_BORDER_COLOR
+        COLORREF color = 0xffffffff; // DWMWA_COLOR_DEFAULT
+        if (custom_frame && !contrast_colors && !theme_resource.colors.empty()) {
+            const auto it = theme_resource.colors.find("dock.window_title.border");
+            if (it != theme_resource.colors.end()) {
+                const auto rgb = it->second;
+                color = RGB(rgb >> 16, rgb >> 8, rgb);
+            }
+        }
+        if (dwm_border_color == color) { return; }
+        const auto result = DwmSetWindowAttribute(window, border_attribute, &color, sizeof(color));
+        if (custom_frame && SUCCEEDED(result)) { dwm_border_color = color; }
+        else { dwm_border_color.reset(); }
+    }
+#endif
+
     void sync_window_frame(bool initial = false)
     {
         const bool wanted = workspace != nullptr;
@@ -2083,12 +2105,10 @@ struct ui_app : ui_window_context, ui_window_session {
 #endif
         custom_frame = wanted;
 #ifdef _WIN32
-        // Match the rounded client border and avoid a second, differently colored
-        // DWM border at the corners. Older Windows versions ignore these hints.
         const DWORD corner = wanted ? 2 : 0; // DWMWCP_ROUND / DWMWCP_DEFAULT
-        const COLORREF border = wanted ? 0xfffffffe : 0xffffffff; // NONE / DEFAULT
         (void)DwmSetWindowAttribute(window, 33, &corner, sizeof(corner));
-        (void)DwmSetWindowAttribute(window, 34, &border, sizeof(border));
+        dwm_border_color.reset();
+        sync_dwm_border();
         SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 #elif defined(SUNFLECK_X11)
         unsigned long hints[] = {2, 0, wanted ? 0ul : 1ul, 0, 0};
@@ -2096,7 +2116,14 @@ struct ui_app : ui_window_context, ui_window_session {
         XChangeProperty(display, window, atom, atom, 32, PropModeReplace, reinterpret_cast<unsigned char*>(hints), 5); XFlush(display);
 #endif
     }
-    docking::WindowFrame window_frame() const { return docking::window_frame(theme_resource, width, dpi); }
+    docking::WindowFrame window_frame() const
+    {
+#ifdef _WIN32
+        return docking::window_frame(theme_resource, width, dpi, dwm_border_color.has_value());
+#else
+        return docking::window_frame(theme_resource, width, dpi);
+#endif
+    }
     ui_dock_part caption_part(int x, int y) const
     {
         if (!workspace || (hosted_input && !dock_window)) { return UI_DOCK_PART_COUNT; }
@@ -2349,13 +2376,18 @@ struct ui_app : ui_window_context, ui_window_session {
             && !window
 #endif
             ;
+#ifdef _WIN32
+        // Theme changes can also arrive during dispatch, before the next poll.
+        if (paint_caption && dwm_border_color) { sync_dwm_border(); }
+#endif
+        const auto frame = paint_caption ? window_frame() : docking::WindowFrame{};
         if (root) {
             const auto floating_padding = theme_resource.metrics.find("dock.floating_padding");
             const unsigned logical_padding = dock_window
                 ? (floating_padding == theme_resource.metrics.end() ? 4u : floating_padding->second)
                 : gallery_style.window_padding;
             const int padding = (logical_padding * dpi + 48) / 96;
-            const int caption = paint_caption ? window_frame().height : 0;
+            const int caption = frame.height;
             const auto clear = [&](const auto& self, ui_node& node) -> void {
 #ifdef _WIN32
                 // This walk includes the contents of the current floating
@@ -2436,7 +2468,7 @@ struct ui_app : ui_window_context, ui_window_session {
         }
         if (paint_caption) {
             const auto title = window_title_utf8 + (show_renderer ? (gpu ? " [GPU]" : " [CPU]") : "");
-            docking::paint_window_frame(*workspace, width, height, dpi, title.c_str(), focused, maximized, chrome_hover, chrome_pressed, commands);
+            docking::paint_window_frame(*workspace, frame, width, height, dpi, title.c_str(), focused, maximized, chrome_hover, chrome_pressed, commands);
         }
         const auto highlight_node = [&](const ui_node& node, bool fill) {
             const auto first = commands.size();
@@ -2584,6 +2616,8 @@ struct ui_app : ui_window_context, ui_window_session {
         if (window) {
             DestroyWindow(window);
             window = nullptr;
+            custom_frame = false;
+            dwm_border_color.reset();
         }
 #elif defined(SUNFLECK_X11)
         close_x11();
