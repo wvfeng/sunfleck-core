@@ -174,7 +174,9 @@ Fleck 中 `IsChecked` 和 `Value` 共用一个状态，同一元素只设置其�
 
 ### 范围和主题
 
-`Minimum` 和 `Maximum` 为 0 到 2147483647 之间的整数，默认 0 和 100。Slider 和 SpinBox 支持正整数 `SmallChange`。Slider 未指定步长时保留方向键每次调整 5 的原有行为，显式设置 `SmallChange="1"` 后每次调整 1。Fleck 中未设置 Value 时从下界开始，显式越界值会被拒绝。运行时缩小范围会将当前值限制到新范围内。用代码把整个区间提高到 100 以上时应先设置上界。ProgressBar 的 Value 默认单向绑定，Slider 和 SpinBox 默认双向绑定。
+默认范围为 0 到 100。Slider 的 `Minimum`、`Maximum`、`Value` 和 `SmallChange` 使用双精度浮点数，步长必须为正。未指定步长时可连续拖动，方向键每次调整 5。设置 `SmallChange="0.125"` 后，拖动和方向键使用指定步长。用 C# 强类型属性 `Slider.Value` 或 `Node.GetProperty(PropertyTarget.Value)` 读取小数，兼容接口 `Node.Value` 仍返回无符号整数。SpinBox 和 ProgressBar 的上下限为 0 到 2147483647 之间的整数，SpinBox 支持正整数步长。
+
+Fleck 中未设置 Value 时从下界开始，显式越界值会被拒绝。运行时缩小范围会将当前值限制到新范围内。用代码把整个区间提高到 100 以上时应先设置上界。ProgressBar 的 Value 默认单向绑定，Slider 和 SpinBox 默认双向绑定。
 
 ```xml
 <StackPanel>
@@ -353,6 +355,12 @@ struct Row : sunfleck::ObservableObject {
 1.2.0 新增原生选择回调、相对源与绑定状态入口。请配套使用同版本的托管程序集、头文件、原生库与 fleckc，更新后重新生成页面和源码映射。
 
 ## C# 实体集合
+
+`CollectionView<T>` 支持 `CurrentItem`、`CurrentPosition`、`MoveCurrentToNext()`、`MoveCurrentToPrevious()` 和按位置导航。路径 `Rows/Name` 读取或编辑当前行的 Name。列表和单选 DataGrid 可设置 `IsSynchronizedWithCurrentItem="True"` 让选择与当前位置双向同步。用 `CurrentChanging` 取消可取消的导航，用 `CurrentChanged` 观察最终位置。
+
+在目标属性元素内声明 `PriorityBinding` 时，按顺序使用首个可用的 `Binding`，由 `BindingExpression.ActivePath` 报告当前路径。对表单容器设置 `BindingGroup` 可延迟默认双向绑定的写回。通过 `ValidationRules` 读取类型转换后的提议值，`ValidateWithoutUpdate()` 仅校验，`UpdateSources()` 更新源，`CommitEdit()` 结束会话，`CancelEdit()` 撤销由 `BeginEdit()` 启动的编辑。模型可实现 `IEditableObject` 管理自身的编辑生命周期。
+
+这些操作共用原生绑定引擎。C 使用 `ui_node_bind_model_options`、`ui_node_bind_priority_options`、`ui_collection_move_current_to_position` 和 `ui_binding_group_commit_edit`。C++ 在 `<sunfleck/binding.hpp>` 中提供 `Binding`、`PriorityBinding` 和 `BindingGroup`。可调用 `BindingExpression::activePath()` 获取当前候选。组内显式指定的即时触发器仍即时写回，C 的描述符须设置 `UI_BIND_TRIGGER_SPECIFIED`。提交失败时组会尝试撤销已执行的同步属性写入，业务 setter 的外部副作用由应用处理。C 和 C++ 端到端示例见 `tests/binding_group.c`、`tests/binding_group.cpp`、`tests/priority_binding_c.c` 和 `tests/priority_binding_cpp.cpp`。
 
 `app.LoadFleck(xml, viewModel)` 和 `app.LoadFleckResource(bytes, viewModel)` 返回可释放的属性适配器。根模型直接公开 `ObservableCollection<Row>`，在 Fleck 中声明 `ItemsSource="{Binding Rows}"` 和 `ItemModel="vm:Row"`。行通过 `INotifyPropertyChanged` 通知字段变化，集合通过 `INotifyCollectionChanged` 通知结构变化。集合变更在 UI 线程执行。需要代码绑定时，用 `Binding.From(row, r => r.Name)` 创建受编译器检查的路径。
 

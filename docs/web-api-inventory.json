@@ -675,6 +675,98 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_binding_candidate_format",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Binding.cs"
+      ]
+    },
+    {
+      "c": "ui_binding_group_begin_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_binding_group_cancel_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_binding_group_commit_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_binding_group_execute",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
+      "c": "ui_binding_group_get_error",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
+      "c": "ui_binding_group_get_value",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_binding_group_is_dirty",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
+      "c": "ui_binding_group_set_error",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
+      "c": "ui_binding_group_update_sources",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_binding_group_validate_without_update",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_builtin_theme_name",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
@@ -688,6 +780,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/PropertyNative.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_adjust_position",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/observable_collection.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_get_current",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
       ]
     },
     {
@@ -731,6 +843,58 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_collection_move_current_to_first",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_move_current_to_identity",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_move_current_to_last",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_move_current_to_next",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_move_current_to_position",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_move_current_to_previous",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
+    },
+    {
       "c": "ui_collection_reconcile",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -738,6 +902,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/ObservableCollection.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_set_current_handlers",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
       ]
     },
     {
@@ -1901,6 +2075,7 @@
         "include/sunfleck/property_model.hpp"
       ],
       "csharpInterop": [
+        "bindings/csharp/BrowserProperties.cs",
         "bindings/csharp/PropertyNative.cs"
       ]
     },
@@ -2046,6 +2221,14 @@
       ]
     },
     {
+      "c": "ui_model_set_property_contract",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/PropertyNative.cs"
+      ]
+    },
+    {
       "c": "ui_model_set_property_source",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2054,6 +2237,22 @@
       "csharpInterop": [
         "bindings/csharp/Development.cs"
       ]
+    },
+    {
+      "c": "ui_model_set_property_state",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_model_set_property_validator",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": []
     },
     {
       "c": "ui_model_set_validation_error",
@@ -2105,22 +2304,14 @@
     {
       "c": "ui_node_bind_context_property",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [
-        "include/sunfleck/ui.hpp"
-      ],
-      "csharpInterop": [
-        "bindings/csharp/PropertyNative.cs"
-      ]
+      "cppWrappers": [],
+      "csharpInterop": []
     },
     {
       "c": "ui_node_bind_converter",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [
-        "include/sunfleck/binding.hpp"
-      ],
-      "csharpInterop": [
-        "bindings/csharp/Binding.cs"
-      ]
+      "cppWrappers": [],
+      "csharpInterop": []
     },
     {
       "c": "ui_node_bind_element_property",
@@ -2133,14 +2324,46 @@
       ]
     },
     {
-      "c": "ui_node_bind_property",
-      "status": "hosted-covered",
+      "c": "ui_node_bind_model_options",
+      "status": "not-in-web-acceptance",
       "cppWrappers": [
-        "include/sunfleck/property_model.hpp"
+        "include/sunfleck/binding.hpp",
+        "include/sunfleck/property_model.hpp",
+        "include/sunfleck/ui.hpp"
       ],
       "csharpInterop": [
-        "bindings/csharp/PropertyNative.cs"
+        "bindings/csharp/Binding.cs"
       ]
+    },
+    {
+      "c": "ui_node_bind_priority",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_node_bind_priority_adapter",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_node_bind_priority_options",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PriorityBinding.cs"
+      ]
+    },
+    {
+      "c": "ui_node_bind_property",
+      "status": "hosted-covered",
+      "cppWrappers": [],
+      "csharpInterop": []
     },
     {
       "c": "ui_node_bind_reference",
@@ -2341,6 +2564,16 @@
       ]
     },
     {
+      "c": "ui_node_get_binding_group",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
       "c": "ui_node_get_child",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2367,6 +2600,16 @@
         "include/sunfleck/components.hpp"
       ],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_node_get_currency_sync",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
+      ]
     },
     {
       "c": "ui_node_get_data_context",
@@ -2545,6 +2788,20 @@
       ]
     },
     {
+      "c": "ui_node_group_member",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
+      "c": "ui_node_preview_source",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_node_register_visual_state",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2598,6 +2855,17 @@
       ]
     },
     {
+      "c": "ui_node_set_binding_group",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/binding_group.hpp",
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
       "c": "ui_node_set_brush",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2643,6 +2911,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/ItemTemplateSelector.cs"
+      ]
+    },
+    {
+      "c": "ui_node_set_currency_sync",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionCurrency.cs"
       ]
     },
     {

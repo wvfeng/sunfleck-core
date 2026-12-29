@@ -59,7 +59,9 @@ public sealed partial class Node
         App.CheckOwner(model.App);
         var options = new Native.RegisteredBindingOptions {
             Size = (uint)Marshal.SizeOf<Native.RegisteredBindingOptions>(), Version = 1,
-            Property = property.Id, Path = App.Utf8(path), Mode = mode, Trigger = trigger, Format = App.Utf8(stringFormat ?? "")
+            Property = property.Id, Path = App.Utf8(path), Mode = mode,
+            Trigger = trigger == UpdateSourceTrigger.Default ? UpdateSourceTrigger.PropertyChanged : trigger,
+            Format = App.Utf8(stringFormat ?? "")
         };
         App.CheckBindingResult(Native.BindRegisteredProperty(Handle, model.Handle, in options));
     }
@@ -69,7 +71,9 @@ public sealed partial class Node
         ArgumentNullException.ThrowIfNull(path);
         var options = new Native.RegisteredBindingOptions {
             Size = (uint)Marshal.SizeOf<Native.RegisteredBindingOptions>(), Version = 1,
-            Property = property.Id, Path = App.Utf8(path), Mode = mode, Trigger = trigger, Format = App.Utf8(stringFormat ?? "")
+            Property = property.Id, Path = App.Utf8(path), Mode = mode,
+            Trigger = trigger == UpdateSourceTrigger.Default ? UpdateSourceTrigger.PropertyChanged : trigger,
+            Format = App.Utf8(stringFormat ?? "")
         };
         App.CheckBindingResult(Native.BindRegisteredContextProperty(Handle, in options));
     }

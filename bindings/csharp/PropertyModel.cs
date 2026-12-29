@@ -12,6 +12,14 @@ public sealed partial class PropertyModel : IDisposable
 {
     private sealed class Entry : IDisposable
     {
+        internal required Type SourceType;
+        internal object? RawValue;
+        internal required Func<object> Read;
+        internal Action<object>? Write;
+        internal PropertyModel? Parameter;
+        internal ManagedPath? Path;
+        internal uint State;
+        internal ulong Revision;
         internal required Native.PropertyGet Get;
         internal Native.PropertySet? Set;
         internal nint Text;
@@ -24,6 +32,8 @@ public sealed partial class PropertyModel : IDisposable
         {
             TypedValue?.Dispose(); TypedValue = null;
             Adapter?.Dispose();
+            Parameter?.ReleaseOwned();
+            Path?.Dispose();
             ReleaseChild(ChildModel);
             ChildModel = null;
             ChildObject = null;
@@ -34,21 +44,146 @@ public sealed partial class PropertyModel : IDisposable
     }
     private static void ReleaseChild(PropertyModel? child)
     {
-        if (child?.RowObject is not null) { child.App.ReleaseRow(child); }
+        if (child is { RowReferences: > 0 }) { child.App.ReleaseRow(child); }
         else { child?.ReleaseOwned(); }
+    }
+
+    private PropertyModel AcquireChild(object value, Type type)
+    {
+        var shared = App.AcquireRow(value, type);
+        if (shared.RowReferences == 1 || !shared.Reaches(this, [])) { return shared; }
+
+        // A back-reference cannot own its ancestor through the row cache.
+        // Give just that segment its own adapter, released with its parent.
+        App.ReleaseRow(shared);
+        return App.CreateChild(value, declaredType: type);
+    }
+
+    private bool Reaches(PropertyModel target, HashSet<PropertyModel> visited)
+    {
+        if (this == target) { return true; }
+        if (!visited.Add(this)) { return false; }
+        foreach (var entry in entries.Values)
+        {
+            if (entry.ChildModel?.Reaches(target, visited) == true) { return true; }
+        }
+        return false;
     }
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private sealed class ConverterEntry
     {
         internal required Native.BindingConvert Convert;
+        internal PropertyModel? BackValue;
         internal ComponentValues? Output;
+        internal GCHandle BrowserState;
     }
     private readonly List<ConverterEntry> converters = new();
+    private bool hasTextFormatter;
+    private bool hasSelectionResolver;
+    private readonly object? sourceInstance;
+    private object? parameterValue;
+    private bool parameterCarrier;
+    internal object? UnwrapParameter() => parameterCarrier ? parameterValue : this;
+
+    // SelectedItem travels through the native selector as a row handle.
+    // Use the CLR value of the preceding read, before any lossy text conversion.
+    private void RegisterSelectionResolver()
+    {
+        if (hasSelectionResolver) { return; }
+        AddConverter<PropertyModel?>("__SunfleckSelectedItem", inputs =>
+        {
+            var entry = entries[(string)inputs[0]!];
+            var items = (PropertyModel?)inputs[1];
+            if (entry.RawValue is PropertyModel model) { return model; }
+            if (items?.observedRows is not { } rows) { return entry.ChildModel; }
+            if (inputs[3] is string key && key.Length > 0 && key != ".")
+            {
+                return rows.FindKey(key, entry.SourceType, entry.RawValue, (PropertyModel?)inputs[2]);
+            }
+            return rows.FindScalar(entry.SourceType, entry.RawValue, (PropertyModel?)inputs[2]);
+        });
+        hasSelectionResolver = true;
+    }
+
+    // Keep the model handle or typed value for templates, selection and native
+    // properties. Text targets can ask the originating adapter for its display string.
+    private void RegisterTextFormatter()
+    {
+        if (hasTextFormatter) { return; }
+        AddConverter<string>("__SunfleckDisplayText", inputs =>
+        {
+            var entry = entries[(string)inputs[0]!];
+            var format = (string)inputs[1]!;
+            return format.Length == 0 ? BindingValueConversion.Format(entry.RawValue, entry.SourceType)
+                : string.Format(CultureInfo.CurrentCulture, format, entry.RawValue);
+        });
+        AddConverter<PropertyModel?>("__SunfleckRawValue", inputs =>
+        {
+            var entry = entries[(string)inputs[0]!];
+            if (entry.RawValue is null) { return null; }
+            // A model handle gives opaque parameters the same lifetime as their
+            // binding. The command and converter adapters unwrap it at the edge.
+            var carrier = entry.Parameter ??= App.CreatePropertyModel();
+            carrier.parameterCarrier = true;
+            carrier.parameterValue = entry.RawValue;
+            return carrier;
+        });
+        AddConverter<double>("__SunfleckNumber", inputs =>
+        {
+            var raw = entries[(string)inputs[0]!].RawValue;
+            if (raw is decimal amount && !Equals(inputs[1], "Slider") && decimal.Truncate(amount) != amount)
+            {
+                return double.NaN;
+            }
+            return raw is byte or sbyte or short or ushort or int or uint or long or ulong or decimal or float or double
+                ? Convert.ToDouble(raw, CultureInfo.InvariantCulture) : double.NaN;
+        });
+        hasTextFormatter = true;
+    }
+
+    /// <summary>Register a reversible, single-input converter. Select TwoWay on bindings that write back.</summary>
+    public PropertyModel AddConverter<TSource, TTarget>(string name, Func<TSource, TTarget> convert,
+        Func<TTarget, TSource> convertBack)
+    {
+        ArgumentNullException.ThrowIfNull(convert);
+        ArgumentNullException.ThrowIfNull(convertBack);
+        AddConverter<TTarget>(name, values => convert((TSource)values.Single()!));
+        var forward = converters[^1];
+        AddConverter<PropertyModel?>("__SunfleckBack_" + name, values =>
+        {
+            var type = typeof(TTarget);
+            var value = values.Single();
+            if (value is string text && type != typeof(string))
+            {
+                value = App.BindingTextConverters.GetValueOrDefault(type)?.Parse is { } parse
+                    ? parse(text) : BindingValueConversion.Parse(text, type);
+            }
+            else if (value is not null && value is not TTarget)
+            {
+                var target = Nullable.GetUnderlyingType(type) ?? type;
+                value = target.IsEnum ? Enum.ToObject(target, value) : Convert.ChangeType(value, target, CultureInfo.CurrentCulture);
+            }
+            var raw = convertBack((TTarget)value!);
+            if (raw is null) { return null; }
+            var carrier = forward.BackValue ??= App.CreatePropertyModel();
+            carrier.parameterCarrier = true;
+            carrier.parameterValue = raw;
+            return carrier;
+        });
+        return this;
+    }
 
     public unsafe PropertyModel AddConverter<T>(string name, Func<IReadOnlyList<object?>, T> convert)
     {
         ArgumentNullException.ThrowIfNull(convert);
-        using var prototype = new ComponentValues(default(T), typeof(T));
+        var type = typeof(T);
+        var custom = App.BindingTextConverters.GetValueOrDefault(type);
+        var kind = custom is null ? SourceKind(type, null) : Native.ValueKind.String;
+        if ((kind == Native.ValueKind.Model && type != typeof(PropertyModel)) ||
+            (kind == Native.ValueKind.Command && type != typeof(Command)))
+        {
+            throw new ArgumentException("Return a PropertyModel or Command handle for a non-scalar converter result.", nameof(convert));
+        }
         ConverterEntry? entry = null;
         entry = new ConverterEntry
         {
@@ -64,22 +199,37 @@ public sealed partial class PropertyModel : IDisposable
                     var result = convert(values);
                     if (result is PropertyModel model) { App.CheckOwner(model.App); }
                     if (result is Command command) { App.CheckOwner(command.App); }
-                    var output = new ComponentValues(result, typeof(T));
+                    var output = kind switch
+                    {
+                        Native.ValueKind.String => new ComponentValues(Sunfleck.App.Utf8(custom is null
+                            ? BindingValueConversion.Format(result, type) : custom.Format(result)), typeof(string)),
+                        Native.ValueKind.Int when type == typeof(bool?) =>
+                            new ComponentValues(result switch { false => 0, true => 1, _ => 2 }, typeof(int)),
+                        Native.ValueKind.Int => new ComponentValues(Convert.ToInt64(result, CultureInfo.InvariantCulture), typeof(long)),
+                        _ => new ComponentValues(result, type)
+                    };
                     entry!.Output?.Dispose();
                     entry.Output = output;
                     value = output.Value;
                     return Result.Ok;
                 }
+                catch (Exception error) when (name.StartsWith("__SunfleckBack_", StringComparison.Ordinal) &&
+                    error is FormatException or OverflowException or InvalidCastException or ArgumentException)
+                {
+                    return Result.InvalidArgument;
+                }
                 catch (Exception error)
                 {
-                    App.CaptureBindingError(error);
+                    if (Native.ReadingCandidate() == 0) { App.CaptureBindingError(error); }
                     return Result.InvalidState;
                 }
                 finally { App.ExitBindingCallback(); }
             }
         };
         converters.EnsureCapacity(converters.Count + 1);
-        SunfleckException.Check(Native.AddConverter(Handle, Sunfleck.App.Utf8(name), prototype.Value.Kind, entry.Convert, 0));
+        name = Sunfleck.App.Utf8(name);
+        if (OperatingSystem.IsBrowser()) { AddBrowserConverter(name, kind, entry); }
+        else { SunfleckException.Check(Native.AddConverter(Handle, name, kind, entry.Convert, 0)); }
         converters.Add(entry);
         return this;
     }
@@ -111,29 +261,33 @@ public sealed partial class PropertyModel : IDisposable
         }
     }
 
-    internal PropertyModel(App app, object? model, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType, Type? itemType)
+    internal PropertyModel(App app, object? model, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType,
+        Type? itemType, Type? declaredType)
     {
         App = app;
+        sourceInstance = model;
         SunfleckException.Check(Native.CreateModel(app.Handle, out handle));
         try
         {
+            AddConverter<bool>("__SunfleckPath", inputs => ResolvePath((string)inputs[0]!));
             if (model is not null)
             {
                 var actual = modelType ?? model.GetType();
                 if (model is System.Collections.IEnumerable source &&
-                    (itemType ?? app.CollectionItems.GetValueOrDefault(actual) ?? ItemType(actual)) is { } element)
+                    (itemType ?? (source as ICurrentItemSource)?.ElementType ??
+                        app.CollectionItems.GetValueOrDefault(actual) ?? ItemType(actual)) is { } element)
                 {
                     ObserveRows(source, element, null);
                     return;
                 }
-                if (!app.TryBindCompiled(this, model, actual))
+                if (!app.TryBindCompiled(this, model, actual, declaredType))
                 {
                     if (!App.BindingReflectionEnabled || modelType is null)
                     {
                         throw new InvalidOperationException($"Missing compiled Fleck bindings for {actual}. Call RegisterFleckBindings before loading the model.");
                     }
                     ++app.ReflectedModels;
-                    AddReflectedProperties(model, modelType);
+                    AddReflectedProperties(model, modelType, declaredType);
                 }
                 AttachValidation(model as INotifyDataErrorInfo);
                 observable = model as INotifyPropertyChanged;
@@ -151,20 +305,20 @@ public sealed partial class PropertyModel : IDisposable
     }
 
     private void AddReflectedProperties(object model,
-        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type modelType)
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type modelType, Type? declaredType)
     {
-        foreach (var property in modelType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        reflected = true;
+        var properties = BindableProperties(modelType);
+        if (App.BindingReflectionEnabled && declaredType is { IsInterface: true } && declaredType != modelType)
         {
-            if (property.GetIndexParameters().Length != 0 || property.GetMethod?.IsPublic != true || !Supported(property.PropertyType))
-            {
-                continue;
-            }
-            AddCore(property.Name, property.PropertyType, () => property.GetValue(model)!,
-                property.SetMethod?.IsPublic == true ? value => property.SetValue(model, value) : null);
-            if (property.PropertyType == typeof(Command) && property.GetCustomAttribute<CommandModesAttribute>() is { } commandModes)
-            {
-                SetCommandModes(property.Name, commandModes.Modes);
-            }
+            (reflectedInterfaces ??= []).Add(declaredType);
+            var contract = BindableProperties(declaredType);
+            properties = (App.Projection(modelType, declaredType) is null
+                ? properties.Concat(contract) : contract.Concat(properties)).DistinctBy(p => p.Name);
+        }
+        foreach (var property in properties)
+        {
+            AddReflectedMember(model, property);
         }
     }
 
@@ -196,16 +350,13 @@ public sealed partial class PropertyModel : IDisposable
     public void EndUpdate() => App.CheckBindingResult(Native.EndModelUpdate(Handle));
 
     public void Bind(Node node, PropertyTarget property, string path, PropertyBindingMode mode = PropertyBindingMode.Default,
-        UpdateSourceTrigger trigger = UpdateSourceTrigger.PropertyChanged, string stringFormat = "")
+        UpdateSourceTrigger trigger = UpdateSourceTrigger.Default, string stringFormat = "")
     {
         ArgumentNullException.ThrowIfNull(node);
-        App.CheckOwner(node.App);
-        var binding = new Native.PropertyBinding
+        node.AttachModel(property, this, new Binding(path)
         {
-            Size = (uint)Marshal.SizeOf<Native.PropertyBinding>(), Version = 1, Property = property,
-            Path = Sunfleck.App.Utf8(path), Mode = mode, Trigger = trigger, Format = Sunfleck.App.Utf8(stringFormat)
-        };
-        App.CheckBindingResult(Native.BindProperty(node.Handle, Handle, in binding));
+            UpdateSourceTrigger = trigger, StringFormat = stringFormat
+        }, mode);
         App.ReplaceBindingSource(node.DebugId, property);
     }
 
@@ -223,30 +374,60 @@ public sealed partial class PropertyModel : IDisposable
         }
     }
 
-    private static bool IsModel(Type type) => type == typeof(PropertyModel) ||
-        typeof(INotifyPropertyChanged).IsAssignableFrom(type) || ItemType(type) is not null;
+    private static bool IsWritable(PropertyInfo property) => property.SetMethod is { IsPublic: true } setter &&
+        !setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(IsExternalInit));
 
-    private static bool Supported(Type type)
-        => ComponentValues.TypedKind(type) is not null || type == typeof(string) || type == typeof(bool) || type == typeof(Command) || StandardCommand(type) || IsModel(type) ||
-           type == typeof(bool?) || type == typeof(byte) || type == typeof(short) || type == typeof(int) || type == typeof(long) ||
-           type == typeof(ushort) || type == typeof(uint) || type == typeof(sbyte) ||
-           type == typeof(float) || type == typeof(double);
+    private static IEnumerable<PropertyInfo> BindableProperties(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
+    {
+        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance).AsEnumerable();
+        if (App.BindingReflectionEnabled && type.IsInterface)
+        {
+            properties = properties.Concat(type.GetInterfaces().SelectMany(parent => parent.GetProperties()));
+        }
+        return properties.Where(property => property.GetMethod is { IsPublic: true, IsStatic: false } &&
+            property.GetIndexParameters().Length == 0 && !property.PropertyType.IsByRefLike &&
+            !property.PropertyType.IsPointer && !property.PropertyType.IsFunctionPointer && !property.PropertyType.IsByRef)
+            .DistinctBy(property => property.Name);
+    }
+
+    // The declared type determines the stable ABI kind, not whether the
+    // property is discoverable. Change notification is optional for models.
+    private static Native.ValueKind SourceKind(Type type, Type? itemType)
+    {
+        if (ComponentValues.TypedKind(type) is { } typed) { return typed; }
+        if (type == typeof(bool)) { return Native.ValueKind.Bool; }
+        if (type == typeof(Command) || StandardCommand(type)) { return Native.ValueKind.Command; }
+        if (itemType is not null) { return Native.ValueKind.Model; }
+        if (type == typeof(float) || type == typeof(double)) { return Native.ValueKind.Double; }
+        if (type == typeof(bool?) || type == typeof(byte) || type == typeof(short) || type == typeof(int) ||
+            type == typeof(long) || type == typeof(ushort) || type == typeof(uint) || type == typeof(sbyte))
+        {
+            return Native.ValueKind.Int;
+        }
+        return BindingValueConversion.IsText(type) ? Native.ValueKind.String : Native.ValueKind.Model;
+    }
 
     private void AddCore(string path, Type type, Func<object> read, Action<object>? write)
     {
         var model = Handle;
         path = Sunfleck.App.Utf8(path);
-        var itemType = App.CollectionItems.GetValueOrDefault(type) ?? ItemType(type);
-        if ((itemType is null && !Supported(type)) || entries.ContainsKey(path))
+        var converter = App.BindingTextConverters.GetValueOrDefault(type);
+        var itemType = converter is null ? App.CollectionItems.GetValueOrDefault(type) ?? ItemType(type) : null;
+        if (entries.ContainsKey(path))
         {
-            throw new ArgumentException("Unsupported property type or duplicate path.", nameof(path));
+            throw new ArgumentException($"Duplicate binding path '{path}'.", nameof(path));
         }
-        var kind = ComponentValues.TypedKind(type) ?? (type == typeof(string) ? Native.ValueKind.String : type == typeof(bool) ? Native.ValueKind.Bool :
-            type == typeof(Command) || StandardCommand(type) ? Native.ValueKind.Command : itemType is not null || IsModel(type) ? Native.ValueKind.Model : type == typeof(float) || type == typeof(double)
-                ? Native.ValueKind.Double : Native.ValueKind.Int);
+        var kind = converter is null && !App.CompiledScalars.Contains(type) ? SourceKind(type, itemType) : Native.ValueKind.String;
+        var typed = converter is null && ComponentValues.TypedKind(type) is not null;
+        RegisterTextFormatter();
+        RegisterSelectionResolver();
         Entry? entry = null;
         entry = new Entry
         {
+            SourceType = type,
+            Read = read,
+            Write = write,
             Get = (nint _, out Native.PropertyValue value) =>
             {
                 value = new Native.PropertyValue { Kind = kind };
@@ -255,7 +436,26 @@ public sealed partial class PropertyModel : IDisposable
                 {
                     ++App.BindingReads;
                     var result = read();
-                    if (ComponentValues.TypedKind(type) is not null) {
+                    entry!.RawValue = result;
+                    uint state = (result is null ? 1u : 0u) | (entry.Path?.Unavailable == true ? 2u : 0u);
+                    var revision = entry.Path?.Revision ?? 0;
+                    if (entry.State != state || entry.Revision != revision)
+                    {
+                        SunfleckException.Check(Native.PropertyContract(model, path, null, null, null, state, revision));
+                        entry.State = state;
+                        entry.Revision = revision;
+                    }
+                    if (entry.Path?.Unavailable == true)
+                    {
+                        if (kind == Native.ValueKind.String)
+                        {
+                            Marshal.FreeCoTaskMem(entry.Text);
+                            entry.Text = Marshal.StringToCoTaskMemUTF8("");
+                            value.Text = entry.Text;
+                        }
+                        return Result.Ok;
+                    }
+                    if (typed) {
                         var next = new ComponentValues(result, type);
                         entry!.TypedValue?.Dispose(); entry.TypedValue = next; value = next.Value;
                         return Result.Ok;
@@ -263,13 +463,15 @@ public sealed partial class PropertyModel : IDisposable
                     switch (kind)
                     {
                         case Native.ValueKind.String:
-                            var text = Marshal.StringToCoTaskMemUTF8(Sunfleck.App.Utf8((string)result));
+                            var formatted = result is null && observedRows is not null && path == "CurrentItem"
+                                ? "" : converter is null ? BindingValueConversion.Format(result, type) : converter.Format(result);
+                            var text = Marshal.StringToCoTaskMemUTF8(Sunfleck.App.Utf8(formatted));
                             Marshal.FreeCoTaskMem(entry!.Text);
                             entry.Text = text;
                             value.Text = text;
                             break;
                         case Native.ValueKind.Bool:
-                            value.Integer = (bool)result ? 1 : 0;
+                            value.Integer = result is true ? 1 : 0;
                             break;
                         case Native.ValueKind.Int when type == typeof(bool?):
                             // The checkbox uses the integer Value slot for all three states.
@@ -282,22 +484,24 @@ public sealed partial class PropertyModel : IDisposable
                                 value.Command = entry.Adapter.Bind((System.Windows.Input.ICommand?)result);
                                 break;
                             }
-                            var command = (Command)result;
+                            if (result is not Command command) { return Result.InvalidArgument; }
                             App.CheckOwner(command.App);
                             value.Command = command.BindingHandle;
                             break;
                         case Native.ValueKind.Model:
                             if (result is PropertyModel explicitModel) { App.CheckOwner(explicitModel.App); value.Command = explicitModel.Handle; }
                             else {
+                                var self = result is not null && ReferenceEquals(result, RowObject) &&
+                                    RowKey.Projection == App.Projection(result.GetType(), type);
                                 if (!ReferenceEquals(entry!.ChildObject, result)) {
                                     var previous = entry.ChildModel;
-                                    var next = result is null ? null : result is INotifyPropertyChanged && itemType is null
-                                        ? App.AcquireRow(result) : App.CreateChild(result, itemType);
+                                    var next = result is null || self ? null : itemType is null
+                                        ? AcquireChild(result, type) : App.CreateChild(result, itemType);
                                     entry.ChildObject = result;
                                     entry.ChildModel = next;
                                     ReleaseChild(previous);
                                 }
-                                value.Command = entry!.ChildModel?.Handle ?? 0;
+                                value.Command = self ? Handle : entry!.ChildModel?.Handle ?? 0;
                             }
                             break;
                         case Native.ValueKind.Double:
@@ -311,7 +515,7 @@ public sealed partial class PropertyModel : IDisposable
                 }
                 catch (Exception error)
                 {
-                    App.CaptureBindingError(error);
+                    if (Native.ReadingCandidate() == 0) { App.CaptureBindingError(error); }
                     return Result.InvalidState;
                 }
                 finally
@@ -319,28 +523,82 @@ public sealed partial class PropertyModel : IDisposable
                     App.ExitBindingCallback();
                 }
             },
-            Set = write is null || kind == Native.ValueKind.Command || itemType is not null ? null : (nint _, in Native.PropertyValue value) =>
+            Set = write is null || kind == Native.ValueKind.Command || itemType is not null
+                ? null : (nint _, in Native.PropertyValue value) =>
             {
                 App.EnterBindingCallback();
                 try
                 {
-                    object converted = ComponentValues.TypedKind(type) is not null ? ComponentValues.Decode(value, type, App)! : kind switch
+                    object? converted;
+                    try
                     {
-                        Native.ValueKind.Model => value.Command == 0 ? null! : type == typeof(PropertyModel)
-                            ? App.ResolveComponentModel(value.Command) : App.ResolveComponentModel(value.Command).RowObject!,
-                        Native.ValueKind.String => Marshal.PtrToStringUTF8(value.Text)!,
-                        Native.ValueKind.Bool => value.Integer != 0,
-                        Native.ValueKind.Int when type == typeof(bool?) => value.Integer switch
+                        if (type != typeof(PropertyModel) && value.Kind == Native.ValueKind.Model)
                         {
-                            0 => false,
-                            1 => true,
-                            2 => null!,
-                            _ => throw new ArgumentOutOfRangeException(nameof(value))
-                        },
-                        Native.ValueKind.Double => Convert.ChangeType(value.Number, type, CultureInfo.InvariantCulture),
-                        _ => Convert.ChangeType(value.Integer, type, CultureInfo.InvariantCulture)
-                    };
-                    write(converted);
+                            var row = value.Command == 0 ? null : App.ResolveComponentModel(value.Command);
+                            converted = row is { parameterCarrier: true } ? row.parameterValue : row?.RowObject;
+                            if (converted is null && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+                            {
+                                return Result.Ok;
+                            }
+                            if (converted is not null && !(Nullable.GetUnderlyingType(type) ?? type).IsInstanceOfType(converted))
+                            {
+                                return Result.InvalidArgument;
+                            }
+                            if (converted is null && entry!.RawValue is null && App.CaptureProposal is null) { return Result.Ok; }
+                        }
+                        else if (value.Kind == Native.ValueKind.String)
+                        {
+                            var text = Marshal.PtrToStringUTF8(value.Text)!;
+                            if (converter is { Parse: null }) { return Result.InvalidArgument; }
+                            var target = type == typeof(object) ? entry!.RawValue?.GetType() ?? type : type;
+                            converted = converter is null ? BindingValueConversion.Parse(text, target) : converter.Parse!(text);
+                            if (Equals(converted, entry!.RawValue) && App.CaptureProposal is null) { return Result.Ok; }
+                        }
+                        else if (kind == Native.ValueKind.String && value.Kind is Native.ValueKind.Int or Native.ValueKind.Double)
+                        {
+                            var target = Nullable.GetUnderlyingType(type) ?? (type == typeof(object) ? entry!.RawValue?.GetType() : null) ?? type;
+                            converted = value.Kind == Native.ValueKind.Double
+                                ? Convert.ChangeType(value.Number, target, CultureInfo.InvariantCulture)
+                                : Convert.ChangeType(value.Integer, target, CultureInfo.InvariantCulture);
+                            if (Equals(converted, entry!.RawValue) && App.CaptureProposal is null) { return Result.Ok; }
+                        }
+                        else
+                        {
+                            converted = typed ? ComponentValues.Decode(value, type, App) : kind switch
+                            {
+                                Native.ValueKind.Model => value.Command == 0 ? null : type == typeof(PropertyModel)
+                                    ? App.ResolveComponentModel(value.Command) : App.ResolveComponentModel(value.Command).RowObject,
+                                Native.ValueKind.Bool => value.Integer != 0,
+                                Native.ValueKind.Int when type == typeof(bool?) => value.Integer switch
+                                {
+                                    0 => false,
+                                    1 => true,
+                                    2 => null,
+                                    _ => throw new ArgumentOutOfRangeException(nameof(value))
+                                },
+                                Native.ValueKind.Double => Convert.ChangeType(value.Number, type, CultureInfo.InvariantCulture),
+                                _ => Convert.ChangeType(value.Integer, type, CultureInfo.InvariantCulture)
+                            };
+                        }
+                    }
+                    catch (Exception error) when (error is FormatException or OverflowException or ArgumentException or NotSupportedException or InvalidCastException)
+                    {
+                        // A rejected edit is a validation failure, not an exception from the user's setter.
+                        return Result.InvalidArgument;
+                    }
+                    if (converted is double number && !double.IsFinite(number)) { return Result.InvalidArgument; }
+                    if (converted is float single && (!float.IsFinite(single) ||
+                        (value.Kind == Native.ValueKind.Double && value.Number != 0 && single == 0)))
+                    {
+                        return Result.InvalidArgument;
+                    }
+                    if (Native.ReadingCandidate() == 2)
+                    {
+                        if (App.CaptureProposal is not { } capture) { return Result.InvalidState; }
+                        capture(this, path, converted);
+                        return Result.Ok;
+                    }
+                    write(converted!);
                     ++App.BindingWrites;
                     return Result.Ok;
                 }
@@ -366,6 +624,10 @@ public sealed partial class PropertyModel : IDisposable
             if (OperatingSystem.IsBrowser()) { AddBrowserProperty(model, path, kind, entry); }
             else { SunfleckException.Check(Native.AddProperty(model, in descriptor)); }
             entries.Add(path, entry);
+            SunfleckException.Check(Native.PropertyContract(model, path, DescribeClrType(type) ?? type.Name,
+                itemType is null ? null : DescribeClrType(itemType), DescribeItemKind(itemType, App),
+                (converter is null ? kind == Native.ValueKind.String && !BindingValueConversion.CanParse(type)
+                    : converter.Parse is null) ? 4u : 0u, 0));
         }
         catch
         {
@@ -390,7 +652,7 @@ public sealed partial class PropertyModel : IDisposable
         DetachTextCollection();
         observedRows?.Dispose();
         observedRows = null;
-        RowObject = null;
+        RowKey = default;
         if (observable is not null)
         {
             observable.PropertyChanged -= Changed;
@@ -400,7 +662,12 @@ public sealed partial class PropertyModel : IDisposable
             entry.Dispose();
         }
         entries.Clear();
-        foreach (var converter in converters) { converter.Output?.Dispose(); }
+        foreach (var converter in converters)
+        {
+            converter.BackValue?.ReleaseOwned();
+            converter.Output?.Dispose();
+            if (converter.BrowserState.IsAllocated) { converter.BrowserState.Free(); }
+        }
         converters.Clear();
     }
 }

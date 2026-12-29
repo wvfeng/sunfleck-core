@@ -162,6 +162,7 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "Minimum" || name == "Maximum") return range_control(kind);
     if (name == "SmallChange") return kind == UI_SLIDER || kind == UI_SPIN_BOX;
     if (name == "SelectedItem" && is_selector(kind)) return true;
+    if (name == "SelectedValue" || name == "SelectedValuePath" || name=="IsSynchronizedWithCurrentItem") return is_selector(kind) || kind==UI_DATA_GRID;
     if (name == "IsExpanded" && kind == UI_TREE_ITEM) return true;
     if (name == "IsThreeState") return kind == UI_CHECK_BOX;
     if (name == "AcceptsReturn" || name == "PlaceholderText" || name == "IsClearButtonEnabled") return kind == UI_TEXT_BOX;
@@ -342,10 +343,18 @@ std::string property_value(const ui_node& node, std::string_view name)
     if (name == "CommandMode") return quote(node.command_mode == UI_COMMAND_ASYNC ? "Async" : "Sync");
     if (name == "IsThreeState") return boolean(node.three_state);
     if (name == "IsChecked") return node.value == 2 ? "null" : boolean(node.value == 1);
-    if (name == "Minimum") return number(node.minimum);
-    if (name == "Maximum") return number(node.maximum);
-    if (name == "SmallChange") return number(node.small_change);
+    if (node.kind == UI_SLIDER && (name == "Value" || name == "Minimum" || name == "Maximum" || name == "SmallChange")) {
+        const double value = name == "Value" ? node.slider_value : name == "Minimum" ? node.minimum :
+            name == "Maximum" ? node.maximum : node.small_change;
+        char text[64];
+        const auto result = std::to_chars(text, text + sizeof(text), value);
+        return std::string(text, result.ptr);
+    }
+    if (name == "Minimum") return number(unsigned(node.minimum));
+    if (name == "Maximum") return number(unsigned(node.maximum));
+    if (name == "SmallChange") return number(unsigned(node.small_change));
     if (name == "SelectedItem") return node.selected_identity ? quote("Attached") : "null";
+    if (name == "IsSynchronizedWithCurrentItem") return node.sync_currency ? "true" : "false";
     if (name == "SelectedIndex" || name == "Value" || name == "Ratio") return number(node.value);
     if (name == "Spacing") return node.spacing < 0 ? quote("Theme") : number(node.spacing);
     if (name == "Padding") return number(node.padding);
@@ -481,6 +490,7 @@ std::string schema_json()
                 key=="StartPoint" || key=="EndPoint" || key=="Center" || (name=="DropShadowEffect" && key=="Offset") ? "point" :
                 key=="AutoReverse" || key=="HoldEnd" ? "bool" :
                 key=="RepeatCount" || key=="DurationMs" || key=="DelayMs" ? "integer" :
+                name=="Binding" || name=="PriorityBinding" ? "string" :
                 key=="Name" || key=="Gesture" || key=="Command" || key=="Executed" || key=="Action" || key=="Phase" || key=="Source" || key=="Binding" || key=="Path" || key=="Converter" || key=="Header" || key=="ItemsSource" || key=="TargetType" || key=="DataType" || key=="Model" || key=="Key" || key=="BasedOn" || key=="Stretch" || key=="Rgba" || key=="Easing" || key=="Property" || key=="Value" ? "string" : "number";
             out << "{\"name\":" << quote(attr) << ",\"type\":" << quote(type);
             if (name == "DataGridTextColumn" || name == "DataGridTemplateColumn") {
@@ -490,6 +500,8 @@ std::string schema_json()
             if ((name == "DataGridTextColumn" || name == "DataGridTemplateColumn") && (key == "Header" || key == "Width"))
                 out << R"(,"dynamicResource":true)";
             if (key == "Phase") out << R"(,"values":["Preview","Direct","Bubble"])";
+            if (key == "Mode") out << R"(,"values":["Default","OneWay","OneTime","TwoWay"])";
+            if (key == "UpdateSourceTrigger") out << R"(,"values":["PropertyChanged","LostFocus","Explicit"])";
             out << '}';
 
         }
@@ -520,7 +532,9 @@ std::string schema_json()
     object("HierarchicalDataTemplate",{"ItemsSource","Model"});
     object("DataGridTextColumn",{"Header","Binding","Width"});
     object("MultiBinding",{"Converter"});
-    object("Binding",{"Path"});
+    object("PriorityBinding",{"FallbackValue","TargetNullValue","StringFormat","BindingGroupName"});
+    object("BindingGroup",{"Name"});
+    object("Binding",{"Path","Mode","StringFormat","TargetNullValue","FallbackValue","Converter","UpdateSourceTrigger"});
     out << "},\"drawingObjects\":{";
     first_transform=true;
     object("SolidColorBrush",{"Color"});
@@ -565,11 +579,11 @@ std::string schema_json()
             ui_property property;
             ui_property_descriptor descriptor{}; descriptor.struct_size = sizeof(descriptor); descriptor.version = 1;
             const bool described = properties::find(properties::canonical_name(kind,name), property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
-            const bool bindable = described && (descriptor.flags & UI_PROPERTY_BINDABLE);
-            const bool two_way = described && (descriptor.flags & UI_PROPERTY_TWO_WAY);
-            const bool boolean = name == "IsThreeState" || name == "IsChecked" || name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
+            const bool bindable = name=="SelectedValue" || (described && (descriptor.flags & UI_PROPERTY_BINDABLE));
+            const bool two_way = name=="SelectedValue" || (described && (descriptor.flags & UI_PROPERTY_TWO_WAY));
+            const bool boolean = name == "IsSynchronizedWithCurrentItem" || name == "IsThreeState" || name == "IsChecked" || name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
             const bool integer = name == "SelectedIndex" || name == "Minimum" || name == "Maximum" || name == "SmallChange" || name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
-            const auto type = name == "CommandParameter" ? "object" : name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
+            const auto type = kind == UI_SLIDER && (name == "Value" || name == "Minimum" || name == "Maximum" || name == "SmallChange") ? "number" : name == "CommandParameter" || name == "SelectedValue" ? "object" : name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
                 << ",\"animatable\":" << (described && (descriptor.flags & UI_PROPERTY_ANIMATABLE) ? "true" : "false")
                 << ",\"dynamicResource\":" << (described && descriptor.kind != UI_VALUE_MODEL && descriptor.kind != UI_VALUE_COMMAND ? "true" : "false")
@@ -616,17 +630,20 @@ std::string schema_json()
             if (name == "Height" || name == "Width") { out << ",\"autoValue\":\"Auto\""; }
             if (name == "MaxHeight" || name == "MaxWidth") { out << ",\"autoValue\":\"Infinity\""; }
             out << ",\"defaultValue\":" << default_property(kind, name) << ",\"description\":" << quote(property_effect(name));
-            if (bindable && fleck::supports_template(kind) && template_states::host_property(property))
+            if (described && bindable && fleck::supports_template(kind) && template_states::host_property(property))
                 template_properties.push_back(attribute);
             if (described && visual_state::trigger_source(property)) out << ",\"triggerSource\":true";
             if (properties::canonical_name(kind,name) != name) out << ",\"aliasOf\":\"Value\"";
             if (name == "Value" && (kind == UI_BUTTON || kind == UI_HYPERLINK)) out << ",\"legacy\":true";
-            if (name == "Minimum" || name == "Maximum" || name == "SmallChange")
+            if (kind == UI_SLIDER && name == "SmallChange")
+                out << ",\"exclusiveMinimum\":0";
+            else if (kind != UI_SLIDER && (name == "Minimum" || name == "Maximum" || name == "SmallChange"))
                 out << ",\"minimum\":" << (name == "SmallChange" ? 1 : 0) << ",\"maximum\":2147483647";
             if (name == "Value" || name == "SelectedIndex") {
                 if (fleck::range_template(kind)) out << ",\"templateBindingSource\":true";
-                out << ",\"minimum\":0";
-                if (indexed(kind)) { out << ",\"maximumFrom\":\"children.count-1\""; }
+                if (kind != UI_SLIDER) out << ",\"minimum\":0";
+                if (kind == UI_SLIDER) { out << ",\"minimumFrom\":\"Minimum\",\"maximumFrom\":\"Maximum\""; }
+                else if (indexed(kind)) { out << ",\"maximumFrom\":\"children.count-1\""; }
                 else if (range_control(kind)) { out << ",\"minimumFrom\":\"Minimum\",\"maximumFrom\":\"Maximum\",\"maximum\":2147483647"; }
                 else { out << ",\"maximum\":" << value_maximum(kind); }
             }
@@ -655,6 +672,9 @@ std::string schema_json()
             }
         }
         out << "],\"propertyElements\":[";
+        out << R"({"name":"BindingGroup","type":"bindingGroup","defaultValue":null})";
+        if (supports_container_style(kind) || kind==UI_COMBO_BOX || tab_host(kind) ||
+            has_content(kind) || supports_item_selector(kind) || kind==UI_DATA_GRID) out << ',';
         if (supports_container_style(kind))
             out << R"({"name":"ItemContainerStyleSelector","type":"templateSelector","defaultValue":null},)";
         if (kind == UI_COMBO_BOX)
@@ -743,7 +763,7 @@ std::string schema_json()
     for (const auto* key : {"corner_mode", "popup.child_corner_mode", "card.child_corner_mode"})
         metrics.push_back({key, "cornerMode", corners::names});
     attributes_json(out, metrics);
-    out << R"(},"binding":{"options":["Path","Mode","UpdateSourceTrigger","StringFormat","Converter","ElementName","RelativeSource","AncestorType"],"modes":["Default","OneWay","OneTime","TwoWay"],"triggers":["PropertyChanged","LostFocus"]}})";
+    out << R"(},"binding":{"options":["Path","Mode","UpdateSourceTrigger","StringFormat","FallbackValue","TargetNullValue","Converter","ElementName","RelativeSource","AncestorType","BindingGroupName"],"modes":["Default","OneWay","OneTime","TwoWay"],"triggers":["PropertyChanged","LostFocus","Explicit"]}})";
     return out.str();
 }
 std::string model_json(ui_model* model, const char* name)
@@ -752,9 +772,17 @@ std::string model_json(ui_model* model, const char* name)
     out << "{\"version\":1,\"id\":\"" << model->debug_id << "\",\"name\":" << quote(name ? name : "") << ",\"properties\":[";
     bool comma = false;
     for (const auto& [path, property] : model->properties) {
+        // A deferred path has no inspectable leaf. Keep the real root
+        // property visible and publish the leaf once its type is known.
+        if (property.unresolved || property.priority) continue;
         if (std::exchange(comma, true)) { out << ','; }
         out << "{\"path\":" << quote(path) << ",\"type\":" << quote(value_type(property.kind)) << ",\"writable\":" << (property.set ? "true" : "false")
             << ",\"source\":{\"uri\":" << quote(property.source_uri) << ",\"line\":" << property.source_line << ",\"column\":" << property.source_column << "}";
+        if (!property.clr_type.empty()) out << ",\"clrType\":" << quote(property.clr_type);
+        if (!property.item_model.empty()) out << ",\"itemModel\":" << quote(property.item_model);
+        if (!property.item_kind.empty()) out << ",\"itemValueType\":" << quote(property.item_kind);
+        if (property.text_read_only) out << ",\"textWritable\":false";
+        if (property.observed) out << ",\"isNull\":" << (property.is_null ? "true" : "false");
         if (property.kind == UI_VALUE_COMMAND && property.command_modes) {
             out << ",\"commandModes\":[";
             if (property.command_modes & UI_COMMAND_SUPPORTS_SYNC) { out << "\"Sync\""; }
@@ -763,6 +791,13 @@ std::string model_json(ui_model* model, const char* name)
             out << ']';
         }
         out << '}';
+    }
+    out << "],\"unresolvedPaths\":[";
+    comma=false;
+    for (const auto& [path,property] : model->properties) {
+        if (!property.unresolved || property.priority) continue;
+        if (std::exchange(comma,true)) out << ',';
+        out << quote(path);
     }
     return out.str() + "]}";
 }

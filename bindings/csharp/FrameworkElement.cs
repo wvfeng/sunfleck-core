@@ -38,7 +38,12 @@ public abstract partial class FrameworkElement
         if (property.Target is PropertyTarget.IsFocusScope or PropertyTarget.IsTabStop or PropertyTarget.IsHitTestVisible or PropertyTarget.ClipToBounds or PropertyTarget.Opacity or PropertyTarget.RenderTransform or PropertyTarget.RenderTransformOrigin or PropertyTarget.LayoutTransform) { return (T)Node.GetProperty(property.Target.Value)!; }
         if (property.Target is >= PropertyTarget.Background and <= PropertyTarget.CornerRadius) { return (T)Node.GetProperty(property.Target.Value)!; }
         if (property.Target is PropertyTarget.Spacing or PropertyTarget.Padding) { return (T)Node.GetProperty(property.Target.Value)!; }
-        if (property.Target is PropertyTarget.TabIndex or PropertyTarget.Weight or PropertyTarget.Minimum or PropertyTarget.Maximum or PropertyTarget.SmallChange) { return (T)(object)checked((int)(long)Node.GetProperty(property.Target.Value)!); }
+        if (property.Target is PropertyTarget.Minimum or PropertyTarget.Maximum or PropertyTarget.SmallChange)
+        {
+            var number = Node.GetProperty(property.Target.Value);
+            return typeof(T) == typeof(double) ? (T)number! : (T)(object)Convert.ToInt32(number);
+        }
+        if (property.Target is PropertyTarget.TabIndex or PropertyTarget.Weight) { return (T)(object)checked((int)(long)Node.GetProperty(property.Target.Value)!); }
         if (property.Target is >= PropertyTarget.Width and <= PropertyTarget.VerticalAlignment) { return (T)Node.GetLayoutValue(property.Target.Value); }
         if (property.Target == PropertyTarget.ExpandDirection)
         {
@@ -61,6 +66,7 @@ public abstract partial class FrameworkElement
             PropertyTarget.Height => Node.Height,
             PropertyTarget.IsEnabled => Node.IsEnabled,
             PropertyTarget.Value when typeof(T) == typeof(bool?) => Node.Value switch { 0 => false, 1 => true, _ => null },
+            PropertyTarget.Value when typeof(T) == typeof(double) => Node.GetProperty(PropertyTarget.Value),
             PropertyTarget.Value => typeof(T) == typeof(bool) ? (object)(Node.Value == 1) : checked((int)Node.Value),
             _ => throw new NotSupportedException($"{property.Name} has no native value getter.")
         };
@@ -102,6 +108,9 @@ public abstract partial class FrameworkElement
             case PropertyTarget.Text: case PropertyTarget.Content: Node.Text = (string)(object)value!; break;
             case PropertyTarget.Height: Node.SetProperty(PropertyTarget.Height,value); break;
             case PropertyTarget.IsEnabled: Node.IsEnabled = (bool)(object)value!; break;
+            case PropertyTarget.Value when typeof(T) == typeof(double):
+                Node.SetProperty(PropertyTarget.Value, value);
+                break;
             case PropertyTarget.Value:
                 Node.Value = value is null && typeof(T) == typeof(bool?) ? 2u : checked(Convert.ToUInt32(value));
                 break;

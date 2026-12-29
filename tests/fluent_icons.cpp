@@ -155,7 +155,7 @@ void input_states()
                           UI_SPINNER, UI_TEXT_BOX, UI_COMBO_BOX, UI_TOGGLE_BUTTON}) {
             ui_node node{nullptr, kind};
             for (unsigned value : {0u, 1u}) {
-                node.value = kind == UI_SLIDER || kind == UI_PROGRESS_BAR ? 50 * value : value;
+                node.set_range_value(kind == UI_SLIDER || kind == UI_PROGRESS_BAR ? 50 * value : value);
                 const auto normal = draw(node, 36, State::normal);
                 require(normal != draw(node, 36, State::disabled), "Disabled controls need a non-text cue");
                 if (kind != UI_PROGRESS_BAR && kind != UI_SPINNER) {

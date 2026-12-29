@@ -322,6 +322,14 @@ public sealed partial class App
     internal void InvalidateRetiredFleckObjects(nint app)
     {
         fleckRefreshVersion++;
+        foreach (var (id, group) in bindingGroups.ToArray())
+        {
+            if (Native.FindDebugNode(app, id, out _) != Result.Ok)
+            {
+                group.Detach();
+                bindingGroups.Remove(id);
+            }
+        }
         foreach (var entry in componentInstances.ToArray()) {
             if (!entry.Value.IsAlive(app)) { entry.Value.Detach(); componentInstances.Remove(entry.Key); }
         }
@@ -433,31 +441,88 @@ public sealed partial class PropertyModel
     {
         var model = Handle;
         name = Sunfleck.App.Utf8(name);
-        return Native.ReadJson((byte* text, ref nuint size) => Native.DescribeModel(model, name, text, ref size));
+        var description = Native.ReadJson((byte* text, ref nuint size) => Native.DescribeModel(model, name, text, ref size));
+        var json = JsonNode.Parse(description)!;
+        foreach (var node in json["properties"]!.AsArray())
+        {
+            var property = node!.AsObject();
+            var entry = FindEntry(property["path"]!.GetValue<string>());
+            if (entry is null) { continue; }
+            var element = property["type"]?.ToString() == "model"
+                ? App.CollectionItems.GetValueOrDefault(entry.SourceType) ?? ItemType(entry.SourceType) : null;
+            DescribeClrTypes(property, entry.SourceType, element, App);
+        }
+        return json.ToJsonString();
     }
 
-    /// <summary>Describe supported public properties without constructing a model or calling getters.</summary>
+    // Only follow already connected adapters. Inspecting a model must not
+    // evaluate a getter or create a missing branch of a deferred path.
+    private Entry? FindEntry(string path)
+    {
+        if (entries.TryGetValue(path, out var entry)) { return entry; }
+        var dot = path.IndexOf('.');
+        return dot > 0 && entries.TryGetValue(path[..dot], out var parent)
+            ? parent.ChildModel?.FindEntry(path[(dot + 1)..]) : null;
+    }
+
+    private static string? DescribeClrType(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type);
+        var name = FleckTypeName(underlying ?? type);
+        return underlying is not null && name is not null ? name + "?" : name;
+    }
+
+    private static void DescribeClrTypes(JsonObject property, Type type, Type? element, App? app)
+    {
+        if (DescribeClrType(type) is { } name) { property["clrType"] = name; }
+        if (element is null) { return; }
+        property["itemModel"] = DescribeClrType(element);
+        if (DescribeItemKind(element, app) is { } kind) { property["itemValueType"] = kind; }
+    }
+
+    private static string? DescribeItemKind(Type? element, App? app)
+    {
+        if (element is null || element == typeof(object)) { return null; }
+        // Dictionary entries have two real properties instead of a synthetic
+        // Value holding the string representation of the whole pair.
+        if (element == typeof(System.Collections.DictionaryEntry) ||
+            element.IsGenericType && element.GetGenericTypeDefinition() == typeof(KeyValuePair<,>))
+        {
+            return null;
+        }
+        if (app?.BindingTextConverters.ContainsKey(element) == true || app?.CompiledScalars.Contains(element) == true)
+        {
+            return "string";
+        }
+        return BindingValueConversion.IsText(element) ? DescribeKind(SourceKind(element, null)) : null;
+    }
+
+    private static string DescribeKind(Native.ValueKind kind) => kind switch
+    {
+        Native.ValueKind.Int => "integer",
+        Native.ValueKind.Double => "number",
+        Native.ValueKind.CornerRadius => "cornerRadius",
+        _ => kind.ToString().ToLowerInvariant()
+    };
+
+    /// <summary>Describe public properties using the default conversions, without calling getters.</summary>
     public static string DescribeType<T>(string? name = null) => DescribeType(typeof(T), name);
     public static string DescribeType(Type type, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(property => property.GetIndexParameters().Length == 0 && property.GetMethod?.IsPublic == true && Supported(property.PropertyType))
+        var properties = BindableProperties(type)
             .OrderBy(property => property.Name, StringComparer.Ordinal)
             .Select(property =>
             {
+                var element = ItemType(property.PropertyType);
+                var kind = SourceKind(property.PropertyType, element);
                 var entry = new JsonObject
                 {
                     ["path"] = property.Name,
-                    ["type"] = property.PropertyType == typeof(string) ? "string" : property.PropertyType == typeof(bool) ? "bool" :
-                        property.PropertyType == typeof(Command) || StandardCommand(property.PropertyType) ? "command" : IsModel(property.PropertyType) ? "model" : property.PropertyType == typeof(float) || property.PropertyType == typeof(double) ? "number" : "integer",
-                    ["writable"] = property.SetMethod?.IsPublic == true
+                    ["type"] = DescribeKind(kind),
+                    ["writable"] = IsWritable(property) && kind != Native.ValueKind.Command && element is null
                 };
-                if (ItemType(property.PropertyType) is { } element)
-                {
-                    entry["itemModel"] = FleckTypeName(element);
-                    entry["writable"] = false;
-                }
+                DescribeClrTypes(entry, property.PropertyType, element, null);
                 var modes = property.GetCustomAttribute<CommandModesAttribute>()?.Modes ?? CommandExecutionModes.None;
                 if (property.PropertyType == typeof(Command) && modes != CommandExecutionModes.None)
                 {

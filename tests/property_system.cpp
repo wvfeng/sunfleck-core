@@ -880,8 +880,8 @@ int main() {
         model.bind(slider, UI_PROPERTY_VALUE, "Progress", UI_BIND_TWO_WAY);
         slider.setPropertyLayer(UI_PROPERTY_VALUE, UI_PRECEDENCE_ANIMATION, number(80));
         progress = 80; model.notify("Progress");
-        require(slider.basePropertyValue(UI_PROPERTY_VALUE).integer == 80, "Equal overlay still updates base");
-        slider.nativeHandle()->value = 45;
+        require(slider.basePropertyValue(UI_PROPERTY_VALUE).number == 80, "Equal overlay still updates base");
+        slider.nativeHandle()->slider_value = 45;
         binding_user_changed(*slider.nativeHandle(), UI_PROPERTY_VALUE);
         require(progress == 45 && slider.value() == 80, "User input updates source without writing animation");
         slider.clearPropertyLayer(UI_PROPERTY_VALUE, UI_PRECEDENCE_ANIMATION);

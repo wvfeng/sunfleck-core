@@ -1900,8 +1900,10 @@ struct Painter {
             const int padding = slider ? slider_padding(shape, style, dpi, explicit_height, width, height)
                                        : std::min(gap(), (width - 1) / 2);
             const Rect bar{area.left + padding, y - half_track, area.right - padding, y + half_track};
-            const auto fraction = node.maximum > node.minimum
-                ? (double(node.value) - node.minimum) / (node.maximum - node.minimum) : 0.;
+            const auto span = node.maximum - node.minimum;
+            const auto fraction = !std::isfinite(span)
+                ? (node.range_value() * .5 - node.minimum * .5) / (node.maximum * .5 - node.minimum * .5)
+                : span > 0 ? (node.range_value() - node.minimum) / span : 0.;
             const int end = bar.left + int((bar.right - bar.left) * std::clamp(fraction, 0., 1.));
             const auto rail = shape.high_contrast ? divider : tint(track, divider, enabled ? 24 : 11);
             rounded(commands, bar, clip, rail, half_track);

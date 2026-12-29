@@ -30,7 +30,8 @@ C 调用方初始化 `ui_resource_limits.struct_size` 和 `ui_resource_usage.str
 | 对象 | 当前规则 |
 |---|---|
 | 模型、文本源、同步及异步命令 | 默认按需增长。Fleck 文本源和命令导出表也按需增长，保留同 App 和重名检查 |
-| 属性 | 单项、批量、派生属性和适配器按需增长。启用集合时自动注册 Count 和 Revision，已有同名属性时失败 |
+| 属性 | 单项、批量、派生属性和适配器按需增长。集合提供 Count、Revision、CurrentItem、CurrentPosition、IsCurrentBeforeFirst 和 IsCurrentAfterLast。类型适配器可在启用集合前提供 CurrentItem 投影 |
+| 优先级绑定 | 每个目标接受 1 至 128 个候选，跨源候选限普通属性路径。分组验证期间不要更改绑定或替换源对象 |
 | 路径和格式 | 路径最多 1,024 字节，使用点分隔的 ASCII 标识符。格式串最多 16 KiB，使用一个 `{0}`。MultiBinding 至少一个输入，数量由 uint32 表示 |
 | 通知 | BeginUpdate 最多嵌套 64 层。连续通知最多处理 32 轮，超过后清空待处理通知并返回非法状态 |
 | 集合 | 项数由 uint32 表示，身份为 uint64，修订号为 int64。集合视图持有投影，过滤和排序仍有遍历、存储成本 |
@@ -47,7 +48,7 @@ C 调用方初始化 `ui_resource_limits.struct_size` 和 `ui_resource_usage.str
 | Grid | 每轴轨道数和索引为 uint32，跨度至少 1。空轴使用隐式轨道。越界索引落在末轨，跨度裁到边界。共享组名最多 64 字节，轨道数值最大 10,000,000，星号权重必须为正 |
 | Width、Height 和 Min/Max | 有限长度 0 至 10,000,000，Width 和 Height 支持 Auto，Max 支持正无穷。整数高度接口用 -1 表示 Auto，读取小数返回非法状态 |
 | 间距和位置 | Spacing、Padding 为 0 至 10,000,000，Spacing 另支持 Theme，代码值为 -1。Margin 每边及 Canvas 坐标为 ±10,000,000。Weight 为 0 至 1,024 |
-| 控件语义 | Slider、SpinBox、ProgressBar 的 Value 为整数 0 至 100，布尔值 0 或 1，选项索引受实际项数约束。Dock 分割 XML 为 1 至 99 |
+| 控件语义 | Slider 支持负数和小数，SpinBox、ProgressBar 使用整数，三者默认范围均为 0 至 100。布尔值 0 或 1，选项索引受实际项数约束。Dock 分割 XML 为 1 至 99 |
 | 容器 | Border、Viewbox、单内容宿主最多 1 子项，分割面板最多 2 项。TreeView 自动测量限制在 120 至 320，ScrollView、ListView、DataGrid 默认自动高度 120，可显式设置高度 |
 | 键盘和动画 | TabIndex 为 0 至 INT32_MAX。F1 至 F24，修饰键掩码小于 8。动画 XML DurationMs 为 1 至 INT32_MAX，DelayMs 和 RepeatCount 为 0 至 INT32_MAX |
 

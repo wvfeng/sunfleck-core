@@ -5,7 +5,7 @@ using System.ComponentModel;
 namespace Sunfleck;
 
 /// <summary>Independent, UI-thread projection. Call Refresh after changing a row's sort or filter keys.</summary>
-public sealed class CollectionView<T> : ReadOnlyObservableCollection<T>, IDisposable where T : class
+public sealed class CollectionView<T> : ReadOnlyObservableCollection<T>, IDisposable, ICurrentItemSource
 {
     public sealed record Group(string Key, int Start, int Count);
     private sealed class Projection : ObservableCollection<T>
@@ -34,6 +34,7 @@ public sealed class CollectionView<T> : ReadOnlyObservableCollection<T>, IDispos
 
     private readonly IReadOnlyList<T> source;
     private readonly Projection projection;
+    private readonly CollectionCurrency currency;
     private int depth;
     private bool pending;
     private bool disposed;
@@ -45,16 +46,54 @@ public sealed class CollectionView<T> : ReadOnlyObservableCollection<T>, IDispos
     public Comparison<T>? Sort { get => sort; set { sort = value; Refresh(); } }
     public Func<T, string>? GroupBy { get => groupBy; set { groupBy = value; Refresh(); } }
 
+    CollectionCurrency ICurrentItemSource.Currency => currency;
+    Type ICurrentItemSource.ElementType => typeof(T);
+    public object? CurrentItem => currency.Item;
+    public int CurrentPosition => currency.Position;
+    public bool IsCurrentBeforeFirst => currency.BeforeFirst;
+    public bool IsCurrentAfterLast => currency.AfterLast;
+    public event EventHandler<CurrentChangingEventArgs>? CurrentChanging
+    {
+        add => currency.CurrentChanging += value;
+        remove => currency.CurrentChanging -= value;
+    }
+    public event EventHandler? CurrentChanged
+    {
+        add => currency.CurrentChanged += value;
+        remove => currency.CurrentChanged -= value;
+    }
+
+    public bool MoveCurrentTo(object? item)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return currency.MoveTo(item);
+    }
+
+    public bool MoveCurrentToPosition(int position)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return currency.MoveToPosition(position);
+    }
+
+    public bool MoveCurrentToFirst() => MoveCurrentToPosition(Count == 0 ? -1 : 0);
+    public bool MoveCurrentToLast() => MoveCurrentToPosition(Count - 1);
+    public bool MoveCurrentToNext() => MoveCurrentToPosition(IsCurrentAfterLast ? CurrentPosition : CurrentPosition + 1);
+    public bool MoveCurrentToPrevious() => MoveCurrentToPosition(IsCurrentBeforeFirst ? CurrentPosition : CurrentPosition - 1);
+
     public CollectionView(IReadOnlyList<T> source) : this(source, new Projection()) { }
     private CollectionView(IReadOnlyList<T> source, Projection projection) : base(projection)
     {
         this.source = source ?? throw new ArgumentNullException(nameof(source));
         this.projection = projection;
+        currency = new CollectionCurrency(this, 0, index => this[index]);
+        currency.PropertyChanged += name => OnPropertyChanged(new PropertyChangedEventArgs(name));
         Refresh();
         if (source is INotifyCollectionChanged events) { events.CollectionChanged += Changed; }
+        else if (source is IBindingList { SupportsChangeNotification: true } list) { list.ListChanged += ListChanged; }
     }
 
     private void Changed(object? sender, NotifyCollectionChangedEventArgs args) => Refresh();
+    private void ListChanged(object? sender, ListChangedEventArgs args) => Refresh();
 
     public IDisposable DeferRefresh()
     {
@@ -88,16 +127,34 @@ public sealed class CollectionView<T> : ReadOnlyObservableCollection<T>, IDispos
         if (next.Length == Count && groups.SequenceEqual(Groups))
         {
             int i = 0;
-            while (i < Count && ReferenceEquals(this[i], next[i])) { ++i; }
+            while (i < Count && SameItem(this[i], next[i])) { ++i; }
             if (i == Count) { return; }
         }
-        Groups = groups.AsReadOnly();
-        projection.Publish(next);
+        currency.Refresh(next.Length, index => next[index], () =>
+        {
+            Groups = groups.AsReadOnly();
+            projection.Publish(next);
+        });
+    }
+
+    private static bool SameItem(T current, T next)
+    {
+        if (!typeof(T).IsValueType) { return ReferenceEquals(current, next); }
+        if (!EqualityComparer<T>.Default.Equals(current, next)) { return false; }
+        // Value equality ignores metadata that changes the displayed value.
+        return (current, next) switch
+        {
+            (DateTimeOffset left, DateTimeOffset right) => left.Offset == right.Offset,
+            (DateTime left, DateTime right) => left.Kind == right.Kind,
+            (decimal left, decimal right) => left.Scale == right.Scale,
+            _ => true
+        };
     }
 
     public void Dispose()
     {
         if (source is INotifyCollectionChanged events) { events.CollectionChanged -= Changed; }
+        else if (source is IBindingList { SupportsChangeNotification: true } list) { list.ListChanged -= ListChanged; }
         disposed = true;
     }
 }

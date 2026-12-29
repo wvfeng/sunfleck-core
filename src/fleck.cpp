@@ -54,6 +54,35 @@ std::string conversion_path(std::string_view encoded)
     for (unsigned char c : encoded) hash = (hash ^ c) * 1099511628211ull;
     return "_FleckConvert_" + std::to_string(hash);
 }
+std::string priority_path(ui_node_kind kind, ui_property target, std::string_view encoded)
+{
+    return "_Priority_"+std::to_string(kind)+"_"+std::to_string(target)+conversion_path(encoded);
+}
+// The separators cannot occur in XML literals. Each child contains a mode,
+// trigger, path, optional converter name and the ordinary binding presentation.
+bool parse_priority(std::string_view encoded,std::vector<Binding>& inputs)
+{
+    while (!encoded.empty()) {
+        auto end=encoded.find('\x1e');
+        auto item=encoded.substr(0,end);
+        if (item.size()<5 || item[0]<'0' || item[0]>'0'+UI_BIND_DEFAULT ||
+            item[1]<'0' || item[1]>'0'+UI_UPDATE_EXPLICIT || inputs.size()>=128) return false;
+        auto split=item.find('\x1d',2);
+        if (split==item.npos) return false;
+        auto format=item.find('\x1d',split+1);
+        if (format==item.npos) return false;
+        auto& child=inputs.emplace_back();
+        child.mode=ui_binding_mode(item[0]-'0');
+        child.trigger=ui_update_source_trigger(item[1]-'0');
+        child.path=item.substr(2,split-2);
+        child.target=item.substr(split+1,format-split-1);
+        child.format=item.substr(format+1);
+        if (!binding_path(child.path) || (!child.target.empty() && !binding_path(child.target))) return false;
+        if (end==encoded.npos) break;
+        encoded.remove_prefix(end+1);
+    }
+    return !inputs.empty();
+}
 namespace {
 struct Failure {
     std::size_t offset;
@@ -98,6 +127,7 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
 {
     auto reject = [&]() -> void { throw Failure{attribute.offset, UI_FLECK_VALUE, "Invalid Binding expression or option"}; };
     std::string expression = attribute.value;
+    if (expression=="{Binding}") expression="{Binding .}";
     if (expression.starts_with("{TemplateBinding ") && expression.back() == '}') {
         expression = "{Binding " + expression.substr(17, expression.size() - 18) + ", RelativeSource=TemplatedParent, Mode=OneWay}";
     }
@@ -112,6 +142,7 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
     Binding result;
     std::string converter;
     std::string element_name, ancestor_type;
+    std::string replacements;
     result.property = property;
     unsigned seen = 0;
     while (!input.empty()) {
@@ -154,6 +185,7 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
             flag = 4;
             if (value == "PropertyChanged") { result.trigger = UI_UPDATE_PROPERTY_CHANGED; }
             else if (value == "LostFocus") { result.trigger = UI_UPDATE_LOST_FOCUS; }
+            else if (value == "Explicit") { result.trigger = UI_UPDATE_EXPLICIT; }
             else { reject(); }
         } else if (key == "RelativeSource") {
             flag = 16;
@@ -167,12 +199,24 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
             flag=128; ancestor_type=value;
         } else if (key == "Converter" && owner && binding_path(value)) { flag = 32; converter = value; }
         else if (key == "StringFormat") { flag = 8; result.format = value; }
+        else if (key=="BindingGroupName" && binding_path(value) && value.find_first_of(".[/")==value.npos) {
+            flag=1024;
+            replacements+="\x1fG"+value;
+        }
+        else if (key == "FallbackValue" || key == "TargetNullValue") {
+            flag = key=="FallbackValue" ? 256 : 512;
+            replacements+='\x1f';
+            replacements+=flag==256 ? 'F' : 'N';
+            replacements+=value;
+        }
         else { reject(); }
         if (seen & flag) { reject(); }
         seen |= flag;
         if (end == input.size()) { input = {}; }
         else { input.remove_prefix(end + 1); if (trim(input).empty()) { reject(); } }
     }
+    if ((seen&4) && result.trigger==UI_UPDATE_PROPERTY_CHANGED) replacements+="\x1fT";
+    result.format+=replacements;
     if (!binding_path(result.path)) { reject(); }
     if (!element_name.empty()) {
         if (seen & 16) reject();
@@ -184,7 +228,7 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
         owner->properties[".BindingSource."+std::to_string(property)] = element_name.empty() ? ancestor_type : element_name;
     }
     if (!converter.empty()) {
-        if (result.mode==UI_BIND_TWO_WAY || result.source!=Binding::Context) reject();
+        if (result.source!=Binding::Context) reject();
         auto encoded=converter+" "+result.path;
         result.path=conversion_path(encoded);
         owner->properties[".Conversion."+result.path]=std::move(encoded);
@@ -1630,6 +1674,17 @@ private:
                 const auto target = a.name == "Text" || a.name == "Content" ? UI_PROPERTY_TEXT : a.name == "Value" ? UI_PROPERTY_VALUE : a.name == "IsEnabled" ? UI_PROPERTY_IS_ENABLED : UI_PROPERTY_COMMAND;
                 if (!targets.insert(target).second) { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Duplicate target property"}; }
             }
+            if (a.name=="IsSynchronizedWithCurrentItem") {
+                if (a.value!="true" && a.value!="false" && a.value!="True" && a.value!="False")
+                    fail(UI_FLECK_VALUE,"Expected true or false");
+                node.properties[".CurrencySync"]=a.value=="true" || a.value=="True" ? "true" : "false";
+                continue;
+            }
+            if (a.name == "SelectedValuePath") {
+                if (!binding_path(a.value)) fail(UI_FLECK_VALUE,"SelectedValuePath requires an item path");
+                node.properties[".SelectedValuePath"]=a.value;
+                continue;
+            }
             if (a.name == "RowDepthPath" && node.kind == UI_DATA_GRID) {
                 if (!binding_path(a.value)) fail(UI_FLECK_VALUE,"RowDepthPath requires a row property name");
                 path(node,a,a.value);
@@ -1661,7 +1716,13 @@ private:
                 else if (a.name == "Command") { property = UI_PROPERTY_COMMAND; }
                 else if (a.name == "ItemsSource") { property = UI_PROPERTY_ITEMS_SOURCE; }
                 else if (a.name == "CommandParameter") { property = UI_PROPERTY_COMMAND_PARAMETER; }
-                else if (a.name == "SelectedItem") { property = UI_PROPERTY_SELECTED_ITEM; }
+                else if (a.name == "SelectedItem" || a.name == "SelectedValue") {
+                    if (!targets.insert(UI_PROPERTY_SELECTED_ITEM).second)
+                        fail(UI_FLECK_ATTRIBUTE,"Use either SelectedValue or SelectedItem");
+                    if (a.name=="SelectedValue") node.properties.try_emplace(".SelectedValuePath",".");
+                    else node.properties.emplace(".BindByItem","true");
+                    property = UI_PROPERTY_SELECTED_ITEM;
+                }
                 else if (a.name == "SelectedItems") { property = UI_PROPERTY_SELECTED_ITEMS; }
                 else if (a.name == "Source") { property = UI_PROPERTY_SOURCE; }
                 else if (a.name == "DataContext") { property = UI_PROPERTY_DATA_CONTEXT; }
@@ -1806,6 +1867,16 @@ private:
                 }
                 node.async_command = a.value == "Async";
                 has_command_mode = true;
+            } else if (a.name == "Value" && node.kind == UI_SLIDER) {
+                BindingValue parsed;
+                if (binding_parse_value(a.value, UI_VALUE_DOUBLE, parsed) != UI_OK)
+                    throw Failure{a.offset, UI_FLECK_VALUE, "Expected a finite Slider value"};
+                // FLKB's original Value slot is uint32. The existing property
+                // bag retains the exact literal outside that representation.
+                const double value = parsed.value.number;
+                if (value >= 0 && value <= UINT32_MAX && value == std::floor(value)) node.value = uint32_t(value);
+                else node.properties[".SliderValue"] = a.value;
+                node.has_value = true;
             } else if (a.name == "Value") {
                 const auto text_value = value_literal(node.kind, a.value);
                 const auto end = text_value.data() + text_value.size();
@@ -1852,7 +1923,8 @@ private:
             }
         }
         // Resolve dependencies before Value, regardless of the order of XML attributes.
-        if (is_selector(node.kind) || devtools::range_control(node.kind)) {
+        if (node.properties.erase(".BindByItem")) node.properties.erase(".SelectedValuePath");
+        if (is_selector(node.kind) || node.kind == UI_DATA_GRID || devtools::range_control(node.kind)) {
             const auto priority = [](const Binding& binding) {
                 switch (binding.property) {
                 case UI_PROPERTY_ITEMS_SOURCE: case UI_PROPERTY_MAXIMUM: return 0;
@@ -1866,12 +1938,17 @@ private:
             });
         }
         if (devtools::range_control(node.kind)) {
-            const auto limit = [&](const char* name, unsigned fallback) {
+            const auto limit = [&](const char* name, double fallback) {
                 auto it = node.properties.find(name);
-                return it == node.properties.end() ? fallback : static_cast<unsigned>(number({name, it->second, node.offset}, 0, INT32_MAX));
+                if (it == node.properties.end()) return fallback;
+                BindingValue parsed;
+                if (binding_parse_value(it->second, UI_VALUE_DOUBLE, parsed) != UI_OK)
+                    throw Failure{node.offset, UI_FLECK_VALUE, "Expected a finite range value"};
+                return parsed.value.number;
             };
             const auto lo = limit("Minimum",0), hi = limit("Maximum",100);
-            if (lo > hi || (node.has_value && (node.value < lo || node.value > hi)))
+            const auto value = limit(".SliderValue", node.value);
+            if (lo > hi || (node.has_value && (value < lo || value > hi)))
                 throw Failure{node.offset,UI_FLECK_VALUE,"Expected Minimum <= Value <= Maximum"};
         }
         const bool new_command = std::any_of(node.bindings.begin(), node.bindings.end(), [](const auto& b) { return b.property == UI_PROPERTY_COMMAND; });
@@ -1922,11 +1999,82 @@ private:
                 // Keep property parsers and their temporary objects off the recursive child path.
                 // In MSVC Debug their combined frame can exhaust a 1 MiB stack before depth 64.
                 const auto parse_property = [&]() -> bool {
+                    if (key=="BindingGroup") {
+                        if (node.properties.contains(".BindingGroup")) fail(UI_FLECK_ATTRIBUTE,"Duplicate BindingGroup");
+                        whitespace(); expect(">"); trivia(); open_tag();
+                        if (name()!="BindingGroup") fail(UI_FLECK_ELEMENT,"Expected BindingGroup");
+                        const auto attrs=attributes();
+                        if (attrs.size()>1 || (!attrs.empty() && (attrs[0].name!="Name" ||
+                            !binding_path(attrs[0].value) || attrs[0].value.find_first_of(".[/")!=std::string::npos)))
+                            fail(UI_FLECK_ATTRIBUTE,"Expected a BindingGroup name");
+                        node.properties[".BindingGroup"]=attrs.empty() ? "" : attrs[0].value;
+                        if (input_.substr(offset_).starts_with("/>")) expect("/>");
+                        else { expect(">"); trivia(); close_tag("BindingGroup"); }
+                        trivia(); close_tag(full); trivia(); return true;
+                    }
                     ui_property bound_property;
                     const auto target_name = properties::canonical_name(node.kind,key);
                     if (properties::find(target_name,bound_property) && devtools::attribute_allowed(node.kind,key)) {
                         const auto before = offset_;
                         whitespace(); expect(">"); trivia();
+                        if (input_.substr(offset_).starts_with("<PriorityBinding")) {
+                            if (std::any_of(node.bindings.begin(),node.bindings.end(),[&](const auto& b){ return b.property==bound_property; }))
+                                fail(UI_FLECK_ATTRIBUTE,"Duplicate bound property");
+                            const auto parse_options=[&](bool group,std::string& converter) {
+                                std::string expression="{Binding ";
+                                bool any=false, path=false;
+                                auto location=source_index_.span(offset_,0);
+                                for (const auto& option:attributes()) {
+                                    if (option.name=="Converter" && !group && binding_path(option.value)) { converter=option.value; continue; }
+                                    if (option.name!="FallbackValue" && option.name!="TargetNullValue" && option.name!="StringFormat" &&
+                                        (group ? option.name!="BindingGroupName" :
+                                            (option.name!="Path" && option.name!="Mode" && option.name!="UpdateSourceTrigger")))
+                                        fail(UI_FLECK_ATTRIBUTE,"Unsupported PriorityBinding option");
+                                    if (option.name=="Path") {
+                                        path=true;
+                                        location=source_index_.span(option.value_offset,option.value_length);
+                                    }
+                                    if (any) expression+=",";
+                                    any=true;
+                                    expression+=std::string(option.name)+"='";
+                                    for (char ch:option.value) { if (ch=='\'' || ch=='\\') expression+='\\'; expression+=ch; }
+                                    expression+="'";
+                                }
+                                if (collect_bindings && !group)
+                                    node.binding_scope().priority_paths[bound_property].push_back(location);
+                                if (!path) expression+=any ? ",Path=." : "Path=.";
+                                expression+="}";
+                                auto b=parse_binding({"Binding",expression,start},bound_property);
+                                if (!converter.empty() && b.mode==UI_BIND_DEFAULT) b.mode=UI_BIND_ONE_WAY;
+                                if (group) b.mode=UI_BIND_ONE_WAY;
+                                ui_node probe; probe.kind=node.kind;
+                                ui_binding_options options{sizeof(options),1,b.property,b.path.c_str(),b.mode,b.trigger,b.format.c_str()};
+                                if (binding_validate(probe,options)!=UI_OK) fail(UI_FLECK_VALUE,"Invalid PriorityBinding mode or target");
+                                return b;
+                            };
+                            open_tag(); if (name()!="PriorityBinding") fail(UI_FLECK_ELEMENT,"Expected PriorityBinding");
+                            std::string encoded,converter;
+                            auto binding=parse_options(true,converter);
+                            expect(">"); trivia();
+                            while (!input_.substr(offset_).starts_with("</")) {
+                                open_tag(); if (name()!="Binding") fail(UI_FLECK_ELEMENT,"Expected Binding input");
+                                converter.clear();
+                                auto child=parse_options(false,converter);
+                                if (!encoded.empty()) encoded+='\x1e';
+                                encoded+=char('0'+child.mode);
+                                encoded+=char('0'+child.trigger);
+                                encoded+=child.path+'\x1d'+converter+'\x1d'+child.format;
+                                expect("/>"); trivia();
+                            }
+                            std::vector<Binding> inputs;
+                            if (!parse_priority(encoded,inputs)) fail(UI_FLECK_VALUE,"PriorityBinding requires 1 to 128 bindings");
+                            close_tag("PriorityBinding"); trivia(); close_tag(full);
+                            binding.path=priority_path(node.kind,bound_property,encoded);
+                            node.properties[".Priority."+binding.path]=std::move(encoded);
+                            node.bindings.push_back(std::move(binding));
+                            node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),source_index_.span(before,offset_-before)});
+                            trivia(); return true;
+                        }
                         if (input_.substr(offset_).starts_with("<MultiBinding")) {
                             if (std::any_of(node.location.attributes.begin(),node.location.attributes.end(),[&](const auto& attr){
                                     return properties::canonical_name(node.kind,attr.name)==target_name;
@@ -1983,6 +2131,7 @@ private:
                                     path(node,attr,binding.path,true,binding.mode == UI_BIND_TWO_WAY);
                                     node.properties[".ColumnPath"+suffix] = binding.path;
                                     if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
+                                    if (binding.mode == UI_BIND_ONE_TIME) node.properties[".ColumnOneTime"+suffix] = "true";
                                 } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{DynamicResource ")) {
                                     const auto key = attr.value.substr(17,attr.value.size()-18);
                                     if (!attr.value.ends_with('}') || !valid_binding_name(key))

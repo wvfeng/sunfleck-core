@@ -16,14 +16,14 @@ struct Element {
     ui_node_kind kind{};
     RECT screen{};
     std::wstring name, automation_id, value;
-    unsigned number{};
-    unsigned minimum{}, maximum{100}, small_change{1};
+    double number{};
+    double minimum{}, maximum{100}, small_change{1};
     bool enabled{}, focusable{}, focused{}, expanded{}, selected{};
 };
 struct Request {
     Action action = Action::inspect;
     uint64_t target{};
-    unsigned number{};
+    double number{};
     std::wstring text;
     std::vector<Element> elements;
 };

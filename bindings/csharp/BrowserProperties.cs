@@ -22,6 +22,26 @@ public sealed partial class PropertyModel
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe Result BrowserSet(nint context, Native.PropertyValue* value)
         => ((Entry)GCHandle.FromIntPtr(context).Target!).Set!(context, in *value);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe Result BrowserConvert(nint context, Native.PropertyValue* inputs, uint count, Native.PropertyValue* output)
+        => ((ConverterEntry)GCHandle.FromIntPtr(context).Target!).Convert(context, inputs, count, out *output);
+
+    private unsafe void AddBrowserConverter(string name, Native.ValueKind kind, ConverterEntry entry)
+    {
+        entry.BrowserState = GCHandle.Alloc(entry);
+        try
+        {
+            SunfleckException.Check(Native.AddBrowserConverter(Handle, name, kind,
+                (nint)(delegate* unmanaged[Cdecl]<nint, Native.PropertyValue*, uint, Native.PropertyValue*, Result>)&BrowserConvert,
+                GCHandle.ToIntPtr(entry.BrowserState)));
+        }
+        catch
+        {
+            entry.BrowserState.Free();
+            throw;
+        }
+    }
 }
 
 internal static partial class Native
@@ -36,4 +56,7 @@ internal static partial class Native
     }
     [DllImport(Library, EntryPoint = "ui_model_add_property", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result AddBrowserProperty(nint model, in BrowserModelProperty property);
+    [DllImport(Library, EntryPoint = "ui_model_add_converter", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result AddBrowserConverter(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+        ValueKind kind, nint convert, nint context);
 }

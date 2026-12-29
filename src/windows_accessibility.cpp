@@ -65,7 +65,7 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
             return UIA_E_ELEMENTNOTAVAILABLE;
         } catch (...) { return E_OUTOFMEMORY; }
     }
-    HRESULT action(Action a, unsigned number = 0, LPCWSTR text = nullptr) noexcept {
+    HRESULT action(Action a, double number = 0, LPCWSTR text = nullptr) noexcept {
         try {
             Request r; r.action=a; r.target=id; r.number=number;
             if (text) r.text=text;
@@ -199,7 +199,7 @@ public:
         *out=(e.kind==UI_CHECK_BOX || e.kind==UI_TOGGLE_BUTTON) && e.number==2 ? ToggleState_Indeterminate : e.number ? ToggleState_On : ToggleState_Off;
         return S_OK;
     });}
-    IFACEMETHODIMP SetValue(double v) override {return std::isfinite(v) && v>=0 && v<=INT32_MAX ? action(Action::number,static_cast<unsigned>(std::round(v))) : E_INVALIDARG;}
+    IFACEMETHODIMP SetValue(double v) override {return std::isfinite(v) ? action(Action::number,v) : E_INVALIDARG;}
     IFACEMETHODIMP get_Value(double* out) override {return read([&](const Element& e,const auto&){*out=e.number;return S_OK;});}
     IFACEMETHODIMP get_IsReadOnly(BOOL* out) override {return read([&](const Element& e,const auto&){*out=e.kind==UI_PROGRESS_BAR;return S_OK;});}
     IFACEMETHODIMP get_Maximum(double* out) override {return read([&](const Element& e,const auto&){*out=e.maximum;return S_OK;});}

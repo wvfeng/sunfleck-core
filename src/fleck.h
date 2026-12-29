@@ -25,6 +25,8 @@ struct Binding {
     std::string target;
 };
 struct BindingScope;
+bool parse_priority(std::string_view encoded, std::vector<Binding>& inputs);
+std::string priority_path(ui_node_kind kind, ui_property target, std::string_view encoded);
 struct Element {
     std::string type_namespace, type_name, template_namespace, template_name, source_uri;
     std::map<std::string, std::string> properties;
@@ -78,6 +80,8 @@ struct BindingScope {
     std::string item_model;
     std::vector<Path> paths;
     std::vector<Template> templates;
+    // Source maps and generated diagnostics point at the individual candidate.
+    std::map<ui_property, std::vector<devtools::Span>> priority_paths;
 };
 inline BindingScope& Element::binding_scope() {
     if (!scope) { scope = std::make_shared<BindingScope>(); }

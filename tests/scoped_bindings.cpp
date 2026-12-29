@@ -13,11 +13,16 @@ public:
     ObservableProperty<std::string> resourceSearch{"before"};
     ObservableProperty<int> level{3};
     ObservableProperty<ui_text_alignment> alignment{UI_TEXT_ALIGN_RIGHT};
+    ObservableCollection<int> scores;
 };
 struct Address {
     ObservableProperty<std::string> city{"A"};
+    std::string nickname = "home";
     int saves = 0;
     void save() { ++saves; }
+};
+struct Contact {
+    ObservableProperty<std::string> name;
 };
 struct User : ObservableObject {
     std::shared_ptr<Address> current = std::make_shared<Address>();
@@ -30,6 +35,11 @@ public:
     std::shared_ptr<View> view = std::make_shared<View>();
     void setView(std::shared_ptr<View> value) { setProperty(view, std::move(value), "view"); }
     std::string title = "Desktop";
+    std::string backup = "default";
+    ObservableCollection<Contact> source;
+    CollectionView<Contact> contacts{source};
+    ObservableCollection<int> numbers;
+    std::optional<Address> optionalAddress;
     ui_model *rows = nullptr, *selected = nullptr;
     double width = 42;
     ObservableProperty<std::string> search{"first"};
@@ -146,19 +156,57 @@ void bindings()
     city.setBinding(UI_PROPERTY_TEXT, Binding("user.address.city").source(main->properties()));
     auto user = desktop.user.value();
     auto previousAddress = user->current;
+    auto detailText = app.createNode(UI_TEXT_BLOCK);
+    detailText.setBinding(UI_PROPERTY_TEXT, PriorityBinding{Binding("user.address.nickname"), Binding("backup")}.source(main->properties()));
+    CHECK(detailText.text() == "home");
     previousAddress->city = "B";
     CHECK(city.text() == "B");
     user->replace(nullptr);
-    CHECK(city.text().empty());
+    CHECK(city.text().empty() && detailText.text() == "default");
     user->replace(std::make_shared<Address>());
     previousAddress->city = "C";
-    CHECK(city.text() == "A");
+    CHECK(city.text() == "A" && detailText.text() == "home");
     desktop.user = std::make_shared<User>();
     user->current->city = "old";
     CHECK(city.text() == "A");
     city.nativeHandle()->text = L"New";
     binding_user_changed(*city.nativeHandle(),UI_PROPERTY_TEXT);
     CHECK(desktop.user.value()->current->city.value() == "New");
+    auto draft = app.createNode(UI_TEXT_BOX);
+    auto editCity = draft.setBinding(UI_PROPERTY_TEXT, Binding("user.address.city").source(main->properties())
+        .updateSourceTrigger(UI_UPDATE_EXPLICIT));
+    draft.nativeHandle()->text = L"pending";
+    binding_user_changed(*draft.nativeHandle(), UI_PROPERTY_TEXT);
+    desktop.user.value()->replace(std::make_shared<Address>());
+    editCity.updateSource();
+    CHECK(draft.text() == "A" && desktop.user.value()->current->city.value() == "A");
+
+    desktop.source.add(Contact{ObservableProperty<std::string>{"Ann"}});
+    desktop.source.add(Contact{ObservableProperty<std::string>{"Lee"}});
+    desktop.numbers.add(7);
+    desktop.numbers.add(8);
+    auto person = app.createNode(UI_TEXT_BOX);
+    auto position = app.createNode(UI_TEXT_BLOCK);
+    auto number = app.createNode(UI_TEXT_BLOCK);
+    person.setBinding(UI_PROPERTY_TEXT, Binding("contacts/name").source(main->properties()));
+    position.setBinding(UI_PROPERTY_TEXT, Binding("contacts.CurrentPosition").source(main->properties()));
+    number.setBinding(UI_PROPERTY_TEXT, Binding("numbers/").source(main->properties()));
+    CHECK(person.text() == "Ann" && position.text() == "0" && number.text() == "7");
+    CHECK(desktop.contacts.moveCurrentToNext() && desktop.numbers.moveCurrentToNext());
+    CHECK(person.text() == "Lee" && position.text() == "1" && number.text() == "8");
+    person.nativeHandle()->text = L"Lin";
+    binding_user_changed(*person.nativeHandle(), UI_PROPERTY_TEXT);
+    CHECK(desktop.contacts.currentItem()->name.value() == "Lin");
+    auto optionalText = app.createNode(UI_TEXT_BLOCK);
+    optionalText.setBinding(UI_PROPERTY_TEXT, Binding("optionalAddress.nickname").source(main->properties()).fallbackValue("absent"));
+    CHECK(optionalText.text() == "absent");
+    desktop.optionalAddress.emplace();
+    main->notifyPropertyChanged("optionalAddress");
+    CHECK(optionalText.text() == "home");
+    auto score = app.createNode(UI_TEXT_BLOCK);
+    desktop.view->scores.add(13);
+    score.setBinding(UI_PROPERTY_TEXT, Binding("view.scores/").source(main->properties()));
+    CHECK(score.text() == "13");
     auto nested = app.createNode(UI_TEXT_BOX);
     auto slider = app.createNode(UI_SLIDER);
     auto caption = app.createNode(UI_TEXT_BLOCK);
@@ -171,8 +219,10 @@ void bindings()
     CHECK(value.kind == UI_VALUE_ENUM && value.integer == UI_TEXT_ALIGN_RIGHT);
     auto previous = desktop.view;
     auto next = std::make_shared<View>();
+    next->scores.add(21);
     next->resourceSearch = "new";
     desktop.setView(next);
+    CHECK(score.text() == "21");
     previous->resourceSearch = "old";
     CHECK(nested.text() == "new");
     next->resourceSearch = "updated";
@@ -190,10 +240,10 @@ void bindings()
     CHECK(codeSlider.value() == 8 && slider.value() == 8);
     CHECK(ui_node_get_property(codeLabel.nativeHandle(), UI_PROPERTY_TEXT_ALIGNMENT, &value) == UI_OK);
     CHECK(value.integer == UI_TEXT_ALIGN_CENTER);
-    codeSlider.nativeHandle()->value = 5;
+    codeSlider.nativeHandle()->slider_value = 5;
     binding_user_changed(*codeSlider.nativeHandle(), UI_PROPERTY_VALUE);
     CHECK(next->level.value() == 5 && slider.value() == 5);
-    slider.nativeHandle()->value = 6;
+    slider.nativeHandle()->slider_value = 6;
     binding_user_changed(*slider.nativeHandle(), UI_PROPERTY_VALUE);
     CHECK(next->level.value() == 6 && codeSlider.value() == 6);
     nested.nativeHandle()->text = L"input";
@@ -229,6 +279,134 @@ void bindings()
     button.setBinding(UI_PROPERTY_COMMAND,Binding("user.address.save").source(main->properties()));
     app.activateButton();
     CHECK(desktop.user.value()->current->saves == 1);
+}
+
+void deferred_paths()
+{
+    App app(UI_SOFTWARE, true);
+    PropertyModel root(app), branch(app), detail(app), replacement(app);
+    ui_model *current = nullptr, *child = nullptr;
+    root.property("Current", [&] { return current; });
+    branch.property("Child", [&] { return child; });
+    std::string name = "first";
+    int count = 7;
+    bool active = true;
+    for (auto* model : {&detail, &replacement}) {
+        model->property("Name", [&] { return name; }, [&](std::string value) { name = std::move(value); });
+        model->property("Count", [&] { return count; }, [&](int value) { count = value; });
+        model->property("Active", [&] { return active; }, [&](bool value) { active = value; });
+    }
+    const auto metadata = [&] {
+        size_t size = 0;
+        CHECK(ui_model_describe(root.nativeHandle(), "Root", nullptr, &size) == UI_OK);
+        std::string json(size, '\0');
+        CHECK(ui_model_describe(root.nativeHandle(), "Root", json.data(), &size) == UI_OK);
+        return json;
+    };
+    auto host = app.createNode(UI_STACK_PANEL);
+    auto view = app.createNode(UI_TEXT_BLOCK);
+    auto caption = app.createNode(UI_TEXT_BLOCK);
+    auto editor = app.createNode(UI_TEXT_BOX);
+    auto slider = app.createNode(UI_SLIDER);
+    auto toggle = app.createNode(UI_CHECK_BOX);
+    auto converted = app.createNode(UI_TEXT_BLOCK);
+    root.addConverter("Twice", UI_VALUE_INT, [](void*, const ui_binding_value* input, uint32_t size, ui_binding_value* output) {
+        if (size != 1 || input->kind != UI_VALUE_INT) return UI_ERROR_INVALID_ARGUMENT;
+        output->kind = UI_VALUE_INT;
+        output->integer = 2 * input->integer;
+        return UI_OK;
+    });
+    host.append(view);
+    host.append(slider);
+    ui_node::TriggerSetter inactive{};
+    inactive.data_path = "Current.Child.Active";
+    inactive.data_value = "false";
+    inactive.property = UI_PROPERTY_OPACITY;
+    inactive.value.value.kind = UI_VALUE_DOUBLE;
+    inactive.value.value.number = .5;
+    slider.nativeHandle()->triggers.push_back(std::move(inactive));
+    view.setBinding(UI_PROPERTY_DATA_CONTEXT, Binding("Current.Child"));
+    view.setBinding(UI_PROPERTY_TEXT, Binding("Name"));
+    slider.setBinding(UI_PROPERTY_VALUE, Binding("Current.Child.Count"));
+    host.setDataContext(root.nativeHandle());
+    converted.setBinding(UI_PROPERTY_TEXT, Binding("Current.Child.Count").source(root).converter("Twice"));
+    caption.setBinding(UI_PROPERTY_TEXT, Binding("Current.Child.Count").source(root).stringFormat("Count {0}"));
+    auto edit = editor.setBinding(UI_PROPERTY_TEXT,
+        Binding("Current.Child.Name").source(root).updateSourceTrigger(UI_UPDATE_LOST_FOCUS));
+    toggle.setBinding(UI_PROPERTY_VALUE, Binding("Current.Child.Active").source(root));
+    CHECK(edit.isAttached() && !edit.hasError() && editor.text().empty() && caption.text().empty());
+    CHECK(!view.dataContext() && slider.value() == 0 && toggle.value() == 0 && converted.text().empty());
+    CHECK(slider.propertyValue(UI_PROPERTY_OPACITY).number == 1);
+    const auto deferred=metadata();
+    CHECK(deferred.find(R"("path":"Current.Child)") == std::string::npos);
+    const auto unresolved=deferred.find(R"("unresolvedPaths":[)");
+    CHECK(unresolved!=std::string::npos && deferred.find("Current.Child.Name",unresolved)!=std::string::npos);
+    editor.nativeHandle()->text = L"no owner";
+    binding_user_changed(*editor.nativeHandle(), UI_PROPERTY_TEXT);
+    CHECK(name == "first" && !edit.hasError());
+
+    current = branch.nativeHandle();
+    root.notify("Current");
+    CHECK(editor.text().empty() && !view.dataContext());
+    child = detail.nativeHandle();
+    branch.notify("Child");
+    CHECK(view.dataContext() == child && view.text() == "first" && editor.text() == "first");
+    CHECK(caption.text() == "Count 7" && slider.value() == 7 && toggle.value() == 1);
+    CHECK(converted.text() == "14");
+    CHECK(metadata().find(R"("path":"Current.Child.Count","type":"integer","writable":true)") != std::string::npos);
+    slider.nativeHandle()->slider_value = 9;
+    binding_user_changed(*slider.nativeHandle(), UI_PROPERTY_VALUE);
+    toggle.nativeHandle()->value = 0;
+    binding_user_changed(*toggle.nativeHandle(), UI_PROPERTY_VALUE);
+    CHECK(count == 9 && caption.text() == "Count 9" && converted.text() == "18" && !active);
+    CHECK(slider.propertyValue(UI_PROPERTY_OPACITY).number == .5);
+    active = true;
+    detail.notify("Active");
+    CHECK(toggle.value() == 1);
+    editor.nativeHandle()->text = L"updated";
+    binding_user_changed(*editor.nativeHandle(), UI_PROPERTY_TEXT);
+    edit.updateSource();
+    CHECK(name == "updated" && view.text() == name);
+    const ui_binding_options missing{sizeof(missing), 1, UI_PROPERTY_TEXT, "Current.Child.Unknown", UI_BIND_ONE_WAY, UI_UPDATE_PROPERTY_CHANGED, ""};
+    CHECK(ui_node_bind_property(caption.nativeHandle(), root.nativeHandle(), &missing) == UI_ERROR_INVALID_ARGUMENT);
+
+    editor.nativeHandle()->text = L"pending";
+    binding_user_changed(*editor.nativeHandle(), UI_PROPERTY_TEXT);
+    child = nullptr;
+    branch.notify("Child");
+    CHECK(!view.dataContext() && editor.text().empty() && view.text().empty());
+    CHECK(caption.text().empty() && converted.text().empty() && slider.value() == 0 && toggle.value() == 0 && !edit.hasError());
+    CHECK(slider.propertyValue(UI_PROPERTY_OPACITY).number == 1);
+    name = "replacement";
+    child = replacement.nativeHandle();
+    branch.notify("Child");
+    CHECK(editor.text() == name && view.text() == name && slider.value() == 9);
+    name = "next";
+    detail.notify("Name");
+    CHECK(editor.text() == "replacement");
+    replacement.notify("Name");
+    CHECK(editor.text() == name);
+    current = nullptr;
+    root.notify("Current");
+    CHECK(editor.text().empty() && caption.text().empty() && !view.dataContext());
+    edit.clear();
+    current = branch.nativeHandle();
+    root.notify("Current");
+    CHECK(!edit.isAttached() && editor.text().empty() && view.text() == name);
+
+    // A missing property is still an error once its owner becomes reachable.
+    // Keep watching the valid prefix so a compatible replacement can recover.
+    current = nullptr;
+    root.notify("Current");
+    replacement.property("Extra", [] { return std::string("ready"); });
+    auto late = caption.setBinding(UI_PROPERTY_TEXT, Binding("Current.Child.Extra").source(root));
+    child = detail.nativeHandle();
+    current = branch.nativeHandle();
+    CHECK(ui_model_notify_property_changed(root.nativeHandle(), "Current") == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(late.hasError());
+    child = replacement.nativeHandle();
+    branch.notify("Child");
+    CHECK(!late.hasError() && caption.text() == "ready");
 }
 
 void relative_sources()
@@ -293,6 +471,7 @@ int main()
     try {
         events();
         bindings();
+        deferred_paths();
         relative_sources();
         App references(UI_SOFTWARE,true);
         references.loadFleck(R"(<Window xmlns="urn:sunfleck:v1"><StackPanel FontSize="26"><TextBox Id="input" Text="One"/><TextBlock Id="label"/></StackPanel></Window>)");

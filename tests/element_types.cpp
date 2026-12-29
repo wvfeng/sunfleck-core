@@ -11,7 +11,9 @@ int main() {
     static_assert(!std::is_base_of_v<elements::LayoutElement, elements::TextBlock>);
     static_assert(&elements::TextBlock::IdProperty == &elements::Image::IdProperty);
     static_assert(&elements::StackPanel::PaddingProperty == &elements::Grid::PaddingProperty);
-    static_assert(std::is_same_v<decltype(elements::Slider::ValueProperty)::value_type, int>);
+    static_assert(std::is_same_v<decltype(elements::Slider::ValueProperty)::value_type, double>);
+    static_assert(std::is_same_v<decltype(elements::Slider::MinimumProperty)::value_type, double>);
+    static_assert(std::is_same_v<decltype(elements::SpinBox::MinimumProperty)::value_type, int>);
     static_assert(std::is_base_of_v<elements::LayoutElement, elements::Border>);
     static_assert(std::is_same_v<decltype(elements::Border::BackgroundProperty)::value_type, ui_color>);
     static_assert(std::is_same_v<decltype(elements::Border::CornerRadiusProperty)::value_type, ui_corner_radius>);
@@ -27,7 +29,7 @@ int main() {
     model.property("Score", [&] { return score; }, [&](int value) { score = value; });
     slider.bind(elements::Slider::ValueProperty, model, "Score");
     CHECK(slider.node().value() == 42);
-    slider.node().nativeHandle()->value = 80; // Simulate a user edit without detaching the binding.
+    slider.node().nativeHandle()->slider_value = 80; // Simulate a user edit without detaching the binding.
     slider.node().updateSource(UI_PROPERTY_VALUE);
     CHECK(score == 80);
     elements::TextBox box(app);

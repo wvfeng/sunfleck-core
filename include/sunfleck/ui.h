@@ -345,6 +345,10 @@ ui_result ui_node_set_image(ui_node* node, const uint8_t* rgb, uint32_t width, u
 /* CheckBox and ToggleButton accept 0/1/2 (off/on/mixed). RadioButton and
    Switch accept 0/1. Radio buttons with the same parent are exclusive.
    Slider, SpinBox and ProgressBar use Minimum..Maximum (default 0..100).
+   For Slider, UI_PROPERTY_VALUE/MINIMUM/MAXIMUM/SMALL_CHANGE use UI_VALUE_DOUBLE
+   and also accept integer inputs. ui_node_get_value rounds Slider values to
+   the nearest integer and saturates to uint32_t. Use ui_node_get_property
+   for the exact signed or fractional value.
    Selector indices are zero-based. Property aliases share UI_PROPERTY_VALUE. */
 ui_result ui_node_set_value(ui_node* node, uint32_t value);
 ui_result ui_node_get_value(ui_node* node, uint32_t* value);
@@ -569,7 +573,7 @@ ui_result ui_node_get_base_property(ui_node* node, ui_property property, ui_bind
    Returned strings are borrowed until the next layout update on the node. */
 ui_result ui_node_set_layout_value(ui_node* node, ui_property property, const ui_binding_value* value);
 ui_result ui_node_get_layout_value(const ui_node* node, ui_property property, ui_binding_value* value);
-typedef enum ui_update_source_trigger { UI_UPDATE_PROPERTY_CHANGED, UI_UPDATE_LOST_FOCUS } ui_update_source_trigger;
+typedef enum ui_update_source_trigger { UI_UPDATE_PROPERTY_CHANGED, UI_UPDATE_LOST_FOCUS, UI_UPDATE_EXPLICIT } ui_update_source_trigger;
 typedef struct ui_binding_options {
     uint32_t struct_size, version;
     ui_property property;
@@ -748,6 +752,34 @@ ui_result ui_collection_splice(ui_model* model, uint32_t index, uint32_t removed
 ui_result ui_collection_splice_models(ui_model* model, uint32_t index, uint32_t removed,
     const char* const* labels, ui_model* const* contexts, uint32_t count);
 ui_result ui_collection_item_model(ui_model* model, uint32_t index, ui_model** context);
+/* Every collection and view owns one current item. A nonempty view starts at
+   zero. -1 and Count are the before-first and after-last positions. The row
+   and label are borrowed until the next collection edit or move. */
+typedef struct ui_collection_current {
+    int64_t position;
+    uint64_t identity;
+    ui_model* row;
+    const char* label;
+    int before_first, after_last;
+} ui_collection_current;
+ui_result ui_collection_get_current(ui_model* model, ui_collection_current* current);
+/* on_item may be NULL. It is zero after cancellation or a move off the view.
+   An unknown identity moves before the first item. */
+ui_result ui_collection_move_current_to_position(ui_model* model, int64_t position, int* on_item);
+ui_result ui_collection_move_current_to_identity(ui_model* model, uint64_t identity, int* on_item);
+ui_result ui_collection_move_current_to_first(ui_model* model, int* on_item);
+ui_result ui_collection_move_current_to_last(ui_model* model, int* on_item);
+ui_result ui_collection_move_current_to_next(ui_model* model, int* on_item);
+ui_result ui_collection_move_current_to_previous(ui_model* model, int* on_item);
+/* Return nonzero from changing to cancel an explicit navigation. Changes
+   forced by a collection edit cannot be cancelled. Clear callbacks by passing
+   NULL before releasing context. Do not edit the collection from a callback. */
+typedef int (*ui_current_changing)(void* context, int64_t position, int cancelable);
+typedef void (*ui_current_changed)(void* context);
+ui_result ui_collection_set_current_handlers(ui_model* model, ui_current_changing changing, ui_current_changed changed, void* context);
+/* Typed views can be reordered before they are attached to an App. Supply
+   the surviving item's new index (or -1) to use the same boundary policy. */
+ui_result ui_collection_adjust_position(int64_t previous, uint32_t count, uint32_t next_count, int64_t match, int64_t* position);
 /* Destination is the starting index in the final sequence. */
 ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, uint32_t destination);
 /* Reuse a source index at most once, or use UINT32_MAX to allocate a new identity.
@@ -770,6 +802,15 @@ ui_result ui_model_release_when_idle(ui_model* model, void (*release)(void*), vo
 /* Set a stable type key for implicit DataTemplate lookup. May be set once. */
 ui_result ui_model_set_data_type(ui_model* model, const char* type);
 ui_result ui_model_add_property(ui_model* model, const ui_model_property* property);
+/* Getters can publish a missing intermediate, a valid null and a revision
+   identifying the current receiver. No change notification is issued here. */
+enum { UI_PROPERTY_STATE_UNRESOLVED = 1, UI_PROPERTY_STATE_NULL = 2 };
+ui_result ui_model_set_property_state(ui_model* model, const char* path, uint32_t flags, uint64_t receiver_revision);
+/* Optional side-effect-free validation before writeback. Uses the property's context. */
+ui_result ui_model_set_property_validator(ui_model* model, const char* path, ui_property_set validate);
+/* Optional language-adapter metadata. Pass null clr_type to update only the
+   current read state. Existing property descriptors retain their ABI. */
+ui_result ui_model_set_property_contract(ui_model* model, const char* path, const char* clr_type, const char* item_model, const char* item_kind, uint32_t flags, uint64_t receiver_revision);
 typedef ui_result (*ui_binding_convert)(void* context,const ui_binding_value* inputs,uint32_t count,ui_binding_value* result);
 ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind output,ui_binding_convert convert,void* context);
 /* Creates a read-only model property and subscribes it to the ordered inputs. */
@@ -825,8 +866,82 @@ ui_result ui_node_get_data_context_source(const ui_node* node, ui_property_sourc
 ui_result ui_node_bind_context_property(ui_node* node, const ui_binding_options* options);
 ui_result ui_node_clear_binding(ui_node* node, ui_property property);
 ui_result ui_node_update_source(ui_node* node, ui_property property);
+/* The original binding options remain ABI compatible. These structured
+   options distinguish an explicit PropertyChanged from a group default.
+   A null replacement string means "not configured", "" means replace with
+   empty text. All strings and arrays are copied during the bind call. */
+enum { UI_BIND_TRIGGER_SPECIFIED = 1u };
+typedef struct ui_binding_candidate {
+    const char* path;
+    ui_binding_mode mode;
+    ui_update_source_trigger trigger;
+    uint32_t flags;
+    const char* converter;
+    const char* string_format;
+    const char* fallback_value;
+    const char* target_null_value;
+    const char* binding_group_name; /* ordinary bindings only */
+    ui_model* source; /* optional override of the common model */
+    const char* selected_value_path; /* optional row key for an ordinary selector binding */
+} ui_binding_candidate;
+typedef struct ui_priority_binding_options {
+    uint32_t struct_size, version;
+    ui_property property;
+    uint32_t count; /* 1..128 in priority order */
+    const ui_binding_candidate* bindings;
+    const char* string_format;
+    const char* fallback_value;
+    const char* target_null_value;
+    const char* binding_group_name;
+} ui_priority_binding_options;
+/* A null common model uses the target's DataContext. For different source
+   models supply all sources explicitly and use ordinary property paths. */
+ui_result ui_node_bind_model_options(ui_node* node, ui_model* model, ui_property property, const ui_binding_candidate* binding);
+ui_result ui_node_bind_priority_options(ui_node* node, ui_model* model, const ui_priority_binding_options* options);
+/* Adapter lifetime follows ui_node_bind_adapter. */
+ui_result ui_node_bind_priority_adapter(ui_node* node, const ui_priority_binding_options* options,
+    ui_result (*initialize)(void*, ui_model*), void* context, void (*release)(void*));
+/* Convert presentation settings for use with an existing ui_binding_options
+   API (relative source, adapter or named element). Size includes the terminator. */
+ui_result ui_binding_candidate_format(const ui_binding_candidate* binding, char* output, size_t* size);
+/* Legacy encoded entry point. New code should call ui_node_bind_priority_options. */
+ui_result ui_node_bind_priority(ui_node* node, ui_model* model, ui_property property, const char* specification, const char* presentation);
+int ui_binding_reading_candidate(void);
+ui_result ui_node_set_binding_group(ui_node* node, const char* name);
+ui_result ui_node_get_binding_group(ui_node* node, const char** name);
+ui_result ui_node_group_member(ui_node* root, uint32_t index, ui_node** member, ui_property* target, ui_model** source, const char** path, int* pending);
+ui_result ui_node_preview_source(ui_node* node, ui_property property);
+typedef enum ui_binding_group_action {
+    UI_GROUP_BEGIN_EDIT, UI_GROUP_VALIDATE_ONLY, UI_GROUP_UPDATE_SOURCES, UI_GROUP_COMMIT_EDIT, UI_GROUP_CANCEL_EDIT
+} ui_binding_group_action;
+typedef enum ui_binding_group_phase {
+    UI_GROUP_BEGINNING, UI_GROUP_VALIDATING, UI_GROUP_UPDATED, UI_GROUP_COMMITTING, UI_GROUP_CANCELLING,
+    /* For adapters that keep language-specific typed values instead of ABI projections. */
+    UI_GROUP_WRITE_TYPED, UI_GROUP_ROLLBACK_TYPED, UI_GROUP_RESTORE_TYPED
+} ui_binding_group_phase;
+/* The handler and its context are borrowed for one synchronous operation.
+   Cross-field rules inspect proposed values in UI_GROUP_VALIDATING. Return
+   UI_ERROR_INVALID_ARGUMENT to reject, optionally setting the error message.
+   The last two arguments are supplied only for typed adapter operations. */
+typedef ui_result (*ui_binding_group_handler)(void* context, ui_node* root, ui_binding_group_phase phase, ui_model* source, const char* path);
+ui_result ui_binding_group_execute(ui_node* root, ui_binding_group_action action, ui_binding_group_handler handler, void* context);
+ui_result ui_binding_group_begin_edit(ui_node* root);
+ui_result ui_binding_group_validate_without_update(ui_node* root, ui_binding_group_handler handler, void* context);
+ui_result ui_binding_group_update_sources(ui_node* root, ui_binding_group_handler handler, void* context);
+ui_result ui_binding_group_commit_edit(ui_node* root, ui_binding_group_handler handler, void* context);
+ui_result ui_binding_group_cancel_edit(ui_node* root);
+ui_result ui_binding_group_is_dirty(ui_node* root, int* dirty);
+/* Values are borrowed until the callback returns. The source and path must
+   identify an active group member, as returned by ui_node_group_member. */
+ui_result ui_binding_group_get_value(ui_node* root, ui_model* source, const char* path, ui_binding_value* value);
+ui_result ui_binding_group_get_error(ui_node* root, const char** message);
+ui_result ui_binding_group_set_error(ui_node* root, const char* message);
+ui_result ui_node_set_currency_sync(ui_node* node, int enabled);
+ui_result ui_node_get_currency_sync(ui_node* node, int* enabled);
 /* The expression ID changes on replacement, but survives a DataContext switch.
-   path is borrowed until the next binding change. Zero ID means detached. */
+   path is borrowed until the next binding change. Zero ID means detached.
+   For priority bindings model_id and path identify the active candidate's
+   source and input path, or zero and NULL when no candidate is available. */
 typedef struct ui_binding_state {
     uint64_t id, model_id;
     const char* path;

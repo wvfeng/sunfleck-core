@@ -57,13 +57,13 @@ families = [
     ("ButtonBase", "VisualElement", ("Button","ToggleButton","CheckBox"),
      "Text Command CommandParameter CommandMode Template Padding Icon Appearance AccessibleName ToolTip Overflow CornerRadius CornerMode"),
     ("CheckableBase", "VisualElement", ("RadioButton","Switch"), "Text Command CommandParameter CommandMode Template Value IsChecked"),
-    ("RangeBase", "VisualElement", ("Slider","SpinBox","ProgressBar"), "Minimum Maximum Template"),
+    ("RangeBase", "VisualElement", ("SpinBox","ProgressBar","Slider"), "Minimum Maximum Template"),
     ("TextBoxBase", "VisualElement", ("TextBox","PasswordBox"),
      "Text AllowDrop Command CommandParameter CommandMode Template CornerRadius CornerMode"),
     ("ItemsControlBase", "LayoutElement", ("ItemsControl","ListView","ComboBox","TabView","TreeView","DataGrid","MenuBar","ToolBar","NavigationView"),
      "ItemsSource ItemModel ItemContainerStyle"),
     ("Selector", "ItemsControlBase", ("ListView","ComboBox","TabView","NavigationView"),
-     "Value SelectedIndex SelectedItem Command CommandParameter CommandMode"),
+     "Value SelectedIndex SelectedItem SelectedValue SelectedValuePath IsSynchronizedWithCurrentItem Command CommandParameter CommandMode"),
 ]
 by_name = {e["name"]:{a["name"]:a for a in e["attributes"]} for e in schema["elements"]}
 bases, inherited, family_attrs = {}, {}, {}
@@ -74,6 +74,10 @@ for cls, base, descendants, fields in families:
         for declaration in family_attrs[cls]:
             prop = declaration["name"]
             actual = by_name[name][prop]
+            # Keep the original integer RangeBase contract available to older
+            # callers. Slider supplies double descriptors for its two bounds.
+            if name == "Slider" and prop in ("Minimum", "Maximum") and actual["type"] == "number":
+                continue
             assert all(declaration.get(k)==actual.get(k) for k in ("type","binding","twoWay","defaultMode","aliasOf")), (cls,name,prop)
             inherited[name,prop] = cls
 bases["CheckBox"] = "ToggleButton"
@@ -92,6 +96,7 @@ def owner(group, attr, cls):
     return cls
 
 def native_name(attribute):
+    if attribute["name"] == "SelectedValue": return "SelectedItem"
     return attribute.get("aliasOf",attribute["name"])
 
 def mutable(attribute):
@@ -106,18 +111,22 @@ def cs_property(attribute, declaring):
     cs = {"integer":"int", "length":"Length", "point":"Point", "matrix":"Matrix", "number":"double", "bool":"bool", "command":"Command?", "model":"PropertyModel?", "color":"Color", "thickness":"Thickness", "cornerRadius":"CornerRadius", "cornerMode":"CornerMode", "visibility":"Visibility", "expandDirection":"ExpandDirection", "fontWeight":"FontWeight", "fontStyle":"FontStyle", "fontStretch":"FontStretch", "flowDirection":"FlowDirection", "textDecorations":"TextDecorations", "textTrimming":"TextTrimming", "textWrapping":"TextWrapping", "textAlignment":"TextAlignment"}.get(kind,"string")
     bind = attribute.get("binding", False); mode = attribute.get("defaultMode", "OneWay")
     if attr == "IsChecked" and declaring == "ToggleButton": cs = "bool?"
-    if attr == "CommandParameter": cs = "object?"
+    if attr in ("CommandParameter", "SelectedValue"): cs = "object?"
     if attr == "Severity": cs = "InfoSeverity"
     target = "PropertyTarget." + native_name(attribute) if mutable(attribute) else "null"
     cs_locations[(declaring, attr)] = len(lines) + 1
-    modifier = "new " if attr == "DataContext" and declaring == "VisualElement" else ""
+    slider_bound = declaring == "Slider" and attr in ("Minimum", "Maximum")
+    modifier = "new " if slider_bound or (attr == "DataContext" and declaring == "VisualElement") else ""
     lines.append(f'    public {modifier}static readonly ElementProperty<{cs}> {attr.replace(".", "")}Property = new("{attr}", {target}, PropertyBindingMode.{mode});')
-    if bind and attr in ("Height", "Width", "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment"):
+    if attr == "IsSynchronizedWithCurrentItem":
+        lines.append("    public bool IsSynchronizedWithCurrentItem { get => Node.IsSynchronizedWithCurrentItem; set => Node.IsSynchronizedWithCurrentItem = value; }")
+        return
+    if bind and attr in ("SelectedValue", "Height", "Width", "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment"):
         return
     if mutable(attribute) and attr != "Command":
         if attribute.get("legacy"):
             lines.append("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
-        lines.append(f"    public {cs} {attr} {{ get => GetValue({attr}Property); set => SetValue({attr}Property, value); }}")
+        lines.append(f"    public {'new ' if slider_bound else ''}{cs} {attr} {{ get => GetValue({attr}Property); set => SetValue({attr}Property, value); }}")
     elif bind:
         lines.append("    public void SetCommand(Command? command) => SetValue(CommandProperty, command);")
 
@@ -213,6 +222,14 @@ cpp = ['// Generated from fleckc --schema. Do not edit.', '#pragma once',
        '        const char *path, ui_binding_mode mode = UI_BIND_DEFAULT) {',
        '        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }',
        '        model.bind(node(), property.target, path, mode == UI_BIND_DEFAULT ? property.mode : mode);',
+       '    }',
+       '    template<class T> BindingExpression bind(const ElementProperty<T>& property, const Binding& binding) {',
+       '        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }',
+       '        return binding.attach(node(), property.target, property.mode);',
+       '    }',
+       '    template<class T> BindingExpression bind(const ElementProperty<T>& property, const PriorityBinding& binding) {',
+       '        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }',
+       '        return binding.attach(node(), property.target);',
        '    }', '};', '']
 c_locations = {}; cpp_locations = {}
 def native_property(attr, declaring):
@@ -225,7 +242,7 @@ def native_property(attr, declaring):
     value = {'integer':'UI_VALUE_INT','length':'UI_VALUE_LENGTH','matrix':'UI_VALUE_MATRIX','point':'UI_VALUE_POINT','number':'UI_VALUE_DOUBLE','bool':'UI_VALUE_BOOL','command':'UI_VALUE_COMMAND','model':'UI_VALUE_MODEL','color':'UI_VALUE_COLOR','thickness':'UI_VALUE_THICKNESS','cornerRadius':'UI_VALUE_CORNER_RADIUS','cornerMode':'UI_VALUE_ENUM','visibility':'UI_VALUE_ENUM','expandDirection':'UI_VALUE_ENUM','fontWeight':'UI_VALUE_ENUM','fontStyle':'UI_VALUE_ENUM','fontStretch':'UI_VALUE_ENUM','flowDirection':'UI_VALUE_ENUM','textDecorations':'UI_VALUE_ENUM','textTrimming':'UI_VALUE_ENUM','textWrapping':'UI_VALUE_ENUM','textAlignment':'UI_VALUE_ENUM'}.get(kind,'UI_VALUE_STRING')
     native = {'integer':'int','length':'ui_length','matrix':'ui_matrix','point':'ui_point','number':'double','bool':'bool','command':'ui_command *','model':'ui_model *','color':'ui_color','thickness':'ui_thickness','cornerRadius':'ui_corner_radius','cornerMode':'ui_corner_mode','visibility':'ui_visibility','expandDirection':'ui_expand_direction','fontWeight':'ui_font_weight','fontStyle':'ui_font_style','fontStretch':'ui_font_stretch','flowDirection':'ui_flow_direction','textDecorations':'ui_text_decorations','textTrimming':'ui_text_trimming','textWrapping':'ui_text_wrapping','textAlignment':'ui_text_alignment'}.get(kind,'std::string')
     if prop == "Severity": value,native = "UI_VALUE_ENUM","ui_info_severity"
-    if prop == "CommandParameter": value,native = "UI_VALUE_MODEL","ui_binding_value"
+    if prop in ("CommandParameter", "SelectedValue"): value,native = "UI_VALUE_MODEL","ui_binding_value"
     c_locations[(declaring,prop)] = len(c)+1; cpp_locations[(declaring,prop)] = len(cpp)+1
     c.append(f'static const ui_element_property ui_{declaring}_{prop.replace(".", "")}Property = {{"{prop}", "{kind}", {value}, {int(bind)}, {int(two)}, {target}, {mode}}};')
     cpp.append(f'    inline static constexpr ElementProperty<{native}> {prop.replace(".", "")}Property{{"{prop}", "{kind}", {str(bind).lower()}, {str(two).lower()}, {target}, {mode}}};')

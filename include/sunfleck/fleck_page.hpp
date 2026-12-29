@@ -20,6 +20,8 @@ template<class T> auto childAddress(T& value)
         return value;
     } else if constexpr (requires { value.get(); *value; }) {
         return value.get();
+    } else if constexpr (requires { value.has_value(); *value; }) {
+        return value.has_value() ? std::addressof(*value) : nullptr;
     } else {
         return std::addressof(value);
     }
@@ -31,6 +33,15 @@ struct PathWatch {
     std::function<void()> invalidate;
     std::vector<std::shared_ptr<const void>> keep;
     std::vector<PropertyChangedConnection> connections;
+    const void* receiver = nullptr;
+    uint64_t revision = 0;
+    void publish(PropertyModel& model, const std::string& path, const void* current) {
+        if (receiver != current) {
+            receiver = current;
+            ++revision;
+        }
+        model.setReadState(path.c_str(), current ? 0 : UI_PROPERTY_STATE_UNRESOLVED, revision);
+    }
     void reset() { connections.clear(); keep.clear(); }
     template<class Owner> void observe(Owner& parent, std::string_view segment) {
         if constexpr (INotifyPropertyChanged<Owner>) {
@@ -174,7 +185,7 @@ public:
             write(model_, std::move(value));
         });
     }
-    void notifyPropertyChanged(std::string_view path = {}) { properties_.notify(path); refreshCommands(path); }
+    void notifyPropertyChanged(std::string_view path = {}) { properties_.notifyIfRegistered(path); refreshCommands(path); }
     template<bool Writable, class Factory = void, class... Expected, class Read, class Write>
     void bindGeneratedProperty(const char* name, Read read, Write write)
     {
@@ -230,8 +241,9 @@ public:
         if constexpr (detail::observableCollection<Field> || detail::selectionCollection<Field>) {
             static_assert(std::is_lvalue_reference_v<decltype(read(std::declval<Child&>()))>);
             auto current = std::make_shared<std::shared_ptr<PropertyModel>>();
-            bindProperty(name,[this,resolve,watch,leaf,read,current](Model& root) -> ui_model* {
+            bindProperty(name,[this,resolve,watch,path,leaf,read,current](Model& root) -> ui_model* {
                 auto* child = resolve(root);
+                watch->publish(properties_,path,child);
                 if (!child) { current->reset(); return nullptr; }
                 watch->observe(*child,leaf);
                 if constexpr (detail::selectionCollection<Field>) {
@@ -248,6 +260,9 @@ public:
         } else {
             auto get = [this,resolve,watch,path,leaf,read](Model& root) {
                 auto* child = resolve(root);
+                // The native engine owns draft invalidation and priority selection.
+                // The transport value below is immaterial for a disconnected leaf.
+                watch->publish(properties_,path,child);
                 if constexpr (INotifyDataErrorInfo<Child>) {
                     auto update = [this,child,leaf,path](std::string_view changed) {
                         if (changed.empty() || changed == leaf) {
@@ -270,10 +285,10 @@ public:
                 }
             };
             if constexpr (Writable) {
-                bindProperty(name,get,[owner,write](Model& root, auto value) {
+                bindProperty(name,get,[owner,watch,write](Model& root, auto value) {
                     detail::PathWatch access;
                     auto* child = owner(root,access);
-                    if (!child) { throw Error(UI_ERROR_INVALID_STATE); }
+                    if (!child || child != watch->receiver) { throw Error(UI_ERROR_INVALID_STATE); }
                     write(*child,std::move(value));
                 });
             } else {

@@ -39,10 +39,12 @@ ui_result read(ui_model *model, const std::string &path, BindingValue &value) {
     if (!model) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
+    if (auto status=binding_ensure_path(*model,path); status!=UI_OK) return status;
     auto p = model->properties.find(path);
     if (p == model->properties.end()) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
+    p->second.observed = true;
     ++model->callbacks;
     ui_result result;
     try {
@@ -144,7 +146,7 @@ ui_result set(ui_component &c, const std::string &name,
     auto& update = updates.front();
     update.component = &c; update.name = name;
     update.layers = std::move(layers); update.effective = std::move(effective);
-    update.disconnect = clear && precedence == UI_PRECEDENCE_LOCAL;
+    update.disconnect = clear && !from_binding && precedence == UI_PRECEDENCE_LOCAL;
     if (target.metadata.flags & UI_PROPERTY_INHERITS)
         if (auto status = components::prepare_inherited_subtree(*c.host, updates); status != UI_OK) return status;
     PreparedCommit commit(updates);
@@ -716,7 +718,7 @@ void components::prepare(ui_node &node, const fleck::Element &element,
     c->properties->owner = node.owner;
     c->properties->debug_id = devtools::next_id(node.owner);
     if (button && fleck::range_template(node.kind)) {
-        ui_model_property range_value{sizeof(ui_model_property), 1, "Value", UI_VALUE_INT,
+        ui_model_property range_value{sizeof(ui_model_property), 1, "Value", node.kind == UI_SLIDER ? UI_VALUE_DOUBLE : UI_VALUE_INT,
             [](void* context, ui_binding_value* result) -> ui_result {
                 return ui_node_get_property(static_cast<ui_component*>(context)->host, UI_PROPERTY_VALUE, result);
             }, nullptr, c.get()};
@@ -1101,16 +1103,20 @@ ui_result prepare_connection(ui_component& c, const char* name, ui_model* model,
     update.reconnect = true;
     update.connection = {model, path, mode, nullptr, context};
     if (model) {
+        if (auto status=binding_ensure_path(*model,path); status!=UI_OK) return status;
         const auto source = model->properties.find(path);
-        if (source == model->properties.end() || source->second.kind != target->second.value.kind ||
-            (mode == UI_BIND_TWO_WAY && !source->second.set)) return UI_ERROR_INVALID_ARGUMENT;
+        if (source == model->properties.end()) return UI_ERROR_INVALID_ARGUMENT;
         BindingValue value;
         if (prepared) value = *prepared;
         else if (auto status = read(model, path, value); status != UI_OK) return status;
-        if (value.value.kind != target->second.value.kind ||
-            (value.value.kind == UI_VALUE_MODEL && value.value.model && value.value.model->owner != c.host->owner) ||
-            (value.value.kind == UI_VALUE_COMMAND && value.value.command && value.value.command->owner != c.host->owner)) return UI_ERROR_INVALID_ARGUMENT;
-        update.layers.values.insert_or_assign(UI_PRECEDENCE_LOCAL, std::move(value));
+        if (source->second.unresolved) {
+            update.layers.values.erase(UI_PRECEDENCE_LOCAL);
+        } else {
+            if ((mode == UI_BIND_TWO_WAY && !source->second.set) || value.value.kind != target->second.value.kind ||
+                (value.value.kind == UI_VALUE_MODEL && value.value.model && value.value.model->owner != c.host->owner) ||
+                (value.value.kind == UI_VALUE_COMMAND && value.value.command && value.value.command->owner != c.host->owner)) return UI_ERROR_INVALID_ARGUMENT;
+            update.layers.values.insert_or_assign(UI_PRECEDENCE_LOCAL, std::move(value));
+        }
     } else update.layers.values.erase(UI_PRECEDENCE_LOCAL);
     const auto* selected = update.layers.effective();
     update.effective = selected ? *selected : default_property(c, name);
@@ -1132,6 +1138,8 @@ ui_result prepare_connection(ui_component& c, const char* name, ui_model* model,
             if (!changed.empty() && changed != source_path) return UI_OK;
             BindingValue value;
             if (auto status = read(model, source_path, value); status != UI_OK) return status;
+            if (model->properties.at(source_path).unresolved)
+                return set(*component,target_name,default_property(*component,target_name).value,true,UI_PRECEDENCE_LOCAL,true);
             return set(*component, target_name, value.value, true);
         };
         update.connection.observer = std::move(observer);

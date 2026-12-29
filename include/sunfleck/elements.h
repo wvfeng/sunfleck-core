@@ -160,6 +160,9 @@ typedef struct ui_Selector { ui_ItemsControlBase base; } ui_Selector;
 static const ui_element_property ui_Selector_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 static const ui_element_property ui_Selector_SelectedIndexProperty = {"SelectedIndex", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 static const ui_element_property ui_Selector_SelectedItemProperty = {"SelectedItem", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+static const ui_element_property ui_Selector_SelectedValueProperty = {"SelectedValue", "object", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+static const ui_element_property ui_Selector_SelectedValuePathProperty = {"SelectedValuePath", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Selector_IsSynchronizedWithCurrentItemProperty = {"IsSynchronizedWithCurrentItem", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Selector_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Selector_CommandParameterProperty = {"CommandParameter", "object", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Selector_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -753,10 +756,10 @@ static inline ui_result ui_Slider_create(ui_app *app, ui_Slider *out) {
 static const ui_element_property ui_Slider_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Slider_CommandParameterProperty = {"CommandParameter", "object", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
 static const ui_element_property ui_Slider_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-static const ui_element_property ui_Slider_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
-#define ui_Slider_MinimumProperty ui_RangeBase_MinimumProperty
-#define ui_Slider_MaximumProperty ui_RangeBase_MaximumProperty
-static const ui_element_property ui_Slider_SmallChangeProperty = {"SmallChange", "integer", UI_VALUE_INT, 1, 0, UI_PROPERTY_SMALL_CHANGE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Slider_ValueProperty = {"Value", "number", UI_VALUE_DOUBLE, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+static const ui_element_property ui_Slider_MinimumProperty = {"Minimum", "number", UI_VALUE_DOUBLE, 1, 0, UI_PROPERTY_MINIMUM, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Slider_MaximumProperty = {"Maximum", "number", UI_VALUE_DOUBLE, 1, 0, UI_PROPERTY_MAXIMUM, UI_BIND_ONE_WAY};
+static const ui_element_property ui_Slider_SmallChangeProperty = {"SmallChange", "number", UI_VALUE_DOUBLE, 1, 0, UI_PROPERTY_SMALL_CHANGE, UI_BIND_ONE_WAY};
 #define ui_Slider_StyleProperty ui_VisualElement_StyleProperty
 #define ui_Slider_TemplateProperty ui_RangeBase_TemplateProperty
 #define ui_Slider_HeightProperty ui_VisualElement_HeightProperty
@@ -991,6 +994,9 @@ static const ui_element_property ui_ComboBox_TextProperty = {"Text", "string", U
 #define ui_ComboBox_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_ComboBox_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
 #define ui_ComboBox_SelectedItemProperty ui_Selector_SelectedItemProperty
+#define ui_ComboBox_SelectedValueProperty ui_Selector_SelectedValueProperty
+#define ui_ComboBox_SelectedValuePathProperty ui_Selector_SelectedValuePathProperty
+#define ui_ComboBox_IsSynchronizedWithCurrentItemProperty ui_Selector_IsSynchronizedWithCurrentItemProperty
 #define ui_ComboBox_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ComboBox_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ComboBox_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1179,6 +1185,9 @@ static inline ui_result ui_ListView_create(ui_app *app, ui_ListView *out) {
 #define ui_ListView_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_ListView_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
 #define ui_ListView_SelectedItemProperty ui_Selector_SelectedItemProperty
+#define ui_ListView_SelectedValueProperty ui_Selector_SelectedValueProperty
+#define ui_ListView_SelectedValuePathProperty ui_Selector_SelectedValuePathProperty
+#define ui_ListView_IsSynchronizedWithCurrentItemProperty ui_Selector_IsSynchronizedWithCurrentItemProperty
 #define ui_ListView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_ListView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_ListView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -1302,6 +1311,9 @@ static inline ui_result ui_TabView_create(ui_app *app, ui_TabView *out) {
 #define ui_TabView_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_TabView_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
 #define ui_TabView_SelectedItemProperty ui_Selector_SelectedItemProperty
+#define ui_TabView_SelectedValueProperty ui_Selector_SelectedValueProperty
+#define ui_TabView_SelectedValuePathProperty ui_Selector_SelectedValuePathProperty
+#define ui_TabView_IsSynchronizedWithCurrentItemProperty ui_Selector_IsSynchronizedWithCurrentItemProperty
 #define ui_TabView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_TabView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_TabView_MaxWidthProperty ui_VisualElement_MaxWidthProperty
@@ -2075,6 +2087,9 @@ static inline ui_result ui_DataGrid_create(ui_app *app, ui_DataGrid *out) {
 static const ui_element_property ui_DataGrid_SelectionModeProperty = {"SelectionMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_SelectedItemProperty = {"SelectedItem", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
 static const ui_element_property ui_DataGrid_SelectedItemsProperty = {"SelectedItems", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
+static const ui_element_property ui_DataGrid_SelectedValueProperty = {"SelectedValue", "object", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+static const ui_element_property ui_DataGrid_SelectedValuePathProperty = {"SelectedValuePath", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DataGrid_IsSynchronizedWithCurrentItemProperty = {"IsSynchronizedWithCurrentItem", "bool", UI_VALUE_BOOL, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_RowDepthPathProperty = {"RowDepthPath", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DataGrid_HeightProperty ui_VisualElement_HeightProperty
 #define ui_DataGrid_WidthProperty ui_VisualElement_WidthProperty
@@ -2256,6 +2271,9 @@ static inline ui_result ui_NavigationView_create(ui_app *app, ui_NavigationView 
 #define ui_NavigationView_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_NavigationView_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
 #define ui_NavigationView_SelectedItemProperty ui_Selector_SelectedItemProperty
+#define ui_NavigationView_SelectedValueProperty ui_Selector_SelectedValueProperty
+#define ui_NavigationView_SelectedValuePathProperty ui_Selector_SelectedValuePathProperty
+#define ui_NavigationView_IsSynchronizedWithCurrentItemProperty ui_Selector_IsSynchronizedWithCurrentItemProperty
 #define ui_NavigationView_HeightProperty ui_VisualElement_HeightProperty
 #define ui_NavigationView_WidthProperty ui_VisualElement_WidthProperty
 #define ui_NavigationView_MaxWidthProperty ui_VisualElement_MaxWidthProperty

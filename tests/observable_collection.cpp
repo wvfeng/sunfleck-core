@@ -261,6 +261,115 @@ void selection()
     CHECK(page.chosen.empty());
 }
 
+void collection_currency()
+{
+    App app(UI_SOFTWARE,true);
+    PropertyModel labels(app);
+    labels.enableTextCollection();
+    auto text = app.createNode(UI_TEXT_BLOCK);
+    labels.bind(text,UI_PROPERTY_TEXT,"/");
+    CHECK(labels.isCurrentBeforeFirst() && labels.isCurrentAfterLast() && text.text().empty());
+    const char* items[]{"alpha","beta","beta"};
+    labels.spliceItems(0,0,items);
+    CHECK(labels.currentPosition() == 0 && text.text() == "alpha");
+    auto last = labels.item(2).first;
+    struct Events { bool veto = true; int changed = 0, forced = 0; } events;
+    labels.setCurrentHandlers([](void* context,int64_t,int cancelable) -> int {
+        auto& events = *static_cast<Events*>(context);
+        if (!cancelable) ++events.forced;
+        return events.veto;
+    },[](void* context){ ++static_cast<Events*>(context)->changed; },&events);
+    CHECK(!labels.moveCurrentToLast() && labels.currentPosition() == 0 && events.changed == 0);
+    events.veto = false;
+    CHECK(labels.moveCurrentToIdentity(last) && labels.currentPosition() == 2 && text.text() == "beta");
+    labels.moveItems(2,1,0);
+    CHECK(labels.current().identity == last && labels.currentPosition() == 0 && events.forced == 1);
+    CHECK(!labels.moveCurrentToPrevious() && labels.isCurrentBeforeFirst() && text.text().empty());
+    CHECK(labels.moveCurrentToNext() && labels.moveCurrentToLast() && !labels.moveCurrentToNext());
+    CHECK(labels.currentPosition() == 3 && labels.isCurrentAfterLast() && !labels.current().row);
+    CHECK(ui_collection_move_current_to_position(labels.nativeHandle(),4,nullptr) == UI_ERROR_INVALID_ARGUMENT);
+    labels.spliceItems(0,1,{});
+    CHECK(labels.currentPosition() == 2 && labels.isCurrentAfterLast());
+    labels.setCurrentHandlers(nullptr,nullptr,nullptr);
+    PropertyModel sorted(app);
+    sorted.setCollectionView(labels,UI_COLLECTION_ASCENDING);
+    CHECK(sorted.currentPosition() == 0 && labels.isCurrentAfterLast());
+    CHECK(sorted.moveCurrentToLast() && std::string(sorted.current().label) == "beta");
+    labels.spliceItems(0,2,{});
+    CHECK(sorted.isCurrentBeforeFirst() && sorted.isCurrentAfterLast());
+
+    ObservableCollection<int> values;
+    values.add(3);
+    values.add(2);
+    values.add(2);
+    CollectionView<int> view(values);
+    CHECK(view.moveCurrentTo(view[2]) && view.currentItem() == &values[2]);
+    struct ScalarPage {
+        PropertyModel model;
+        explicit ScalarPage(App& owner) : model(owner) {}
+        PropertyModel& properties() { return model; }
+    };
+    auto rows = view.bind(app,[](App& owner,int&) { return std::make_unique<ScalarPage>(owner); });
+    auto peer = view.bind(app,[](App& owner,int&) { return std::make_unique<ScalarPage>(owner); });
+    auto value = app.createNode(UI_TEXT_BLOCK);
+    rows->bind(value,UI_PROPERTY_TEXT,"/");
+    CHECK(value.text() == "2" && rows->currentPosition() == 2);
+    auto combo = app.createNode(UI_COMBO_BOX);
+    combo.setSynchronizedWithCurrentItem(true);
+    combo.setItemsSource(rows->nativeHandle());
+    CHECK(combo.isSynchronizedWithCurrentItem() && combo.value() == 2);
+    auto changed = 0;
+    auto subscription = view.subscribeCurrentChanged([&]{ ++changed; });
+    auto cancel = view.subscribeCurrentChanging([](const CurrentChangingEventArgs& e){ e.cancel = e.isCancelable; });
+    CHECK(!peer->moveCurrentToFirst() && view.currentPosition() == 2 && changed == 0);
+    combo.setValue(0);
+    CHECK(combo.value() == 2 && view.currentPosition() == 2 && changed == 0);
+    cancel.reset();
+    CHECK(peer->moveCurrentToFirst() && view.currentPosition() == 0 && value.text() == "3" && changed == 1);
+    CHECK(combo.value() == 0);
+    combo.setValue(1);
+    CHECK(view.currentPosition() == 1 && peer->currentPosition() == 1 && changed == 2);
+    combo.setSynchronizedWithCurrentItem(false);
+    CHECK(view.moveCurrentToLast() && rows->current().row == rows->itemModel(2) && peer->currentPosition() == 2);
+    CHECK(combo.value() == 1);
+    PropertyModel page(app);
+    std::optional<int> selected = 2;
+    int writes = 0;
+    page.property("Selected",[&]{ return selected; },[&](std::optional<int> n){ selected = n; ++writes; });
+    auto select = combo.setBinding(UI_PROPERTY_SELECTED_ITEM,Binding("Selected").source(page));
+    CHECK(combo.value() == 1);
+    combo.setValue(2);
+    select.updateSource();
+    page.notify("Selected");
+    CHECK(selected == 2 && combo.value() == 2 && writes == 0);
+    combo.setValue(0);
+    select.updateSource();
+    CHECK(selected == 3 && writes == 1);
+    selected.reset();
+    page.notify("Selected");
+    CHECK(!combo.nativeHandle()->selected_identity);
+    selected = 2;
+    page.notify("Selected");
+    CHECK(combo.value() == 1 && combo.nativeHandle()->selected_identity == rows->item(1).first);
+    select.clear();
+    auto grid = app.createNode(UI_DATA_GRID);
+    grid.setItemsSource(rows->nativeHandle());
+    auto gridBinding = grid.setBinding(UI_PROPERTY_SELECTED_ITEM,Binding("Selected").source(page));
+    grid.setSelectedItems({rows->item(0).first});
+    CHECK(selected == 3);
+    grid.setSelectedItems({});
+    CHECK(!selected);
+    gridBinding.clear();
+    view.setSort(std::less<int>{});
+    CHECK(view.currentItem() == &values[2] && view.currentPosition() == 1 && rows->currentPosition() == 1);
+    view.setFilter([](int n){ return n == 3; });
+    CHECK(view.currentPosition() == 0 && value.text() == "3");
+    CHECK(!view.moveCurrentToNext() && value.text().empty() && rows->isCurrentAfterLast());
+    CHECK(view.moveCurrentToPrevious() && value.text() == "3");
+    values.clear();
+    CHECK(!view.currentItem() && view.isCurrentBeforeFirst() && peer->isCurrentAfterLast());
+}
+
 void projections()
 {
     App app(UI_SOFTWARE,true);
@@ -275,6 +384,21 @@ void projections()
     });
     auto id = bound->item(0);
     auto* row = bound->itemModel(0);
+    auto label = app.createNode(UI_TEXT_BLOCK);
+    bound->bind(label,UI_PROPERTY_TEXT,"/name");
+    CHECK(label.text() == "beta" && view.moveCurrentToLast() && label.text() == "alpha");
+    CHECK(view.moveCurrentToFirst() && label.text() == "beta");
+    PropertyModel page(app);
+    std::string chosen = "alpha";
+    page.property("Chosen",[&]{ return chosen; },[&](std::string key){ chosen = std::move(key); });
+    auto combo = app.createNode(UI_COMBO_BOX);
+    combo.setItemsSource(bound->nativeHandle());
+    auto selection = combo.setBinding(UI_PROPERTY_SELECTED_ITEM,Binding("Chosen").source(page).selectedValuePath("name"));
+    CHECK(combo.value() == 1);
+    combo.setValue(0);
+    selection.updateSource();
+    CHECK(chosen == "beta");
+    selection.clear();
     SelectedItem<Item> selected(view);
     selected.select(0);
     view.deferRefresh([&] {
@@ -284,6 +408,7 @@ void projections()
     });
     CHECK(&view[0] == &source[1] && &second[0] == &source[0]);
     CHECK(view.groups().size() == 2 && bound->item(1) == id && bound->itemModel(1) == row);
+    CHECK(view.currentPosition() == 1 && bound->current().row == row && label.text() == "beta");
     view.setFilter([](const Item& item) { return item.number >= 2; });
     CHECK(view.size() == 1 && selected.get() == &source[0] && bound->item(0) == id);
     source.removeAt(0);
@@ -620,6 +745,7 @@ int main()
         validate_and_cancel();
         stable_entities();
         selection();
+        collection_currency();
         projections();
         live_projection();
         projection_edits();

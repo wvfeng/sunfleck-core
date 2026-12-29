@@ -1,4 +1,5 @@
 #include "property.h"
+#include "components.h"
 #include "ui_tree.h"
 #include "command_options.h"
 #include "utf8_text.h"
@@ -42,7 +43,7 @@ void properties::initialize(ui_node& node) {
     if (!node.text.empty()) written(node, UI_PROPERTY_TEXT);
     if (!node.enabled) written(node, UI_PROPERTY_IS_ENABLED);
     if (node.height != -1) written(node, UI_PROPERTY_HEIGHT);
-    if (node.value != ((node.kind == UI_SPLIT_VIEW || node.kind == UI_DOCK_SPLIT) ? 50u : 0u)) written(node, UI_PROPERTY_VALUE);
+    if (node.range_value() != ((node.kind == UI_SPLIT_VIEW || node.kind == UI_DOCK_SPLIT) ? 50u : 0u)) written(node, UI_PROPERTY_VALUE);
     const auto& layout = node.layout;
     const double values[] = {layout.width, layout.min_width, layout.max_width, layout.min_height, layout.max_height};
     const double defaults[] = {-1, 0, std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
@@ -123,10 +124,12 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         *descriptor = result; return UI_OK;
     }
     switch (property) {
-    case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE:
-        result.default_value = integer(property == UI_PROPERTY_MAXIMUM ? 100 : property == UI_PROPERTY_SMALL_CHANGE ? 1 : 0);
+    case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE: {
+        const auto initial = property == UI_PROPERTY_MAXIMUM ? 100 : property == UI_PROPERTY_SMALL_CHANGE ? 1 : 0;
+        result.default_value = kind == UI_SLIDER ? floating(initial) : integer(initial);
         result.flags |= UI_PROPERTY_AFFECTS_INPUT | UI_PROPERTY_AFFECTS_RENDER;
         break;
+    }
     case UI_PROPERTY_IS_THREE_STATE:
         result.default_value.kind = UI_VALUE_BOOL;
         result.flags |= UI_PROPERTY_AFFECTS_INPUT;
@@ -211,7 +214,7 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         result.flags |= UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
         break;
     case UI_PROPERTY_VALUE:
-        result.default_value = integer(kind == UI_SPLIT_VIEW || kind == UI_DOCK_SPLIT ? 50 : 0);
+        result.default_value = kind == UI_SLIDER ? floating(0) : integer(kind == UI_SPLIT_VIEW || kind == UI_DOCK_SPLIT ? 50 : 0);
         result.flags = UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT;
         if (devtools::numeric_target(kind)) result.flags |= UI_PROPERTY_ANIMATABLE;
         if (devtools::numeric_target(kind) || devtools::boolean_target(kind) || devtools::indexed(kind) || kind == UI_TREE_ITEM) result.flags |= UI_PROPERTY_BINDABLE;
@@ -298,9 +301,9 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
     if (command_options::property(node->kind, property)) {
         command_options::assign(*node, property, *value);
         if (property == UI_PROPERTY_MINIMUM || property == UI_PROPERTY_MAXIMUM) {
-            const auto clamped = std::clamp(node->value, node->minimum, node->maximum);
-            if (clamped != node->value) {
-                node->value = clamped;
+            const auto clamped = std::clamp(node->range_value(), node->minimum, node->maximum);
+            if (clamped != node->range_value()) {
+                node->set_range_value(clamped);
                 properties::capture(*node, UI_PROPERTY_VALUE);
             }
         }
@@ -395,6 +398,14 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
         if (value->integer < 0 || value->integer > 1) return UI_ERROR_INVALID_ARGUMENT;
         return ui_node_set_enabled(node, uint32_t(value->integer));
     case UI_PROPERTY_VALUE:
+        if (node->kind == UI_SLIDER) {
+            const bool changed = node->slider_value != value->number;
+            node->slider_value = value->number;
+            binding_app_dirty(node->owner);
+            if (changed && node->component)
+                binding_app_error(node->owner, ui_model_notify_property_changed(node->component->properties.get(), "Value"));
+            return UI_OK;
+        }
         if (value->integer < 0 || value->integer > std::numeric_limits<uint32_t>::max()) return UI_ERROR_INVALID_ARGUMENT;
         return ui_node_set_value(node, uint32_t(value->integer));
     case UI_PROPERTY_HEIGHT: {
@@ -458,9 +469,12 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
         case UI_PROPERTY_APPEARANCE: result.string = node->appearance.data(); break;
         case UI_PROPERTY_OVERFLOW: result.string = node->overflow_mode.data(); break;
         case UI_PROPERTY_IS_EQUAL_WIDTH: result.integer = node->equal_width; break;
-        case UI_PROPERTY_MINIMUM: result.integer = node->minimum; break;
-        case UI_PROPERTY_MAXIMUM: result.integer = node->maximum; break;
-        case UI_PROPERTY_SMALL_CHANGE: result.integer = node->small_change; break;
+        case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE: {
+            const auto number = property == UI_PROPERTY_MINIMUM ? node->minimum :
+                property == UI_PROPERTY_MAXIMUM ? node->maximum : node->small_change;
+            result = node->kind == UI_SLIDER ? floating(number) : integer(int64_t(number));
+            break;
+        }
         case UI_PROPERTY_IS_THREE_STATE: result.integer = node->three_state; break;
         case UI_PROPERTY_ACCESSIBLE_NAME: result.string = node->accessible_name.c_str(); break;
         case UI_PROPERTY_TOOL_TIP:
@@ -497,7 +511,7 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
         case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT:
             node->property_text = utf8_text::encode(node->display_text()); result.string = node->property_text.c_str(); break;
         case UI_PROPERTY_IS_ENABLED: result.integer = node->is_enabled(); break;
-        case UI_PROPERTY_VALUE: result.integer = node->value; break;
+        case UI_PROPERTY_VALUE: result = node->kind == UI_SLIDER ? floating(node->slider_value) : integer(node->value); break;
         case UI_PROPERTY_HEIGHT: result = visual_layout::length(node->height); break;
         case UI_PROPERTY_COMMAND: result.command = node->command; break;
         case UI_PROPERTY_SPACING: result.number = node->spacing; break;
@@ -533,8 +547,9 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
     }
     if (command_options::property(node.kind, property)) {
         if (!command_options::valid(property, value)) return UI_ERROR_INVALID_ARGUMENT;
-        if ((property == UI_PROPERTY_MINIMUM && value.integer > node.maximum) ||
-            (property == UI_PROPERTY_MAXIMUM && value.integer < node.minimum)) return UI_ERROR_INVALID_ARGUMENT;
+        const auto number = value.kind == UI_VALUE_DOUBLE ? value.number : double(value.integer);
+        if ((property == UI_PROPERTY_MINIMUM && number > node.maximum) ||
+            (property == UI_PROPERTY_MAXIMUM && number < node.minimum)) return UI_ERROR_INVALID_ARGUMENT;
         if (property == UI_PROPERTY_ICON && *value.string && !node.children.empty() && !node.component)
             return UI_ERROR_INVALID_STATE;
         return UI_OK;
@@ -562,6 +577,7 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         return !value.model || (value.model != node.items_source && value.model->owner == node.owner &&
                value.model->collection && !value.model->collection->read_only) ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     case UI_PROPERTY_ITEMS_SOURCE:
+        if (value.model && node.sync_currency && node.table && node.table->multiple) return UI_ERROR_INVALID_ARGUMENT;
         if (value.model && node.table && node.table->selection_model == value.model->debug_id) return UI_ERROR_INVALID_ARGUMENT;
         if (node.is_items_presenter || (!node.items_source && !node.item_panel().children.empty() &&
             !node.item_panel().children.front()->collection_item_id)) return UI_ERROR_INVALID_STATE;
@@ -589,6 +605,8 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
     }
     case UI_PROPERTY_HEIGHT: { double height; return visual_layout::decode(property,value,height)?UI_OK:UI_ERROR_INVALID_ARGUMENT; }
     case UI_PROPERTY_VALUE:
+        if (node.kind == UI_SLIDER)
+            return std::isfinite(value.number) && value.number >= node.minimum && value.number <= node.maximum ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
         if (devtools::range_control(node.kind))
             return value.integer >= node.minimum && value.integer <= node.maximum ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
         return value.integer >= 0 && (devtools::indexed(node.kind) ? uint64_t(value.integer) < std::max(1u,unsigned(node.item_count())) :
@@ -617,12 +635,24 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
             node->pending_selection_model = effective.model ? effective.model->debug_id : uint64_t{0};
             if (node->items_source) {
                 const auto& items = node->items_source->collection->items;
-                auto row = std::find_if(items.begin(),items.end(),[&](const auto& entry) {
-                    return effective.model && entry.model == effective.model;
-                });
+                auto row = items.end();
+                if (effective.model) {
+                    row = std::find_if(items.begin(),items.end(),[&](const auto& entry) {
+                        return entry.identity == node->selected_identity && entry.model == effective.model;
+                    });
+                    if (row == items.end()) row = std::find_if(items.begin(),items.end(),[&](const auto& entry) {
+                        return entry.model == effective.model;
+                    });
+                } else if (node->applying_binding && effective.integer>0 && uint64_t(effective.integer)<=items.size()) {
+                    // Only bound, model-less string rows carry a one-based index.
+                    const auto index=static_cast<size_t>(effective.integer-1);
+                    if (!items[index].model) row=items.begin()+index;
+                }
                 node->selection_cleared = row == items.end();
                 node->selected_identity = node->selection_cleared ? 0 : row->identity;
                 if (!node->selection_cleared) node->value = unsigned(row - items.begin());
+                if (!node->selection_cleared || !effective.model) node->pending_selection_model.reset();
+                if (auto status=binding_sync_currency(*node,true);status!=UI_OK) return status;
                 queue_items_refresh(*node);
             }
             return UI_OK;
@@ -648,7 +678,11 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
     }
     if (property == UI_PROPERTY_ITEMS_SOURCE) {
         if (node->items_source != effective.model) {
-            node->items_source = effective.model;
+            auto* previous = std::exchange(node->items_source,effective.model);
+            if (auto status=binding_sync_currency(*node,false);status!=UI_OK) {
+                node->items_source=previous;
+                return status;
+            }
             node->realized_source_id = 0;
             queue_items_refresh(*node);
         }
@@ -689,6 +723,10 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
     return apply_property(node, property, &effective);
 }
 ui_binding_value normalize_input(ui_node_kind kind, ui_property property, ui_binding_value value) {
+    if (kind == UI_SLIDER && value.kind == UI_VALUE_INT &&
+        (property == UI_PROPERTY_VALUE || (property >= UI_PROPERTY_MINIMUM && property <= UI_PROPERTY_SMALL_CHANGE))) {
+        return floating(double(value.integer));
+    }
     if (property == UI_PROPERTY_VALUE && value.kind == UI_VALUE_BOOL && (devtools::boolean_target(kind) || kind == UI_TREE_ITEM) &&
         (value.integer == 0 || value.integer == 1)) {
         value.kind = UI_VALUE_INT;
@@ -901,6 +939,14 @@ void properties::capture(ui_node& node, ui_property property) {
     }
     ui_binding_value value{};
     if (ui_node_get_property(&node, property, &value) != UI_OK) return;
+    if (property == UI_PROPERTY_SELECTED_ITEM && !value.model && node.selected_identity &&
+        node.items_source && is_selector(node.kind)) {
+        // Reapplying a plain row as a null handle would clear the user's
+        // selection before a two-way binding could read its string.
+        const auto& rows=node.items_source->collection->items;
+        auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return row.identity==node.selected_identity;});
+        if (it!=rows.end() && !it->model) value.integer=1+(it-rows.begin());
+    }
     if (canonical(property) == UI_PROPERTY_TEXT && node.text_source) {
         try {
             auto& local = node.property_slots.at(UI_PROPERTY_TEXT).values[UI_PRECEDENCE_LOCAL];

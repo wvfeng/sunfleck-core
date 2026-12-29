@@ -15,6 +15,7 @@ public sealed partial class App : IDisposable
     private int callbackDepth;
     private ExceptionDispatchInfo? callbackError;
     private readonly Dictionary<nint, PropertyModel> propertyModels = [];
+    internal Action<PropertyModel, string, object?>? CaptureProposal;
     private readonly object postingLock = new();
     private readonly CancellationTokenSource shutdown = new();
     private bool disposing;
@@ -80,21 +81,18 @@ public sealed partial class App : IDisposable
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Runtime model types need preserved public properties. Prefer the generic overload or Add<T> registrations when trimming.")]
     public PropertyModel CreatePropertyModel(object? model) => CreatePropertyModelCore(model, model?.GetType());
 
-    internal PropertyModel CreateChild(object model, Type? itemType = null)
+    internal PropertyModel CreateChild(object model, Type? itemType = null, Type? declaredType = null)
     {
-        if (BindingReflectionEnabled)
-        {
-            return CreatePropertyModel(model);
-        }
-        return CreatePropertyModelCore(model, null, itemType);
+        return CreatePropertyModelCore(model, BindingReflectionEnabled ? model.GetType() : null, itemType, declaredType);
     }
 
     private PropertyModel CreatePropertyModelCore(object? model,
-        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType, Type? itemType = null)
+        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type? modelType,
+        Type? itemType = null, Type? declaredType = null)
     {
         _ = Handle;
         propertyModels.EnsureCapacity(propertyModels.Count + 1);
-        var adapter = new PropertyModel(this, model, modelType, itemType);
+        var adapter = new PropertyModel(this, model, modelType, itemType, declaredType);
         propertyModels.Add(adapter.Handle, adapter);
         return adapter;
     }
@@ -550,6 +548,8 @@ public sealed partial class App : IDisposable
         var cancelResult = Native.CancelCommands(handle);
         if (cancelResult != Result.Ok) { CaptureBindingError(new SunfleckException(cancelResult)); }
         bindingSources.Clear();
+        foreach (var group in bindingGroups.Values) { group.Detach(); }
+        bindingGroups.Clear();
         foreach (var model in propertyModels.Values.ToArray())
         {
             model.Dispose();

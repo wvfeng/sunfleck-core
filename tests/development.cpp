@@ -478,7 +478,7 @@ static void diagnostic_classification_matrix()
         sunfleck::App app(UI_SOFTWARE, true), foreign(UI_SOFTWARE, true);
         sunfleck::PropertyModel model(app), other(foreign);
         auto target = app.createNode(test.cause == Cause::read_only || test.cause == Cause::text_type ? UI_TEXT_BOX :
-            test.cause == Cause::target_range || test.cause == Cause::target_fraction ? UI_SLIDER :
+            test.cause == Cause::target_range ? UI_SLIDER : test.cause == Cause::target_fraction ? UI_SPIN_BOX :
             test.cause == Cause::command_mode ? UI_BUTTON : UI_TEXT_BLOCK);
         const auto property = test.cause == Cause::target_range || test.cause == Cause::target_fraction ? UI_PROPERTY_VALUE :
             test.cause == Cause::enabled_type ? UI_PROPERTY_IS_ENABLED : test.cause == Cause::command_mode ? UI_PROPERTY_COMMAND : UI_PROPERTY_TEXT;
@@ -491,7 +491,8 @@ static void diagnostic_classification_matrix()
         if (test.cause == Cause::null_string) { state.value.string = nullptr; }
         if (test.cause == Cause::invalid_bool) { kind = state.value.kind = UI_VALUE_BOOL; state.value.integer = 2; }
         if (test.cause == Cause::nonfinite) { kind = state.value.kind = UI_VALUE_DOUBLE; state.value.number = std::numeric_limits<double>::quiet_NaN(); }
-        if (test.cause == Cause::text_type || test.cause == Cause::target_range) {
+        if (test.cause == Cause::text_type) { kind = state.value.kind = UI_VALUE_COLOR; }
+        if (test.cause == Cause::target_range) {
             kind = state.value.kind = UI_VALUE_INT; state.value.integer = 101;
         }
         if (test.cause == Cause::target_fraction) { kind = state.value.kind = UI_VALUE_DOUBLE; state.value.number = 1.5; }
@@ -536,10 +537,12 @@ static void diagnostic_classification_matrix()
         options.mode = UI_BIND_ONE_WAY;
         if (command) { target.setCommandMode(UI_COMMAND_SYNC); }
         sunfleck::PropertyModel repaired(app);
-        if (test.cause == Cause::enabled_type) {
+        if (test.cause == Cause::text_type) {
+            repaired.property("Value", [] { return 101; });
+        } else if (test.cause == Cause::enabled_type) {
             repaired.property("Value", [] { return true; });
         }
-        require(ui_node_bind_property(target.nativeHandle(), test.cause == Cause::enabled_type ? repaired.nativeHandle() : model.nativeHandle(), &options) == UI_OK &&
+        require(ui_node_bind_property(target.nativeHandle(), test.cause == Cause::enabled_type || test.cause == Cause::text_type ? repaired.nativeHandle() : model.nativeHandle(), &options) == UI_OK &&
             app.bindingDiagnostics().find("\"active\":false") != std::string::npos, "Successful binding did not recover the failure");
     }
     sunfleck::App app(UI_SOFTWARE, true);

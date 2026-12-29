@@ -10,22 +10,38 @@
 #include <algorithm>
 #include <source_location>
 #include <cstring>
+#include <cmath>
+#include <optional>
 
 namespace sunfleck {
 class PropertyModel {
+    template<class T> struct Optional : std::false_type {};
+    template<class T> struct Optional<std::optional<T>> : std::true_type {};
     struct Entry {
         PropertyModel& owner;
-        std::function<void(ui_binding_value&, std::string&)> read;
+        std::function<void(Entry&, ui_binding_value&)> read;
         std::function<void(const ui_binding_value&)> write;
         std::string text;
         std::string path;
+        bool reports_state = false;
+        uint32_t flags = 0;
+        uint64_t revision = 0;
     };
+    Entry* reading_ = nullptr;
 public:
     explicit PropertyModel(App& app) { detail::check(ui_model_create(app.nativeHandle(), &model_)); }
     ~PropertyModel() { connections_.clear(); if (owns_ && model_) { (void)ui_model_destroy(model_); } }
     PropertyModel(const PropertyModel&) = delete;
     PropertyModel& operator=(const PropertyModel&) = delete;
     ui_model* nativeHandle() const noexcept { return model_; }
+    // Generated path getters identify their current receiver. Replacing it
+    // invalidates drafts even when the new leaf has the same name and value.
+    void setReadState(const char* path, uint32_t flags, uint64_t revision) {
+        if (!reading_ || !path || reading_->path != path) throw Error(UI_ERROR_INVALID_STATE);
+        reading_->reports_state = true;
+        reading_->flags = flags;
+        reading_->revision = revision;
+    }
     void setDataType(const char* type) { detail::check(ui_model_set_data_type(model_,type)); }
     void enableTextCollection() { detail::check(ui_model_enable_text_collection(model_)); }
     void addConverter(const char* name,ui_value_kind output,ui_binding_convert convert,void* context=nullptr) {
@@ -39,6 +55,43 @@ public:
         detail::check(ui_collection_set_view(model_,source.nativeHandle(),sort,filter));
     }
     void setGroupByLabel(bool enabled) { detail::check(ui_collection_set_group_by_label(model_,enabled)); }
+    ui_collection_current current() const {
+        ui_collection_current state{};
+        detail::check(ui_collection_get_current(model_,&state));
+        return state;
+    }
+    int64_t currentPosition() const { return current().position; }
+    bool isCurrentBeforeFirst() const { return current().before_first != 0; }
+    bool isCurrentAfterLast() const { return current().after_last != 0; }
+    bool moveCurrentToPosition(int64_t position) {
+        int onItem{};
+        detail::check(ui_collection_move_current_to_position(model_,position,&onItem));
+        return onItem != 0;
+    }
+    bool moveCurrentToIdentity(uint64_t identity) {
+        int onItem{};
+        detail::check(ui_collection_move_current_to_identity(model_,identity,&onItem));
+        return onItem != 0;
+    }
+    bool moveCurrentToFirst() { return navigate(ui_collection_move_current_to_first); }
+    bool moveCurrentToLast() { return navigate(ui_collection_move_current_to_last); }
+    bool moveCurrentToNext() { return navigate(ui_collection_move_current_to_next); }
+    bool moveCurrentToPrevious() { return navigate(ui_collection_move_current_to_previous); }
+    void setCurrentHandlers(ui_current_changing changing, ui_current_changed changed, void* context) {
+        detail::check(ui_collection_set_current_handlers(model_,changing,changed,context));
+    }
+    template<class T> void scalarRow(T& value) {
+        if (std::none_of(entries_.begin(),entries_.end(),[](const auto& e){ return e->path == "Value"; })) {
+            property("Value",[&value]() -> const T& { return value; });
+        }
+    }
+private:
+    bool navigate(ui_result (*move)(ui_model*,int*)) {
+        int onItem{};
+        detail::check(move(model_,&onItem));
+        return onItem != 0;
+    }
+public:
     uint32_t groupCount() const {
         uint32_t count{};
         detail::check(ui_collection_group_count(model_,&count));
@@ -94,7 +147,16 @@ public:
         using V = std::remove_cvref_t<T>;
         value = {};
         value.kind = kind<V>();
-        if constexpr (kind<V>() == UI_VALUE_STRING) { text = std::string(input); value.string = text.c_str(); }
+        if constexpr (Optional<V>::value) {
+            if (input) encode(*input, value, text);
+            else {
+                // Keep the descriptor's kind stable while the read-state flag
+                // distinguishes null from an actual zero or empty string.
+                static const typename V::value_type empty{};
+                encode(empty, value, text);
+            }
+        }
+        else if constexpr (kind<V>() == UI_VALUE_STRING) { text = std::string(input); value.string = text.c_str(); }
         else if constexpr (kind<V>() == UI_VALUE_COMMAND) { value.command = input; }
         else if constexpr (kind<V>() == UI_VALUE_MODEL) { value.model = input; }
         else if constexpr (kind<V>() == UI_VALUE_DOUBLE) { value.number = input; }
@@ -104,11 +166,21 @@ public:
         else { value.integer = static_cast<int64_t>(input); }
     }
     template<class T> static T decode(const ui_binding_value& value) {
-        if (value.kind != kind<T>()) throw Error(UI_ERROR_INVALID_ARGUMENT);
-        if constexpr (kind<T>() == UI_VALUE_STRING) return T(value.string);
+        if constexpr (Optional<T>::value) {
+            if (value.kind == UI_VALUE_MODEL && !value.model) return std::nullopt;
+            return T(decode<typename T::value_type>(value));
+        }
+        else if (value.kind != kind<T>()) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        else if constexpr (kind<T>() == UI_VALUE_STRING) return T(value.string);
         else if constexpr (kind<T>() == UI_VALUE_COMMAND) return value.command;
         else if constexpr (kind<T>() == UI_VALUE_MODEL) return value.model;
-        else if constexpr (kind<T>() == UI_VALUE_DOUBLE) return static_cast<T>(value.number);
+        else if constexpr (kind<T>() == UI_VALUE_DOUBLE) {
+            if (!std::isfinite(value.number) || value.number < (std::numeric_limits<T>::lowest)() ||
+                value.number > (std::numeric_limits<T>::max)()) throw Error(UI_ERROR_INVALID_ARGUMENT);
+            const auto result = static_cast<T>(value.number);
+            if (value.number != 0 && result == 0) throw Error(UI_ERROR_INVALID_ARGUMENT);
+            return result;
+        }
         else if constexpr (kind<T>() == UI_VALUE_COLOR) return {static_cast<uint32_t>(value.integer)};
         else if constexpr (kind<T>() == UI_VALUE_LENGTH) return {value.number, static_cast<ui_length_unit>(value.integer)};
         else if constexpr (kind<T>() >= UI_VALUE_THICKNESS && kind<T>() <= UI_VALUE_MATRIX) {
@@ -170,13 +242,34 @@ public:
     void notifyIfRegistered(std::string_view path)
     {
         if (path.empty()) { notify(); return; }
-        // A parent assignment can replace the owner of a flattened C++ path.
-        for (const auto& entry : entries_) {
-            if (entry->path == path || (entry->path.starts_with(path) && entry->path[path.size()] == '.')) {
-                notify(entry->path);
+        // Generated current-item paths may be stored on the collection as a
+        // derived member or exported by a flattened C++ row adapter.
+        std::string expanded;
+        if (path.find('/') != path.npos) {
+            bool in_index = false;
+            for (size_t i=0; i<path.size(); ++i) {
+                const auto c = path[i];
+                if (c=='[') in_index = true;
+                if (c==']') in_index = false;
+                if (c=='/' && !in_index) {
+                    if (i) expanded+='.';
+                    expanded+="CurrentItem";
+                    if (i+1<path.size()) expanded+='.';
+                } else expanded+=c;
             }
         }
-        if (std::find(adapters_.begin(), adapters_.end(), path) != adapters_.end()) { notify(path); }
+        const auto matches = [&](std::string_view name) {
+            const auto match = [&](std::string_view changed) {
+                return name == changed || (name.starts_with(changed) && name[changed.size()]=='.') ||
+                    (changed.starts_with(name) && changed.substr(name.size()).starts_with(".CurrentItem"));
+            };
+            return match(path) || (!expanded.empty() && match(expanded));
+        };
+        // A parent assignment can replace the owner of a flattened C++ path.
+        for (const auto& entry : entries_) {
+            if (matches(entry->path)) notify(entry->path);
+        }
+        for (const auto& adapter : adapters_) if (matches(adapter)) notify(adapter);
     }
 
     template<class Read>
@@ -200,15 +293,18 @@ public:
     void endUpdate() { detail::check(ui_model_end_update(model_)); }
     std::exception_ptr takeError() noexcept { return std::exchange(error_, {}); }
     void bind(Node node, ui_property property, const char* path, ui_binding_mode mode = UI_BIND_DEFAULT,
-              ui_update_source_trigger trigger = UI_UPDATE_PROPERTY_CHANGED, const char* format = "")
+              std::optional<ui_update_source_trigger> trigger = {}, const char* format = "")
     {
-        const ui_binding_options options{sizeof(options), 1, property, path, mode, trigger, format};
-        detail::check(ui_node_bind_property(node.nativeHandle(), model_, &options));
+        ui_binding_candidate binding{};
+        binding.path=path; binding.mode=mode; binding.string_format=format;
+        if (trigger) { binding.trigger=*trigger; binding.flags=UI_BIND_TRIGGER_SPECIFIED; }
+        detail::check(ui_node_bind_model_options(node.nativeHandle(),model_,property,&binding));
     }
 public:
     template<class T> static constexpr ui_value_kind kind()
     {
-        if constexpr (std::same_as<T, bool>) { return UI_VALUE_BOOL; }
+        if constexpr (Optional<T>::value) { return kind<typename T::value_type>(); }
+        else if constexpr (std::same_as<T, bool>) { return UI_VALUE_BOOL; }
         else if constexpr (std::integral<T>) { return UI_VALUE_INT; }
         else if constexpr (std::floating_point<T>) { return UI_VALUE_DOUBLE; }
         else if constexpr (std::same_as<T, ui_command*>) { return UI_VALUE_COMMAND; }
@@ -229,9 +325,13 @@ private:
     {
         if (!path) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
         using T = std::remove_cvref_t<std::invoke_result_t<Read>>;
-        auto entry = std::make_unique<Entry>(Entry{*this, [read = std::move(read), storage = T{}](ui_binding_value& value, std::string& text) mutable {
+        auto entry = std::make_unique<Entry>(Entry{*this, [read = std::move(read), storage = T{}](Entry& item, ui_binding_value& value) mutable {
             storage = std::invoke(read);
-            encode(storage, value, text);
+            if constexpr (Optional<T>::value) {
+                item.reports_state = true;
+                if (!storage) item.flags |= UI_PROPERTY_STATE_NULL;
+            }
+            encode(storage, value, item.text);
         }, {}, {}, path});
         if constexpr (!std::same_as<Write, std::nullptr_t>) {
             entry->write = [write = std::move(write)](const ui_binding_value& value) { std::invoke(write, decode<T>(value)); };
@@ -239,8 +339,18 @@ private:
         const ui_model_property descriptor{sizeof(descriptor), 1, path, kind<T>(),
             [](void* context, ui_binding_value* value) noexcept -> ui_result {
                 auto& entry = *static_cast<Entry*>(context);
-                try { entry.read(*value, entry.text); return UI_OK; }
-                catch (...) { entry.owner.error_ = std::current_exception(); return UI_ERROR_INVALID_STATE; }
+                struct Restore { Entry*& slot; Entry* saved; ~Restore() { slot = saved; } };
+                Restore restore{entry.owner.reading_, std::exchange(entry.owner.reading_, &entry)};
+                entry.flags = 0;
+                entry.revision = 0;
+                try {
+                    entry.read(entry, *value);
+                    return entry.reports_state ? ui_model_set_property_state(entry.owner.nativeHandle(),
+                        entry.path.c_str(),entry.flags,entry.revision) : UI_OK;
+                } catch (...) {
+                    if (!ui_binding_reading_candidate()) entry.owner.error_ = std::current_exception();
+                    return UI_ERROR_INVALID_STATE;
+                }
             }, entry->write ? +[](void* context, const ui_binding_value* value) noexcept -> ui_result {
                 auto& entry = *static_cast<Entry*>(context);
                 try { entry.write(*value); return UI_OK; }
@@ -249,9 +359,17 @@ private:
         entries_.reserve(entries_.size() + 1);
         detail::check(ui_model_add_property(model_, &descriptor));
         entries_.push_back(std::move(entry));
+        if constexpr (!std::same_as<Write, std::nullptr_t>) {
+            detail::check(ui_model_set_property_validator(model_,path,[](void*,const ui_binding_value* value) noexcept {
+                try { (void)decode<T>(*value); return UI_OK; }
+                catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+                catch (...) { return UI_ERROR_INVALID_ARGUMENT; }
+            }));
+        }
     }
     std::vector<PropertyChangedConnection> connections_;
     friend class Binding;
+    friend class PriorityBinding;
     explicit PropertyModel(ui_model* borrowed) : model_(borrowed), owns_(false) {}
     ui_model* model_ = nullptr;
     bool owns_ = true;

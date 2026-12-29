@@ -254,7 +254,7 @@ struct Reader {
             auto source = number();
             b.target = string(128);
             if (!properties::valid(ui_property(property)) || mode > UI_BIND_DEFAULT ||
-                trigger > UI_UPDATE_LOST_FOCUS ||
+                trigger > UI_UPDATE_EXPLICIT ||
                 source > fleck::Binding::Ancestor ||
                 !binding_path(b.path)) {
                 throw std::range_error("Invalid resource binding");
@@ -368,6 +368,24 @@ struct Reader {
                      auto parsed = std::from_chars(mode.data(),end,columns);
                      return parsed.ec!=std::errc{} || parsed.ptr!=end || !columns || columns>1024;
                  }
+                 if (property.first==".CurrencySync")
+                     return (!is_selector(n.kind) && n.kind!=UI_DATA_GRID) || (property.second!="true" && property.second!="false");
+                 if (property.first==".BindingGroup")
+                     return !property.second.empty() && (!binding_path(property.second) || property.second.find_first_of(".[/")!=std::string::npos);
+                 if (property.first.starts_with(".Priority.")) {
+                     std::vector<fleck::Binding> children;
+                     return !fleck::parse_priority(property.second,children) ||
+                         std::none_of(n.bindings.begin(),n.bindings.end(),[&](const auto& b){
+                             return property.first==".Priority."+b.path && b.path==fleck::priority_path(n.kind,b.property,property.second);
+                         });
+                 }
+                 if (property.first == ".SliderValue") {
+                     BindingValue value;
+                     return n.kind != UI_SLIDER || !n.has_value || n.value != 0 ||
+                         binding_parse_value(property.second, UI_VALUE_DOUBLE, value) != UI_OK;
+                 }
+                 if (property.first == ".SelectedValuePath")
+                     return (!is_selector(n.kind) && n.kind!=UI_DATA_GRID) || !binding_path(property.second);
                  if (property.first == ".RowDepthPath")
                      return n.kind != UI_DATA_GRID || !binding_path(property.second);
                  if (property.first == ".SelectionMode")
@@ -401,7 +419,7 @@ struct Reader {
                                 n.properties.contains(base+"Path."+std::string(index));
                      }
                      if (name==".ColumnHeader") return false;
-                     if (name==".ColumnReadOnly") return property.second!="true";
+                     if (name==".ColumnReadOnly" || name==".ColumnOneTime") return property.second!="true";
                      if (name==".ColumnWriteWidth") return property.second!="true" || !n.properties.contains(".ColumnWidthPath."+std::string(index));
                      grid_layout::Track size;
                      return name!=".ColumnWidth" || !grid_column_size(property.second,size);

@@ -40,7 +40,7 @@ int main(void) {
     CHECK(ui_model_create(app, &model) == UI_OK);
     ui_model_property property = {sizeof(property), 1, "Score", UI_VALUE_INT, get, set, NULL};
     CHECK(ui_model_add_property(model, &property) == UI_OK);
-    CHECK(ui_Slider_ValueProperty.kind == UI_VALUE_INT && ui_Slider_ValueProperty.two_way);
+    CHECK(ui_Slider_ValueProperty.kind == UI_VALUE_DOUBLE && ui_Slider_ValueProperty.two_way);
     CHECK(ui_element_bind(ui_Slider_node(&slider), &ui_Slider_ValueProperty, model, "Score", UI_BIND_DEFAULT) == UI_OK);
     uint32_t value = 0;
     CHECK(ui_node_get_value(ui_Slider_node(&slider), &value) == UI_OK && value == 40);

@@ -188,7 +188,12 @@ internal sealed class ComponentValues : IDisposable
         else if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(byte) || type == typeof(uint)) { Value.Kind = Native.ValueKind.Int; Value.Integer = Convert.ToInt64(value); }
         else if (type == typeof(Color)) { Value.Kind = Native.ValueKind.Color; Value.Integer = ((Color)value!).Argb; }
         else if (type == typeof(Length)) { var length = (Length)value!; Value.Kind = Native.ValueKind.Length; Value.Number = length.Value; Value.Integer = (long)length.Unit; }
-        else if (type.IsEnum) { Value.Kind = Native.ValueKind.Enum; Value.Integer = Convert.ToInt64(value); }
+        else if (type.IsEnum)
+        {
+            Value.Kind = Native.ValueKind.Enum;
+            Value.Integer = Enum.GetUnderlyingType(type) == typeof(ulong)
+                ? unchecked((long)Convert.ToUInt64(value)) : Convert.ToInt64(value);
+        }
         else if (value is Thickness t) { Geometry(Native.ValueKind.Thickness, t.Left, t.Top, t.Right, t.Bottom); }
         else if (value is CornerRadius r) { Geometry(Native.ValueKind.CornerRadius, r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft); }
         else if (value is Point p) { Geometry(Native.ValueKind.Point, p.X, p.Y); }
@@ -216,7 +221,7 @@ internal sealed class ComponentValues : IDisposable
             Native.ValueKind.Point => new Point(g[0], g[1]),
             Native.ValueKind.Size => new Size(g[0], g[1]),
             Native.ValueKind.Matrix => new Matrix(g[0], g[1], g[2], g[3], g[4], g[5]),
-            Native.ValueKind.Model => value.Command == 0 ? null : app!.ResolveComponentModel(value.Command),
+            Native.ValueKind.Model => value.Command == 0 ? null : app!.ResolveComponentModel(value.Command).UnwrapParameter(),
             Native.ValueKind.Command => value.Command == 0 ? null : app!.ResolveComponentCommand(value.Command),
             _ => throw new NotSupportedException("Unsupported component value kind.")
         };

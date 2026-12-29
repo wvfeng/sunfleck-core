@@ -137,7 +137,7 @@ std::vector<uint8_t> exercise(unsigned mode)
     REQUIRE(ui_node_update_source(editor.nativeHandle(), UI_PROPERTY_TEXT) == UI_ERROR_INVALID_STATE);
     REQUIRE(editor.text() == "Deferred" && page->takeError());
     auto slider = app.findFleckNode("slider");
-    slider.nativeHandle()->value = 75;
+    slider.nativeHandle()->slider_value = 75;
     binding_user_changed(*slider.nativeHandle(), UI_PROPERTY_VALUE);
     REQUIRE(model.volume() == 75 && app.findFleckNode("progress").value() == 75);
     model.enabled(false); page->poll(0);
@@ -2003,6 +2003,33 @@ static void row_template_states()
     REQUIRE(part(0,0)->visibility==UI_VISIBLE && part(1,0)->visibility==UI_HIDDEN);
 }
 
+static void fractional_slider()
+{
+    sunfleck::App app(UI_SOFTWARE,true);
+    sunfleck::PropertyModel model(app);
+    double amount = -1.125;
+    model.property("Amount",[&]{ return amount; },[&](double value){ amount = value; });
+    const std::string page = R"(<Window xmlns="urn:sunfleck:v1" Width="400" Height="100">
+      <Slider Id="slider" Height="40" Minimum="-1.25" Maximum="1.75" SmallChange="0.125" Value="{Binding Amount}"/>
+    </Window>)";
+    ui_fleck_diagnostic diagnostic{};
+    auto* host = app.nativeHandle();
+    REQUIRE(ui_app_load_fleck_with_model(host,page.data(),page.size(),model.nativeHandle(),nullptr,&diagnostic)==UI_OK);
+    app.openWindow();
+    REQUIRE(ui_host_resize(host,400,100,96)==UI_OK && ui_host_focus(host,1)==UI_OK);
+    app.poll(0);
+    auto slider = app.findFleckNode("slider");
+    REQUIRE(slider.propertyValue(UI_PROPERTY_VALUE).number == -1.125);
+    const auto rect = slider.nativeHandle()->visible;
+    const auto x = (rect.left+rect.right)/2, y = (rect.top+rect.bottom)/2;
+    REQUIRE(ui_host_pointer(host,UI_POINTER_DOWN,x,y)==UI_OK);
+    REQUIRE(ui_host_pointer(host,UI_POINTER_UP,x,y)==UI_OK);
+    REQUIRE(amount == .25 && slider.propertyValue(UI_PROPERTY_VALUE).number == amount);
+    slider.focus();
+    REQUIRE(ui_host_key_event(host,UI_HOST_LEFT,0)==UI_OK);
+    REQUIRE(amount == .125 && slider.propertyValue(UI_PROPERTY_VALUE).number == amount);
+}
+
 static void template_value_editing()
 {
     for (const std::string control : {"CheckBox","ToggleButton","SpinBox","Slider"}) {
@@ -2051,7 +2078,7 @@ static void template_value_editing()
                 REQUIRE(editor.nativeHandle()->value==unsigned(!lostFocus));
             } else {
                 REQUIRE(ui_host_key_event(app.nativeHandle(),UI_HOST_RIGHT,0)==UI_OK);
-                REQUIRE(editor.nativeHandle()->value==unsigned(number+step));
+                REQUIRE(editor.nativeHandle()->range_value()==number+step);
             }
             REQUIRE(flag==(lostFocus && boolean) && number==(lostFocus && !boolean ? step : 0));
             if (lostFocus) row.focus();
@@ -2138,10 +2165,41 @@ static void template_column_editing()
     REQUIRE(count==22 && cell().text()=="22" && !row.nativeHandle()->cell_edit);
 }
 
+static void scalar_text_editing()
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::PropertyModel model(app);
+    int count = 10;
+    double ratio = 0.000000123456789;
+    bool selected = false;
+    model.property("Count", [&]{ return count; }, [&](int value){ count = value; });
+    model.property("Ratio", [&]{ return ratio; }, [&](double value){ ratio = value; });
+    model.property("Selected", [&]{ return selected; }, [&](bool value){ selected = value; });
+    auto editor = app.createNode(UI_TEXT_BOX);
+    model.bind(editor, UI_PROPERTY_TEXT, "Count", UI_BIND_TWO_WAY);
+    editor.nativeHandle()->text = L"32";
+    editor.updateSource(UI_PROPERTY_TEXT);
+    REQUIRE(count == 32);
+    editor.nativeHandle()->text = L"32x";
+    REQUIRE(ui_node_update_source(editor.nativeHandle(), UI_PROPERTY_TEXT) == UI_ERROR_INVALID_ARGUMENT);
+    REQUIRE(count == 32 && editor.text() == "32");
+    model.bind(editor, UI_PROPERTY_TEXT, "Ratio", UI_BIND_TWO_WAY);
+    editor.updateSource(UI_PROPERTY_TEXT);
+    REQUIRE(ratio == 0.000000123456789);
+    editor.nativeHandle()->text = L"1.25";
+    editor.updateSource(UI_PROPERTY_TEXT);
+    REQUIRE(ratio == 1.25);
+    model.bind(editor, UI_PROPERTY_TEXT, "Selected", UI_BIND_TWO_WAY);
+    editor.nativeHandle()->text = L"true";
+    editor.updateSource(UI_PROPERTY_TEXT);
+    REQUIRE(selected);
+}
+
 int main(int argc, char** argv)
 {
     try {
         REQUIRE(argc == 3);
+        scalar_text_editing();
         template_column_editing();
         template_value_editing();
         row_template_states();
@@ -2149,6 +2207,7 @@ int main(int argc, char** argv)
         checked_binding();
         radio_group_binding();
         selector_and_range_bindings();
+        fractional_slider();
         native_state_templates();
         native_content_templates();
         content_templates();

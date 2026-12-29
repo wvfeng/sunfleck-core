@@ -73,6 +73,7 @@ struct Reference {
     devtools::Span location;
     ui_binding_mode mode;
     bool writable;
+    std::string target, items_source, selected_value_path;
 };
 struct Member {
     std::string uri;
@@ -85,7 +86,7 @@ using ModelMembers = std::map<std::string, std::map<std::string, Member>>;
 
 // Follow declarations at their call site. A component used by two row types must
 // be visited once per type, but unrelated resources must not leak into the page.
-ModelMembers analyze(const fleck::Page& page, std::string_view source)
+ModelMembers analyze(const fleck::Page& page, std::string_view source, bool managed)
 {
     ModelMembers models;
     std::map<components::Key, const fleck::Page*> documents;
@@ -100,8 +101,18 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
         std::string component, scope;
         std::map<std::string, const fleck::BindingScope::Template*> implicit;
     };
+    // Row types can be inferred from CLR metadata or C++ template arguments.
+    // Expand current-item paths in scope keys so '/' only separates scopes.
+    struct Scope {
+        std::string key, prefix;
+        std::string identity() const { return key + ":" + prefix; }
+        std::string path(const std::string& value,bool managed) const {
+            if (value == "." && !prefix.empty()) return prefix.substr(0,prefix.size()-1);
+            return prefix + (managed || !prefix.empty() ? binding_expand_currency(value) : value);
+        }
+    };
     std::set<std::pair<const fleck::BindingScope::Template*,std::string>> used;
-    auto visit = [&](auto& self, const fleck::Element& node, const std::string& outer,
+    auto visit = [&](auto& self, const fleck::Element& node, const Scope& outer,
                      const std::string& file, unsigned depth, Context context) -> void {
         if (depth > 128) throw std::runtime_error("Model scope nesting limit exceeded");
         const auto& uri = node.source_uri.empty() ? file : node.source_uri;
@@ -113,20 +124,40 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
             std::any_of(node.bindings.begin(),node.bindings.end(),[](const auto& b) {
                 return b.property == UI_PROPERTY_DATA_CONTEXT || b.target == "DataContext";
             });
-        // A runtime-only DataContext is an untyped boundary. Its own expression
-        // belongs to the parent, and a typed component can establish a new scope.
-        const std::string unknown;
-        const auto& model = local ? unknown : outer;
-        const auto& item = node.scope ? node.scope->item_model : unknown;
-        if (!outer.empty()) models.try_emplace(outer);
-        if (!item.empty()) models.try_emplace(item);
-        auto add = [&](const std::string& owner, const std::string& path, devtools::Span location,
+        Scope model = local ? Scope{} : outer;
+        Scope item{node.scope ? node.scope->item_model : std::string{}};
+        std::string items_source;
+        if (!outer.key.empty()) {
+            for (const auto& binding : node.bindings) {
+                if (binding.source != fleck::Binding::Context || node.properties.contains(".Conversion."+binding.path) ||
+                    node.properties.contains(".Priority."+binding.path)) continue;
+                if (binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext")
+                    model = binding.path == "." ? outer : Scope{outer.key, outer.prefix + binding_expand_currency(binding.path) + "."};
+                if (binding.property == UI_PROPERTY_ITEMS_SOURCE)
+                    items_source = binding.path;
+            }
+            if (!model.key.empty() && !items_source.empty()) {
+                items_source = model.path(items_source,managed);
+                if (item.key.empty()) item.key = model.key + "/" + binding_expand_currency(items_source);
+            } else if (auto content = node.properties.find(".ContentPath");
+                       managed && content != node.properties.end() && !model.key.empty() && item.key.empty()) {
+                item = content->second == "." ? model : Scope{model.key, model.prefix + binding_expand_currency(content->second) + "."};
+            }
+        }
+        if (!outer.key.empty()) models.try_emplace(outer.key);
+        if (!item.key.empty()) models.try_emplace(item.key);
+        const auto selected_path = node.properties.find(".SelectedValuePath");
+        auto add = [&](const Scope& scope, const std::string& name, devtools::Span location,
                        bool write, bool command = false, ui_binding_mode mode = UI_BIND_DEFAULT,
-                       const std::string& converter = {}) {
+                       const std::string& converter = {}, const std::string& target = {}) {
+            const auto& owner = scope.key;
             if (owner.empty()) return;
+            const auto path = scope.path(name,managed);
             if (!binding_path(path)) error(location,"Invalid member path: " + path);
             auto [it, inserted] = models[owner].try_emplace(path,Member{uri,location,command,node.async_command,write,{}});
-            it->second.references.push_back({uri,context.component,context.scope,converter,location,mode,write});
+            it->second.references.push_back({uri,context.component,context.scope,converter,location,mode,write,
+                target, target == "SelectedItem" || target == "SelectedItems" || target == "SelectedValue" ? items_source : std::string{},
+                target == "SelectedValue" && selected_path != node.properties.end() ? binding_expand_currency(selected_path->second) : std::string{}});
             if (!inserted) {
                 if (it->second.command != command) error(location,owner + "." + path + " is both a property and a command");
                 if (command && it->second.async != node.async_command)
@@ -134,6 +165,13 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
                 it->second.writable |= write;
             }
         };
+        if (selected_path != node.properties.end() && selected_path->second != ".") {
+            auto location = node.location.element;
+            for (const auto& attr : node.location.attributes) {
+                if (attr.name == "SelectedValuePath") { location = attr.value; break; }
+            }
+            add(item,selected_path->second,location,false);
+        }
         for (auto binding : node.bindings) {
             if (binding.source != fleck::Binding::Context) continue;
             const auto& owner = binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext" ? outer : model;
@@ -150,29 +188,60 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
                     }
                 }
             }
+            const bool selected_value = binding.property == UI_PROPERTY_SELECTED_ITEM && selected_path != node.properties.end();
             auto where = node.location.element;
             for (const auto& attr : node.location.attributes) {
                 ui_property target{};
-                if (attr.name == binding.target || (binding.target.empty() && properties::find(attr.name,target) && target == binding.property)) {
+                if (attr.name == binding.target || (selected_value && attr.name == "SelectedValue") ||
+                    (binding.target.empty() && properties::find(attr.name,target) && target == binding.property)) {
                     where = attr.value;
                     break;
                 }
             }
-            if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
-                fleck::Conversion conversion;
-                if (fleck::parse_conversion(spec->second,conversion)) {
-                    for (const auto& path : conversion.inputs) add(owner,path,where,false,false,binding.mode,conversion.converter);
+            const auto writable = [&](ui_binding_mode mode) {
+                // SelectedItems updates the contents of the collection returned by a getter.
+                return binding.property != UI_PROPERTY_SELECTED_ITEMS &&
+                    (mode == UI_BIND_TWO_WAY || (mode == UI_BIND_DEFAULT &&
+                    (binding.property == UI_PROPERTY_SELECTED_ITEM || binding.property == UI_PROPERTY_IS_EXPANDED ||
+                     (binding.property == UI_PROPERTY_TEXT && is_editor(node.kind)) ||
+                     (binding.property == UI_PROPERTY_VALUE && node.kind != UI_PROGRESS_BAR))));
+            };
+            const auto target = selected_value ? "SelectedValue" : binding.target.empty() ? properties::name(binding.property) : binding.target;
+            if (auto spec=node.properties.find(".Priority."+binding.path); spec!=node.properties.end()) {
+                std::vector<fleck::Binding> children;
+                if (!fleck::parse_priority(spec->second,children)) error(where,"Invalid PriorityBinding");
+                for (size_t index=0;index<children.size();++index) {
+                    const auto& child=children[index];
+                    auto location=where;
+                    if (node.scope) {
+                        const auto& spans=node.scope->priority_paths;
+                        if (auto span=spans.find(binding.property); span!=spans.end() && index<span->second.size())
+                            location=span->second[index];
+                    }
+                    add(owner,child.path,location,writable(child.mode),child.target.empty() && binding.property == UI_PROPERTY_COMMAND,
+                        child.mode,child.target,child.target.empty() ? target : std::string{});
                 }
                 continue;
             }
-            // SelectedItems updates the contents of a collection returned by a getter.
-            const bool write = binding.property != UI_PROPERTY_SELECTED_ITEMS &&
-                (binding.mode == UI_BIND_TWO_WAY || (binding.mode == UI_BIND_DEFAULT &&
-                (binding.property == UI_PROPERTY_SELECTED_ITEM || binding.property == UI_PROPERTY_IS_EXPANDED || (binding.property == UI_PROPERTY_TEXT && is_editor(node.kind)) ||
-                 (binding.property == UI_PROPERTY_VALUE && node.kind != UI_PROGRESS_BAR))));
-            add(owner,binding.path,where,write,binding.property == UI_PROPERTY_COMMAND,binding.mode);
-            if (binding.property == UI_PROPERTY_ITEMS_SOURCE && !owner.empty() && !item.empty()) {
-                models.at(owner).at(binding.path).item_models.insert(item);
+            if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
+                fleck::Conversion conversion;
+                if (fleck::parse_conversion(spec->second,conversion)) {
+                    const bool write = conversion.inputs.size() == 1 && binding.mode == UI_BIND_TWO_WAY;
+                    for (const auto& path : conversion.inputs) add(owner,path,where,write,false,binding.mode,conversion.converter);
+                }
+                continue;
+            }
+            add(owner,binding.path,where,writable(binding.mode),binding.property == UI_PROPERTY_COMMAND,binding.mode,{},target);
+            if (!managed && binding.property == UI_PROPERTY_ITEMS_SOURCE && !owner.key.empty() && !item.key.empty()) {
+                models.at(owner.key).at(owner.path(binding.path,false)).item_models.insert(item.key);
+            }
+        }
+        if (managed) {
+            for (const auto& [key,path] : node.properties) {
+                if (key.starts_with(".CommandBinding.")) add(model,path,node.location.element,false,true);
+                else if (key.starts_with(".DataPath.")) add(model,path,node.location.element,false);
+                else if (key.starts_with(".Container/") && key.find("/.DataPath.") != key.npos)
+                    add(item,path,node.location.element,false);
             }
         }
         if (const auto content = node.properties.find(".ContentPath"); content != node.properties.end()) {
@@ -191,13 +260,14 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
                 }
                 auto nested = context;
                 nested.scope = part.kind;
-                self(self,part.root,part.model.empty() ? item : part.model,uri,depth+1,nested);
+                self(self,part.root,part.model.empty() ? item : Scope{part.model},uri,depth+1,nested);
             }
             // Only a matching item scope can type an implicit resource.
-            if (!item.empty()) {
-                auto key = item.substr(item.find_last_of(":.") + 1);
-                auto found = context.implicit.find(key);
-                if (found != context.implicit.end() && used.emplace(found->second,item).second) {
+            if (!item.key.empty() && item.prefix.empty() && item.key.find('/') == std::string::npos) {
+                auto key = item.key.substr(item.key.find_last_of(":.") + 1);
+                auto found = context.implicit.find(item.key);
+                if (found == context.implicit.end()) found = context.implicit.find(key);
+                if (found != context.implicit.end() && used.emplace(found->second,item.key).second) {
                     auto nested = context;
                     nested.scope = "Resource";
                     self(self,found->second->root,item,uri,depth+1,nested);
@@ -208,8 +278,8 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
             auto it = documents.find(key);
             if (it == documents.end()) return;
             const auto& doc = *it->second;
-            const auto& type = doc.model.empty() ? model : doc.model;
-            if (visited.emplace(&doc,type).second) {
+            const auto type = doc.model.empty() ? model : Scope{doc.model};
+            if (visited.emplace(&doc,type.identity()).second) {
                 auto nested = context;
                 nested.component = doc.class_name;
                 self(self,doc.root,type,doc.source_uri,depth+1,nested);
@@ -219,16 +289,84 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source)
         if (!node.template_name.empty()) component({node.template_namespace,node.template_name});
         for (const auto& child : node.children) self(self,child,model,uri,depth+1,context);
     };
-    visit(visit,page.root,page.model,std::string(source),0,{page.class_name,"Page",{}});
+    visit(visit,page.root,Scope{page.model},std::string(source),0,{page.class_name,"Page",{}});
     return models;
 }
 
-std::string emit_model_header(const fleck::Page& page, std::string_view symbol, const ModelMembers& models)
+// A current-item path is evaluated by the native binding engine. Expose the
+// collection on its owner and the fields on each actual row, including when no
+// selector or ItemModel was declared. Keep the original paths in the source map.
+ModelMembers native_contracts(const ModelMembers& source)
 {
+    ModelMembers result;
+    const auto merge=[](Member& dest,const Member& value) {
+        if (dest.uri.empty()) { dest=value; return; }
+        if (dest.command!=value.command || (dest.command && dest.async!=value.async))
+            throw std::runtime_error(value.uri+": incompatible binding roles on a current item");
+        dest.writable|=value.writable;
+        dest.item_models.insert(value.item_models.begin(),value.item_models.end());
+        dest.references.insert(dest.references.end(),value.references.begin(),value.references.end());
+    };
+    auto expose=[&](auto& self,const std::string& owner,const std::string& path,const Member& member)->void {
+        auto& entries=result[owner];
+        constexpr std::string_view segment=".CurrentItem";
+        const auto current=path.find(segment);
+        const auto end=current+segment.size();
+        if (current!=path.npos && (end==path.size() || path[end]=='.')) {
+            const auto prefix=path.substr(0,current);
+            auto& collection=entries[prefix];
+            if (collection.uri.empty()) { collection.uri=member.uri; collection.location=member.location; }
+            if (collection.item_models.empty()) collection.item_models.insert(owner+"/"+prefix);
+            for (const auto& item : collection.item_models) {
+                result.try_emplace(item);
+                if (end<path.size()) self(self,item,path.substr(end+1),member);
+            }
+        } else if (path.ends_with(".CurrentPosition") || path.ends_with(".IsCurrentBeforeFirst") ||
+                   path.ends_with(".IsCurrentAfterLast")) {
+            const auto prefix=path.substr(0,path.rfind('.'));
+            auto& collection=entries[prefix];
+            if (collection.uri.empty()) { collection.uri=member.uri; collection.location=member.location; }
+            if (collection.item_models.empty()) collection.item_models.insert(owner+"/"+prefix);
+            for (const auto& item : collection.item_models) result.try_emplace(item);
+        } else merge(entries[path],member);
+    };
+    // ItemModel declarations take precedence over inferred row types, even if
+    // the selector occurs after the detail editor in the document.
+    for (const auto& [owner,members] : source) {
+        result.try_emplace(owner);
+        for (const auto& [path,member] : members) {
+            if (!member.item_models.empty()) expose(expose,owner,binding_expand_currency(path),member);
+        }
+    }
+    for (const auto& [owner,members] : source) {
+        for (const auto& [path,member] : members) {
+            if (member.item_models.empty()) expose(expose,owner,binding_expand_currency(path),member);
+        }
+    }
+    // Count and Revision are registered by the native collection adapter.
+    // On a plain DTO they remain ordinary C++ members.
+    for (auto& [owner,members] : result) {
+        for (const auto& [path,member] : members) {
+            if (member.item_models.empty()) continue;
+            members.erase(path+".Count");
+            members.erase(path+".Revision");
+        }
+    }
+    return result;
+}
+
+std::string emit_model_header(const fleck::Page& page, std::string_view symbol, const ModelMembers& input)
+{
+    const auto models=native_contracts(input);
     if (models.empty()) throw std::runtime_error("C++ binding generation requires a C++ Model name");
     std::ostringstream output;
+    std::map<std::string,std::string> inferred;
     output << "/* Generated by fleckc. */\n#pragma once\n#include <sunfleck/fleck_page.hpp>\n\n";
     for (const auto& [name, members] : models) {
+        if (name.find('/')!=name.npos) {
+            inferred.emplace(name,"BindRows"+std::to_string(inferred.size()));
+            continue;
+        }
         if (!fleck::valid_model_name(name) || name.find('.') != name.npos)
             throw std::runtime_error("C++ binding generation requires a C++ Model name: " + name);
         const auto separator = name.rfind("::");
@@ -239,10 +377,18 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
            << "_with_model(ui_app*, ui_model*, const ui_fleck_data_context*, ui_fleck_diagnostic*);\n\n"
            << "namespace sunfleck::generated::" << symbol << " {\n"
            << "struct BindItem { template<class T> std::unique_ptr<sunfleck::FleckPage<T>> operator()(sunfleck::App&, T&) const; };\n";
+    for (const auto& [name,factory] : inferred)
+        output << "struct " << factory << " { template<class T> std::unique_ptr<sunfleck::FleckPage<T>> operator()(sunfleck::App&, T&) const; };\n";
     for (const auto& [name, members] : models) {
-        output << "template<class Model>\n    requires std::same_as<Model, ::" << name << ">\n"
-               << "auto bind(sunfleck::App& app, Model& model)\n{\n"
-               << "    auto page = std::make_unique<sunfleck::FleckPage<Model>>(app, model);\n";
+        if (auto factory=inferred.find(name);factory!=inferred.end()) {
+            output << "// Inferred item scope: " << name << "\n"
+                   << "template<class Model> std::unique_ptr<sunfleck::FleckPage<Model>> " << factory->second
+                   << "::operator()(sunfleck::App& app, Model& model) const\n{\n";
+        } else {
+            output << "template<class Model>\n    requires std::same_as<Model, ::" << name << ">\n"
+                   << "auto bind(sunfleck::App& app, Model& model)\n{\n";
+        }
+        output << "    auto page = std::make_unique<sunfleck::FleckPage<Model>>(app, model);\n";
         for (const auto& [path, member] : members) {
             const auto start = path.rfind('.') + 1;
             const auto field = path.substr(start);
@@ -281,12 +427,36 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
                        << "); } });\n";
                 continue;
             }
+            if (path==".") {
+                output << "    if constexpr (sunfleck::detail::scalarRow<Model>) "
+                          "page->properties().property(\".\", [&model]() -> const Model& { return model; });\n"
+                          "    else page->properties().property(\".\", [self=page->properties().nativeHandle()] { return self; });\n";
+                continue;
+            }
+            if (field.empty() || path.find_first_of("[/")!=path.npos)
+                throw std::runtime_error(member.uri + ": Invalid C++ member path " + path);
             auto setter = field;
             if (setter[0] >= 'a' && setter[0] <= 'z') setter[0] -= 'a' - 'A';
             setter.insert(0,"set");
+            auto factory=std::string("BindItem");
+            auto use_factory=[&](const Member& collection) {
+                for (const auto& item : collection.item_models) {
+                    if (auto it=inferred.find(item);it!=inferred.end()) factory=it->second;
+                }
+            };
+            use_factory(member);
+            for (const auto& reference : member.references) {
+                if (!reference.items_source.empty()) {
+                    if (auto source=members.find(reference.items_source);source!=members.end()) use_factory(source->second);
+                }
+            }
+            if (inferred.contains(name) && path=="Value") {
+                output << "    if constexpr (sunfleck::detail::scalarRow<Model>) page->properties().scalarRow(model);\n"
+                          "    else\n";
+            }
             output << "    page->template " << (start ? "bindGeneratedPath" : "bindGeneratedProperty")
-                   << "<" << (member.writable ? "true" : "false") << ", BindItem";
-            for (const auto& item : member.item_models) output << ", ::" << item;
+                   << "<" << (member.writable ? "true" : "false") << ", " << factory;
+            for (const auto& item : member.item_models) if (!inferred.contains(item)) output << ", ::" << item;
             output << ">(" << literal(path);
             if (start) { emit_owner(); }
             output
@@ -314,6 +484,7 @@ std::string emit_model_header(const fleck::Page& page, std::string_view symbol, 
     output << "template<class T> std::unique_ptr<sunfleck::FleckPage<T>> BindItem::operator()(sunfleck::App& app, T& item) const { "
            << "auto row = sunfleck::generated::" << symbol << "::bind(app, item);\n";
     for (const auto& [name, members] : models) {
+        if (inferred.contains(name)) continue;
         output << "    if constexpr (std::same_as<T, ::" << name << ">) row->properties().setDataType("
                << literal(name.substr(name.find_last_of(':') + 1)) << ");\n";
     }
@@ -530,7 +701,8 @@ int main(int argc, char** argv)
     std::string result;
     if (page.document_kind != "Window" && format == "c") throw std::runtime_error("Compile standalone component definitions with --format binary or cpp");
     if (source_uri.empty()) source_uri = std::filesystem::absolute(input_path).generic_string();
-    auto members = analyze_bindings ? analyze(page,source_uri) : ModelMembers{};
+    const bool managed_map = format == "binary" && !bindings;
+    auto members = analyze_bindings ? analyze(page,source_uri,managed_map) : ModelMembers{};
     auto header = bindings ? emit_model_header(page,symbol,members) : std::string{};
     result = format == "cpp" ? std::move(header) : format == "c" ? emit_code(page,symbol) : fleck::compile_resource(page);
     if (!bindings_path.empty()) {
@@ -558,12 +730,39 @@ int main(int argc, char** argv)
         std::ofstream map(map_path, std::ios::binary | std::ios::trunc);
         auto json = fleck::source_map(mapped_page, source_uri);
         json.pop_back();
-        map << json << ",\"bindings\":[";
+        const auto write_scope = [&](const std::string& key) {
+            auto pos = key.find('/');
+            map << "\"model\":" << docking::json::quote(key.substr(0,pos));
+            if (pos == key.npos) return;
+            map << ",\"itemSources\":[";
+            bool comma = false;
+            while (pos != key.npos) {
+                if (std::exchange(comma,true)) map << ',';
+                auto next = key.find('/',pos+1);
+                map << docking::json::quote(key.substr(pos+1,next-pos-1));
+                pos = next;
+            }
+            map << ']';
+        };
+        map << json;
+        if (managed_map) {
+            map << ",\"bindingModels\":[";
+            bool comma = false;
+            for (const auto& [key, paths] : members) {
+                if (!paths.empty()) continue;
+                if (std::exchange(comma,true)) map << ',';
+                map << '{'; write_scope(key); map << '}';
+            }
+            map << ']';
+        }
+        map << ",\"bindings\":[";
         bool comma = false;
         for (const auto& [model, paths] : members) {
             for (const auto& [path, member] : paths) {
                 if (std::exchange(comma,true)) map << ',';
-                map << "{\"model\":" << docking::json::quote(model) << ",\"path\":" << docking::json::quote(path)
+                map << '{';
+                write_scope(model);
+                map << ",\"path\":" << docking::json::quote(path)
                     << ",\"uri\":" << docking::json::quote(member.uri) << ",\"location\":" << devtools::span_json(member.location)
                     << ",\"writable\":" << (member.writable ? 1 : 0)
                     << ",\"commandMode\":" << (member.command ? (member.async ? "\"Async\"" : "\"Sync\"") : "null")
@@ -580,7 +779,11 @@ int main(int argc, char** argv)
                         << ",\"writable\":" << (ref.writable ? 1 : 0)
                         << ",\"component\":" << docking::json::quote(ref.component)
                         << ",\"template\":" << docking::json::quote(ref.scope)
-                        << ",\"converter\":" << docking::json::quote(ref.converter) << "}";
+                        << ",\"converter\":" << docking::json::quote(ref.converter);
+                    if (managed_map && !ref.target.empty()) map << ",\"target\":" << docking::json::quote(ref.target);
+                    if (!ref.items_source.empty()) map << ",\"itemsSource\":" << docking::json::quote(ref.items_source);
+                    if (!ref.selected_value_path.empty()) map << ",\"selectedValuePath\":" << docking::json::quote(ref.selected_value_path);
+                    map << "}";
                 }
                 map << "]}";
             }

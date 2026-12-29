@@ -23,6 +23,8 @@ std::string_view sample(std::string_view name) {
         {"Id","sample"}, {"Anchor","target"}, {"DataContext","null"}, {"ItemModel","Row"},
         {"Style","Example"}, {"Template","t:Face"}, {"ItemContainerStyle","Example"},
         {"ItemsSource","{Binding Rows}"}, {"SelectedItem","{Binding Selected}"}, {"SelectedItems","{Binding Chosen}"},
+        {"SelectedValue","{Binding SelectedId}"}, {"SelectedValuePath","Id"},
+        {"IsSynchronizedWithCurrentItem","true"},
         {"Command","{RoutedCommand Save}"}, {"CommandMode","Sync"}, {"SelectionMode","Multiple"},
         {"RowDepthPath","Depth"}, {"Spacing","Theme"}, {"Margin","1,2,3,4"}, {"Dock","Left"},
         {"HorizontalAlignment","Left"}, {"VerticalAlignment","Top"}, {"Orientation","Vertical"},
@@ -110,6 +112,7 @@ void runtime(bool binary) {
           <Switch Id="switch" Value="false"/>
           <RadioButton Id="radio" Value="true"/>
           <ToggleButton Id="toggle" IsChecked="false"/>
+          <Slider Id="fractional" Minimum="-1.5" Maximum="2.75" Value="-0.375" SmallChange="0.125"/>
         </StackPanel>)");
     ui_app_options options{sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
     ui_app* app = nullptr;
@@ -138,6 +141,16 @@ void runtime(bool binary) {
     parameter("empty", "");
     parameter("number", "007");
     parameter("escaped", "{Binding Name}");
+    auto* slider = find("fractional");
+    for (auto [property, expected] : {std::pair{UI_PROPERTY_MINIMUM, -1.5}, {UI_PROPERTY_MAXIMUM, 2.75},
+             {UI_PROPERTY_SMALL_CHANGE, .125}, {UI_PROPERTY_VALUE, -.375}}) {
+        ui_binding_value value{};
+        check(ui_node_get_property(slider, property, &value) == UI_OK &&
+              value.kind == UI_VALUE_DOUBLE && value.number == expected, "Fractional slider literal");
+    }
+    uint32_t integral = 1;
+    check(ui_node_get_value(slider, &integral) == UI_OK && integral == 0, "Legacy unsigned read of negative Slider");
+    check(ui_node_set_value(slider, 2) == UI_OK && slider->slider_value == 2, "Legacy Slider setter");
     check(devtools::node_properties_json(*find("number")).find(
         R"("name":"CommandParameter","value":"007")") != std::string::npos, "Inspector literal");
     int executions = 0;
@@ -263,6 +276,8 @@ void commands(bool binary) {
 void reject_invalid() {
     for (const auto* element : {"<TextBlock CommandParameter='no'/>", "<Button Command='Save'/>",
          "<DataGrid ItemsSource='rows'/>", "<DataGrid SelectedItem='row'/>",
+         "<ComboBox SelectedItem='{Binding City}' SelectedValue='{Binding CityId}'/>",
+         "<DataGrid SelectedValuePath='City..Id'/>",
          "<DataGrid SelectedItems='rows'/>", "<Button DataContext='row'/>",
          "<Icon Source='UnknownSymbol'/>", "<Button Icon='app:'/>", "<Button Appearance='Choose'/>",
          "<Button Icon='Open'><Label Text='x'/></Button>", "<Button Icon='{Binding Glyph}'><Image/></Button>",
@@ -273,6 +288,8 @@ void reject_invalid() {
          "<Switch IsChecked='true' Value='false'/>", "<TreeItem IsExpanded='false' Value='1'/>",
          "<ComboBox SelectedIndex='0' Value='0'/>", "<ProgressBar SmallChange='2'/>",
          "<Slider Minimum='5' Maximum='2'/>", "<SpinBox SmallChange='0'/>",
+         "<Slider Value='NaN'/>", "<Slider SmallChange='0'/>", "<Slider SmallChange='-0.1'/>",
+         "<Slider Minimum='0.125' Value='0.12'/>", "<SpinBox Value='0.125'/>",
          "<ProgressBar Minimum='20' Value='10'/>", "<Slider Maximum='20' Value='21'/>",
          "<Switch Value='yes'/>", "<Slider Value='true'/>", "<ComboBox Value='false'/>"}) {
         fleck::Page page;

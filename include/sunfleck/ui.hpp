@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -86,6 +87,8 @@ struct RegisteredProperty {
 };
 
 class Binding;
+class PriorityBinding;
+class BindingGroup;
 class BindingExpression;
 class Node {
 public:
@@ -231,9 +234,11 @@ public:
         ui_property_source source{}; detail::check(ui_node_get_data_context_source(node_, &source)); return source;
     }
     void bindContext(ui_property property, const char* path, ui_binding_mode mode = UI_BIND_DEFAULT,
-                     ui_update_source_trigger trigger = UI_UPDATE_PROPERTY_CHANGED, const char* format = nullptr) const {
-        const ui_binding_options options{sizeof(options), 1, property, path, mode, trigger, format};
-        detail::check(ui_node_bind_context_property(node_, &options));
+                     std::optional<ui_update_source_trigger> trigger = {}, const char* format = nullptr) const {
+        ui_binding_candidate binding{};
+        binding.path=path; binding.mode=mode; binding.string_format=format;
+        if (trigger) { binding.trigger=*trigger; binding.flags=UI_BIND_TRIGGER_SPECIFIED; }
+        detail::check(ui_node_bind_model_options(node_,nullptr,property,&binding));
     }
 
     // Strings in the returned native value are borrowed; copy them before the next read/update.
@@ -315,8 +320,20 @@ public:
     void setIsClearButtonEnabled(bool enabled) const { detail::check(ui_node_set_is_clear_button_enabled(node_, enabled)); }
     void setAcceptsReturn(bool enabled) const { detail::check(ui_node_set_accepts_return(node_, enabled)); }
     void setEnabled(bool enabled) const { detail::check(ui_node_set_enabled(node_, enabled)); }
+    bool isSynchronizedWithCurrentItem() const {
+        int enabled=0;
+        detail::check(ui_node_get_currency_sync(node_,&enabled));
+        return enabled!=0;
+    }
+    void setSynchronizedWithCurrentItem(bool enabled) const {
+        detail::check(ui_node_set_currency_sync(node_,enabled ? 1 : 0));
+    }
+    BindingGroup bindingGroup() const;
+    BindingGroup setBindingGroup(const char* name = "") const;
+    void clearBindingGroup() const { detail::check(ui_node_set_binding_group(node_,nullptr)); }
     bool enabled() const { uint32_t value = 0; detail::check(ui_node_get_enabled(node_, &value)); return value != 0; }
     BindingExpression setBinding(ui_property property, const Binding& binding) const;
+    BindingExpression setBinding(ui_property property, const PriorityBinding& binding) const;
     void clearBinding(ui_property property) const { detail::check(ui_node_clear_binding(node_, property)); }
     void updateSource(ui_property property) const { detail::check(ui_node_update_source(node_, property)); }
 

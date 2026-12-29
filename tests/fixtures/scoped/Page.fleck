@@ -13,5 +13,21 @@
     <views:Table/>
     <views:Details/>
     <TextBlock Text="{Binding title}"/>
+    <TextBlock>
+      <TextBlock.Text>
+        <PriorityBinding>
+          <Binding Path="user.address.nickname"/>
+          <Binding Path="backup"/>
+        </PriorityBinding>
+      </TextBlock.Text>
+    </TextBlock>
+    <TextBox Text="{Binding contacts/name, Mode=TwoWay}"/>
+    <ComboBox ItemsSource="{Binding contacts}" IsSynchronizedWithCurrentItem="True"/>
+    <TextBlock Text="{Binding contacts.CurrentItem.name}"/>
+    <TextBlock Text="{Binding contacts.Count}"/>
+    <TextBlock Text="{Binding contacts.CurrentPosition}"/>
+    <TextBlock Text="{Binding numbers/}"/>
+    <TextBlock Text="{Binding view.scores/}"/>
+    <TextBlock Text="{Binding optionalAddress.nickname}"/>
   </StackPanel>
 </Window>

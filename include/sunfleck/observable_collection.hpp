@@ -9,6 +9,11 @@ namespace sunfleck {
 namespace detail {
 template<class T> inline constexpr bool variantRow = false;
 template<class... Ts> inline constexpr bool variantRow<std::variant<Ts...>> = true;
+template<class T> inline constexpr bool scalarRow =
+    std::is_arithmetic_v<T> || std::is_enum_v<T> || std::convertible_to<T,std::string_view>;
+template<class T> inline constexpr bool scalarRow<std::optional<T>> = scalarRow<T>;
+template<class T> struct NullableRow { using type = std::optional<T>; };
+template<class T> struct NullableRow<std::optional<T>> { using type = std::optional<T>; };
 
 template<class T, class Expected> inline constexpr bool supportsRow = std::same_as<T, Expected>;
 template<class Expected, class... Ts>
@@ -30,6 +35,13 @@ template<class Owner> struct ReleaseWhenIdle {
 template<class T> class SelectionCollection;
 template<class T> class SelectedItem;
 template<class T> class CollectionView;
+
+struct CurrentChangingEventArgs {
+    int64_t position;
+    bool isCancelable;
+    mutable bool cancel = false;
+};
+using CurrentChangingHandler = std::function<void(const CurrentChangingEventArgs&)>;
 
 // A UI-thread collection of stable entities. It can be populated before a page
 // is bound. Only the binding owns native resources, so the data can outlive it.
@@ -54,6 +66,7 @@ class ObservableCollection {
     };
     using Binding = std::shared_ptr<Row>;
     template<class... Ts> inline static const char type = 0;
+    struct Owner { const ObservableCollection* collection; };
     struct Adapter {
         const void* factory = nullptr;
         const void* contract = nullptr;
@@ -61,8 +74,24 @@ class ObservableCollection {
         std::function<void(App&,Row&)> setup;
         std::vector<Binding> rows;
         PropertyModel source;
+        std::weak_ptr<Owner> owner;
         Adapter(App& app, std::function<void(App&,Row&)> setup)
-            : app(app), setup(std::move(setup)), source(app) { source.enableTextCollection(); }
+            : app(app), setup(std::move(setup)), source(app) {
+            if constexpr (detail::scalarRow<T>) {
+                source.property("CurrentItem",[this]() -> typename detail::NullableRow<T>::type {
+                    const auto position = source.currentPosition();
+                    if (position < 0 || size_t(position) >= rows.size()) return {};
+                    return rows[size_t(position)]->item->value;
+                });
+            }
+            source.enableTextCollection();
+        }
+        void notify(size_t at, std::string_view path = {}) {
+            rows.at(at)->properties->notify(path);
+            if constexpr (detail::scalarRow<T>) {
+                if (source.currentPosition()==int64_t(at)) source.notify("CurrentItem");
+            }
+        }
         ui_model* handle() const noexcept { return source.nativeHandle(); }
         Binding bind(const Item& item) {
             Binding row(new Row{item},detail::ReleaseWhenIdle<Row>{});
@@ -83,6 +112,12 @@ class ObservableCollection {
     CollectionChangedEvent changes_;
     detail::ChangeEvent<std::function<void(const std::vector<Item>&)>> edits_;
     bool reconciling_ = false;
+    mutable std::shared_ptr<Owner> owner_;
+    mutable int64_t position_ = -1;
+    mutable uint32_t count_ = 0;
+    mutable Item current_;
+    mutable detail::ChangeEvent<CurrentChangingHandler> currentChanging_;
+    mutable detail::ChangeEvent<std::function<void(int64_t)>> currentChanged_;
 
     using Adapters = std::vector<std::shared_ptr<Adapter>>;
     Adapters live() const {
@@ -103,7 +138,45 @@ class ObservableCollection {
             out.append(std::shared_ptr<T>(items[i], &items[i]->value));
         }
     }
+    // A typed view can be navigated before binding, and can have more than
+    // one native projection (different row factories) after binding.
+    bool setCurrent(int64_t position, bool cancelable, const Adapter* origin = nullptr) const {
+        const auto count = index(size());
+        if (position < -1 || position > count) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        auto item = position >= 0 && position < count ? items_[size_t(position)] : Item{};
+        if (position == position_ && item == current_ && (!count == !count_)) {
+            count_ = count;
+            return current_ != nullptr;
+        }
+        CurrentChangingEventArgs event{position,cancelable};
+        currentChanging_.publish(event);
+        if (cancelable && event.cancel) return false;
+        position_ = position;
+        count_ = count;
+        current_ = std::move(item);
+        // Structural edits have already adjusted native cursors by identity.
+        if (cancelable) {
+            for (const auto& adapter : live()) {
+                if (adapter.get() != origin) adapter->source.moveCurrentToPosition(position);
+            }
+        }
+        currentChanged_.publish(position);
+        return current_ != nullptr;
+    }
+    void refreshCurrent() {
+        int64_t match = -1, next = -1;
+        if (current_) {
+            if (size_t(position_) < size() && items_[size_t(position_)] == current_) match = position_;
+            else {
+                auto found = std::find(items_.begin(),items_.end(),current_);
+                if (found != items_.end()) match = found - items_.begin();
+            }
+        }
+        detail::check(ui_collection_adjust_position(position_,count_,index(size()),match,&next));
+        setCurrent(next,false);
+    }
     void changed(CollectionChangedEventArgs event, const std::vector<Item>& old, size_t start = 0) {
+        refreshCurrent();
         if (changes_.empty()) { return; }
         const bool reset = event.action == CollectionChangedAction::Reset;
         capture(event.oldItems,old,start,reset ? old.size() : event.oldCount);
@@ -212,6 +285,37 @@ public:
     }
     size_t size() const noexcept { return items_.size(); }
     bool empty() const noexcept { return items_.empty(); }
+    const T* currentItem() const noexcept { return current_ ? &current_->value : nullptr; }
+    int64_t currentPosition() const noexcept { return position_; }
+    bool isCurrentBeforeFirst() const noexcept { return !count_ || position_ < 0; }
+    bool isCurrentAfterLast() const noexcept { return !count_ || position_ >= count_; }
+    bool moveCurrentToPosition(int64_t position) {
+        if (changing_) return false;
+        Mutation guard(changing_);
+        return setCurrent(position,true);
+    }
+    bool moveCurrentToFirst() { return moveCurrentToPosition(empty() ? -1 : 0); }
+    bool moveCurrentToLast() { return moveCurrentToPosition(int64_t(size())-1); }
+    bool moveCurrentToNext() { return moveCurrentToPosition(position_ + !isCurrentAfterLast()); }
+    bool moveCurrentToPrevious() { return moveCurrentToPosition(position_ - !isCurrentBeforeFirst()); }
+    bool moveCurrentTo(const T& item) {
+        int64_t equal = -1;
+        for (size_t i = 0; i < size(); ++i) {
+            const auto& value = items_[i]->value;
+            if (&value == &item) return moveCurrentToPosition(int64_t(i));
+            if constexpr (requires { value == item; }) {
+                if (equal < 0 && value == item) equal = int64_t(i);
+            }
+        }
+        return moveCurrentToPosition(equal);
+    }
+    [[nodiscard]] PropertyChangedConnection subscribeCurrentChanging(CurrentChangingHandler handler) {
+        return currentChanging_.subscribe(std::move(handler));
+    }
+    [[nodiscard]] PropertyChangedConnection subscribeCurrentChanged(std::function<void()> handler) {
+        if (!handler) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        return currentChanged_.subscribe([handler=std::move(handler)](int64_t){ handler(); });
+    }
     // Changing an active variant in place would invalidate its generated page.
     // Use replace() for an alternative change.
     T& operator[](size_t at) requires (!detail::variantRow<T>) { return items_.at(at)->value; }
@@ -265,7 +369,7 @@ public:
     void notify(size_t at, std::string_view path = {}) {
         auto item = items_.at(at);
         if (!edits_.empty()) edits_.publish(std::vector<Item>{item});
-        for (const auto& adapter : live()) { adapter->rows.at(at)->properties->notify(path); }
+        for (const auto& adapter : live()) { adapter->notify(at,path); }
     }
     // The page holds this alias. Multiple bindings to the same collection
     // share its row pages, commands and native identities.
@@ -290,6 +394,7 @@ public:
                 } else {
                     auto page = factory(owner,value);
                     auto* properties = &page->properties();
+                    if constexpr (detail::scalarRow<Actual>) { properties->scalarRow(value); }
                     row.page = std::move(page);
                     row.properties = properties;
                 }
@@ -307,6 +412,22 @@ public:
             contexts.push_back(adapter->rows.back()->handle());
         }
         adapter->source.spliceModels(0,0,labels,contexts);
+        adapter->source.moveCurrentToPosition(position_);
+        if (!owner_) owner_ = std::make_shared<Owner>(Owner{this});
+        adapter->owner = owner_;
+        adapter->source.setCurrentHandlers([](void* data, int64_t position, int cancelable) noexcept -> int {
+            auto* adapter = static_cast<Adapter*>(data);
+            auto owner = adapter->owner.lock();
+            if (!cancelable || !owner) return 0;
+            const auto& collection = *owner->collection;
+            if (collection.position_ == position) return 0;
+            if (collection.changing_) return 1;
+            try {
+                Mutation guard(collection.changing_);
+                collection.setCurrent(position,true,adapter);
+                return collection.position_ != position;
+            } catch (...) { return 1; }
+        },nullptr,adapter.get());
         adapter->factory = &type<Factory>;
         adapter->contract = &type<Expected...>;
         adapters_.push_back(adapter);
@@ -414,7 +535,7 @@ public:
             properties.beginUpdate();
             try {
                 current = incoming;
-                for (const auto& view : views) { view->rows[i]->properties->notify(); }
+                for (const auto& view : views) { view->notify(i); }
             } catch (...) { properties.endUpdate(); throw; }
             properties.endUpdate();
         }
@@ -462,6 +583,22 @@ public:
         refresh();
     }
     size_t size() const { return rows_.size(); }
+    const T* currentItem() const noexcept { return rows_.currentItem(); }
+    int64_t currentPosition() const noexcept { return rows_.currentPosition(); }
+    bool isCurrentBeforeFirst() const noexcept { return rows_.isCurrentBeforeFirst(); }
+    bool isCurrentAfterLast() const noexcept { return rows_.isCurrentAfterLast(); }
+    bool moveCurrentToPosition(int64_t position) { return rows_.moveCurrentToPosition(position); }
+    bool moveCurrentToFirst() { return rows_.moveCurrentToFirst(); }
+    bool moveCurrentToLast() { return rows_.moveCurrentToLast(); }
+    bool moveCurrentToNext() { return rows_.moveCurrentToNext(); }
+    bool moveCurrentToPrevious() { return rows_.moveCurrentToPrevious(); }
+    bool moveCurrentTo(const T& item) { return rows_.moveCurrentTo(item); }
+    [[nodiscard]] PropertyChangedConnection subscribeCurrentChanging(CurrentChangingHandler handler) {
+        return rows_.subscribeCurrentChanging(std::move(handler));
+    }
+    [[nodiscard]] PropertyChangedConnection subscribeCurrentChanged(std::function<void()> handler) {
+        return rows_.subscribeCurrentChanged(std::move(handler));
+    }
     std::vector<T> toVector() const requires std::copy_constructible<T> {
         std::vector<T> result;
         result.reserve(size());

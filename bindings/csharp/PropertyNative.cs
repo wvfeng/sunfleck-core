@@ -4,7 +4,7 @@ namespace Sunfleck;
 
 public enum PropertyTarget { Text, Content, IsEnabled, Value, Command, Height, Width, MinWidth, MaxWidth, MinHeight, MaxHeight, Margin, HorizontalAlignment, VerticalAlignment, Spacing, Padding, Weight, DataContext, Background, BorderBrush, BorderThickness, CornerRadius, Visibility, IsHitTestVisible, FontFamily, FontSize, FontWeight, FontStyle, FontStretch, Foreground, TextAlignment, TextWrapping, TextTrimming, LineHeight, TextDecorations, FlowDirection, ClipToBounds, Opacity, RenderTransform, RenderTransformOrigin, LayoutTransform, IsTabStop, TabIndex, IsFocusScope, ItemsSource, Source, CornerMode, ChildCornerMode, Header, IsExpanded, ExpandDirection, AcceptsReturn, PlaceholderText, IsClearButtonEnabled, SelectedItems,
     OverlayOpacity, Severity, IsTextSelectionEnabled, X1, Y1, X2, Y2, StrokeThickness, Fill, Stroke, Data, CommandParameter, SelectedItem, Icon, Appearance, AccessibleName, ToolTip, Overflow, IsEqualWidth, IsThreeState, Minimum, Maximum, SmallChange }
-public enum UpdateSourceTrigger { PropertyChanged, LostFocus }
+public enum UpdateSourceTrigger { Default = -1, PropertyChanged = 0, LostFocus, Explicit }
 public enum PropertyBindingMode { OneWay, OneTime, TwoWay, Default }
 public enum CommandMode { Default, Sync, Async }
 
@@ -89,6 +89,10 @@ internal static unsafe partial class Native
     internal static extern Result CreateModel(nint app, out nint model);
     [DllImport(Library, EntryPoint = "ui_model_destroy", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result DestroyModel(nint model);
+    [DllImport(Library, EntryPoint = "ui_model_set_property_contract", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result PropertyContract(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? type, [MarshalAs(UnmanagedType.LPUTF8Str)] string? item,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? kind, uint flags, ulong receiverRevision);
     [DllImport(Library, EntryPoint = "ui_model_add_property", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result AddProperty(nint model, in ModelProperty property);
     [DllImport(Library, EntryPoint = "ui_model_notify_property_changed", CallingConvention = CallingConvention.Cdecl)]
@@ -101,10 +105,6 @@ internal static unsafe partial class Native
     internal delegate void PostCallback(nint context);
     [DllImport(Library, EntryPoint = "ui_app_post", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result Post(nint app, PostCallback work, nint context, PostCallback release);
-    [DllImport(Library, EntryPoint = "ui_node_bind_property", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern Result BindProperty(nint node, nint model, in PropertyBinding binding);
-    [DllImport(Library, EntryPoint = "ui_node_bind_context_property", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern Result BindContextProperty(nint node, in PropertyBinding binding);
     [DllImport(Library, EntryPoint = "ui_node_bind_element_property", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result BindElementProperty(nint node, nint source, in PropertyBinding binding);
     [DllImport(Library, EntryPoint = "ui_node_set_data_context", CallingConvention = CallingConvention.Cdecl)]

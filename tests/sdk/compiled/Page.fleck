@@ -1,0 +1,17 @@
+<Window xmlns="urn:sunfleck:v1" Model="Demo.Editor" Width="540" Height="510">
+  <StackPanel>
+    <TextBox Id="price" Text="{Binding Config.Invoice.Price, Mode=TwoWay}"/>
+    <TextBox Id="count" Text="{Binding Config.Count, Mode=TwoWay}"/>
+    <TextBox Id="id" Text="{Binding Config.Invoice.Id, Mode=TwoWay}"/>
+    <TextBox Id="created" Text="{Binding Config.Invoice.Created, Mode=TwoWay}"/>
+    <TextBox Id="deadline" Text="{Binding Config.Invoice.Deadline, Mode=TwoWay}"/>
+    <TextBlock Id="badge" Text="{Binding Badge}"/>
+    <TextBlock Id="title" Text="{Binding Concrete.Title}"/>
+    <DataGrid Id="numbers" Height="160" ItemsSource="{Binding Numbers}" ItemModel="System.Int32"
+              SelectedItem="{Binding Config.SelectedNumber}">
+      <DataGrid.Columns>
+        <DataGridTextColumn Header="Number" Binding="{Binding Value, Mode=OneWay}"/>
+      </DataGrid.Columns>
+    </DataGrid>
+  </StackPanel>
+</Window>

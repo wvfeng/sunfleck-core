@@ -98,12 +98,11 @@ public sealed partial class Node
         App.CheckBindingResult(Native.BindElementProperty(Handle,source.Handle,in binding));
     }
     public void BindContext(PropertyTarget property, string path, PropertyBindingMode mode = PropertyBindingMode.Default,
-                            UpdateSourceTrigger trigger = UpdateSourceTrigger.PropertyChanged, string? stringFormat = null) {
-        var binding = new Native.PropertyBinding {
-            Size = (uint)Marshal.SizeOf<Native.PropertyBinding>(), Version = 1, Property = property,
-            Path = App.Utf8(path), Mode = mode, Trigger = trigger, Format = App.Utf8(stringFormat ?? "")
-        };
-        App.CheckBindingResult(Native.BindContextProperty(Handle, in binding));
+                            UpdateSourceTrigger trigger = UpdateSourceTrigger.Default, string? stringFormat = null) {
+        AttachModel(property, null, new Binding(path)
+        {
+            UpdateSourceTrigger = trigger, StringFormat = stringFormat ?? ""
+        }, mode);
         App.ReplaceBindingSource(DebugId, property);
     }
     public PropertyValueSource GetPropertySource(PropertyTarget property)

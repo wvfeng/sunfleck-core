@@ -1,6 +1,58 @@
 #include <sunfleck/ui.h>
 #include <sunfleck/elements.h>
 #include <string.h>
+static ui_result read_key(void* context, ui_binding_value* value)
+{
+    value->kind = UI_VALUE_INT;
+    value->integer = *(const int64_t*)context;
+    return UI_OK;
+}
+
+static ui_result write_key(void* context, const ui_binding_value* value)
+{
+    if (value->kind != UI_VALUE_INT) return UI_ERROR_INVALID_ARGUMENT;
+    *(int64_t*)context = value->integer;
+    return UI_OK;
+}
+
+static ui_result selected_value(ui_app* app)
+{
+    int64_t ids[] = {14, 28}, chosen = 28;
+    ui_model* rows = NULL;
+    ui_model* page = NULL;
+    ui_model* models[2] = {NULL, NULL};
+    ui_node* combo = NULL;
+    const char* labels[2] = {"same", "same"};
+    const ui_model_property selection = {sizeof(selection), 1, "Chosen", UI_VALUE_INT, read_key, write_key, &chosen};
+    ui_binding_candidate binding = {0};
+    binding.path = "Chosen";
+    binding.selected_value_path = "Id";
+    binding.mode = UI_BIND_TWO_WAY;
+    ui_result result = ui_model_create(app, &rows);
+    if (result == UI_OK) result = ui_model_enable_text_collection(rows);
+    if (result == UI_OK) result = ui_model_create(app, &page);
+    if (result == UI_OK) result = ui_model_add_property(page, &selection);
+    for (int i = 0; i < 2 && result == UI_OK; ++i) {
+        const ui_model_property id = {sizeof(id), 1, "Id", UI_VALUE_INT, read_key, NULL, &ids[i]};
+        result = ui_model_create(app, &models[i]);
+        if (result == UI_OK) result = ui_model_add_property(models[i], &id);
+    }
+    if (result == UI_OK) result = ui_collection_splice_models(rows, 0, 0, labels, models, 2);
+    if (result == UI_OK) result = ui_node_create(app, UI_COMBO_BOX, &combo);
+    if (result == UI_OK) result = ui_node_set_items_source(combo, rows);
+    if (result == UI_OK) result = ui_node_bind_model_options(combo, page, UI_PROPERTY_SELECTED_ITEM, &binding);
+    uint32_t index = 0;
+    if (result == UI_OK) result = ui_node_get_value(combo, &index);
+    if (result == UI_OK && index != 1) result = UI_ERROR_INVALID_STATE;
+    if (result == UI_OK) result = ui_node_set_value(combo, 0);
+    if (result == UI_OK) result = ui_node_update_source(combo, UI_PROPERTY_SELECTED_ITEM);
+    if (result == UI_OK && chosen != 14) result = UI_ERROR_INVALID_STATE;
+    if (page) ui_model_destroy(page);
+    if (rows) ui_model_destroy(rows);
+    for (int i = 0; i < 2; ++i) if (models[i]) ui_model_destroy(models[i]);
+    return result;
+}
+
 int main(void)
 {
     const ui_app_options options = {sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
@@ -47,8 +99,24 @@ int main(void)
     if (result == UI_OK) result = ui_collection_set_group_by_label(grouped, 1);
     if (result == UI_OK) result = ui_collection_group_count(grouped, &group_count);
     if (result == UI_OK && group_count != 2) result = UI_ERROR_INVALID_STATE;
+    ui_collection_current current = {0};
+    int on_item = 0;
+    if (result == UI_OK) result = ui_collection_get_current(rows, &current);
+    if (result == UI_OK && (current.position != 1 || strcmp(current.label, "first"))) result = UI_ERROR_INVALID_STATE;
+    if (result == UI_OK) result = ui_collection_move_current_to_last(grouped, &on_item);
+    if (result == UI_OK && !on_item) result = UI_ERROR_INVALID_STATE;
+    if (result == UI_OK) result = ui_collection_move_current_to_next(grouped, &on_item);
+    if (result == UI_OK) result = ui_collection_get_current(grouped, &current);
+    if (result == UI_OK && (on_item || !current.after_last || current.before_first || current.position != 2 ||
+                            current.identity || current.row || current.label)) result = UI_ERROR_INVALID_STATE;
+    if (result == UI_OK) result = ui_collection_move_current_to_identity(rows, item_id, &on_item);
+    if (result == UI_OK) result = ui_collection_get_current(rows, &current);
+    if (result == UI_OK && (!on_item || current.identity != item_id || current.position != 0)) result = UI_ERROR_INVALID_STATE;
+    if (result == UI_OK) result = ui_collection_get_current(grouped, &current);
+    if (result == UI_OK && !current.after_last) result = UI_ERROR_INVALID_STATE;
     if (grouped) ui_model_destroy(grouped);
     if (rows) ui_model_destroy(rows);
+    if (result == UI_OK) result = selected_value(app);
     ui_node* node = NULL;
     if (result == UI_OK) result = ui_app_find_fleck_node(app, "hello", &node);
     if (result == UI_OK) result = ui_node_set_key_binding(node, UI_KEY_F8, 0, UI_EVENT_PREVIEW, "IncrementCount");

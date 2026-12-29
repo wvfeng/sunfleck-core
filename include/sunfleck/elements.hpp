@@ -19,6 +19,14 @@ public:
         if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
         model.bind(node(), property.target, path, mode == UI_BIND_DEFAULT ? property.mode : mode);
     }
+    template<class T> BindingExpression bind(const ElementProperty<T>& property, const Binding& binding) {
+        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
+        return binding.attach(node(), property.target, property.mode);
+    }
+    template<class T> BindingExpression bind(const ElementProperty<T>& property, const PriorityBinding& binding) {
+        if (!property.bindable) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
+        return binding.attach(node(), property.target);
+    }
 };
 
 class VisualElement : public Element {
@@ -142,6 +150,9 @@ public:
     inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<int> SelectedIndexProperty{"SelectedIndex", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemProperty{"SelectedItem", "model", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<ui_binding_value> SelectedValueProperty{"SelectedValue", "object", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<std::string> SelectedValuePathProperty{"SelectedValuePath", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsSynchronizedWithCurrentItemProperty{"IsSynchronizedWithCurrentItem", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_binding_value> CommandParameterProperty{"CommandParameter", "object", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
@@ -237,8 +248,10 @@ public:
     inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_binding_value> CommandParameterProperty{"CommandParameter", "object", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
-    inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
-    inline static constexpr ElementProperty<int> SmallChangeProperty{"SmallChange", "integer", true, false, UI_PROPERTY_SMALL_CHANGE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> ValueProperty{"Value", "number", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<double> MinimumProperty{"Minimum", "number", true, false, UI_PROPERTY_MINIMUM, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> MaximumProperty{"Maximum", "number", true, false, UI_PROPERTY_MAXIMUM, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<double> SmallChangeProperty{"SmallChange", "number", true, false, UI_PROPERTY_SMALL_CHANGE, UI_BIND_ONE_WAY};
 };
 
 class Separator : public VisualElement {
@@ -439,6 +452,9 @@ public:
     inline static constexpr ElementProperty<std::string> SelectionModeProperty{"SelectionMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemProperty{"SelectedItem", "model", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemsProperty{"SelectedItems", "model", true, true, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<ui_binding_value> SelectedValueProperty{"SelectedValue", "object", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<std::string> SelectedValuePathProperty{"SelectedValuePath", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsSynchronizedWithCurrentItemProperty{"IsSynchronizedWithCurrentItem", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> RowDepthPathProperty{"RowDepthPath", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };

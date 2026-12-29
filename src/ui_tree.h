@@ -2,6 +2,7 @@
 #include <functional>
 #include <bitset>
 #include <algorithm>
+#include <cmath>
 #include "visual_layout.h"
 #include "timeline.h"
 #include "affine.h"
@@ -73,6 +74,7 @@ struct DataGridColumn {
     std::shared_ptr<const fleck::Element> cell_template;
     std::string selector_path;
     std::map<std::string, std::shared_ptr<const fleck::Element>> templates;
+    bool one_time = false;
 };
 struct DataGridState {
     std::vector<DataGridColumn> columns;
@@ -138,6 +140,8 @@ struct ui_node {
     std::string_view common_input_state, check_state, focus_state, selection_state, validation_state;
     uint32_t first_realized = 0, realized_limit = 12;
     uint64_t selected_identity = 0, realized_source_id = 0;
+    std::string selected_value_path;
+    int64_t realized_items_revision = -1;
     // Resolve an object selection after ItemsSource, independent of attribute order.
     std::optional<uint64_t> pending_selection_model;
     bool selection_cleared = false;
@@ -245,6 +249,10 @@ struct ui_node {
     using CellTemplates = std::vector<std::shared_ptr<const fleck::Element>>;
     std::unique_ptr<CellTemplates> realized_cells;
     std::map<std::string,std::vector<std::string>> binding_conversions;
+    std::map<std::string,std::string> binding_priorities;
+    std::optional<std::string> binding_group;
+    std::shared_ptr<BindingGroupState> binding_group_state;
+    bool sync_currency = false, applying_currency = false;
     std::shared_ptr<ElementPropertySource> element_property_source;
     std::string tree_children_path, tree_label_path;
     ui_node* tree_header = nullptr;
@@ -327,15 +335,23 @@ struct ui_node {
     std::string_view appearance = "Default", overflow_mode = "Auto";
     bool equal_width = false;
     bool three_state = false;
-    uint32_t minimum = 0, maximum = 100, small_change = 1;
-    uint32_t step_value(int steps) const {
-        return uint32_t(std::clamp<int64_t>(int64_t(value) + int64_t(steps) * small_change, minimum, maximum));
+    double minimum = 0, maximum = 100, small_change = 1;
+    // The uint slot still represents indices, toggle states and integral
+    // controls. Slider must retain the original double between input events.
+    double slider_value = 0;
+    double range_value() const { return kind == UI_SLIDER ? slider_value : value; }
+    void set_range_value(double number) {
+        if (kind == UI_SLIDER) slider_value = number;
+        else value = static_cast<unsigned>(number);
+    }
+    double step_value(int steps) const {
+        return std::clamp(range_value() + steps * small_change, minimum, maximum);
     }
     std::wstring accessible_label() const;
     std::array<std::uint32_t, UI_THEME_COLOR_COUNT> theme_overrides{};
     unsigned theme_override_mask = 0;
     unsigned value = 0;
-    unsigned fleck_value = 0;
+    double fleck_value = 0;
     double height = -1; // Logical pixels; -1 retains automatic measurement.
     std::optional<ui_orientation> orientation;
     bool wrap_items = false;

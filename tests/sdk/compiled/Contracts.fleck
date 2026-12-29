@@ -1,0 +1,51 @@
+<Window xmlns="urn:sunfleck:v1" Model="Demo.Contracts.Page" Width="460" Height="860">
+  <StackPanel>
+    <StackPanel.Resources>
+      <Style Key="ActionStyle" TargetType="Button">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding Busy}" Value="true"><Setter Property="Opacity" Value="0.5"/></DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </StackPanel.Resources>
+    <StackPanel.CommandBindings>
+      <CommandBinding Command="Invoke" Executed="{Binding Execute}"/>
+    </StackPanel.CommandBindings>
+    <Button Id="action" Content="{Binding Label}" Style="ActionStyle" Command="{RoutedCommand Invoke}"/>
+    <StackPanel DataContext="{Binding Details}">
+      <TextBlock Id="contextName" Text="{Binding Name}"/>
+      <ListView Id="rows" ItemsSource="{Binding Rows}" Height="50">
+        <ListView.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}"/></DataTemplate></ListView.ItemTemplate>
+      </ListView>
+    </StackPanel>
+    <TextBlock Id="year" Text="{Binding Created.Year}"/>
+    <TextBlock Id="length" Text="{Binding Label.Length}"/>
+    <TextBlock Id="left" Text="{Binding Left.Name}"/>
+    <TextBox Id="right" Text="{Binding Right.Name, Mode=TwoWay}"/>
+    <TextBox Id="converted" Text="{Binding CodeText, Converter=Prefix, Mode=TwoWay}"/>
+    <StackPanel Id="form">
+      <StackPanel.BindingGroup><BindingGroup Name="Edit"/></StackPanel.BindingGroup>
+      <TextBox Id="priority">
+        <TextBox.Text>
+          <PriorityBinding BindingGroupName="Edit">
+            <Binding Path="Preferred.Name" Mode="TwoWay"/>
+            <Binding Path="Backup"/>
+          </PriorityBinding>
+        </TextBox.Text>
+      </TextBox>
+      <TextBox Id="entry" Text="{Binding Entries/Name, Mode=TwoWay, BindingGroupName=Edit}"/>
+      <TextBlock Id="position" Text="{Binding Entries.CurrentPosition}"/>
+      <Slider Id="amount" Minimum="-1.25" Maximum="2.75" SmallChange="0.125" Value="{Binding Amount}"/>
+    </StackPanel>
+    <DataGrid Id="options" ItemsSource="{Binding Options}" SelectedValuePath="Id"
+              SelectedValue="{Binding SelectedId, Mode=TwoWay}" Height="90">
+      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding Name, Mode=OneWay}"/></DataGrid.Columns>
+    </DataGrid>
+    <ListView Id="codes" ItemsSource="{Binding Codes}" Height="50">
+      <ListView.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value}"/></DataTemplate></ListView.ItemTemplate>
+    </ListView>
+    <ListView Id="map" ItemsSource="{Binding Map}" Height="50">
+      <ListView.ItemTemplate><DataTemplate><TextBlock Text="{Binding Key}"/></DataTemplate></ListView.ItemTemplate>
+    </ListView>
+    <ListView ItemsSource="{Binding EmptyRows}" ItemModel="Demo.Contracts.Row" Height="50"/>
+  </StackPanel>
+</Window>
