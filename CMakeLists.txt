@@ -23,7 +23,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     find_library(UI_METAL_FRAMEWORK Metal REQUIRED)
   endif()
 endif()
-set(sunfleck_sources src/text_format.cpp src/border.cpp src/property.cpp src/property_registry.cpp src/property_literal.cpp src/document.cpp src/app.cpp src/input/hosted_text.cpp src/raster.cpp src/brush.cpp src/geometry.cpp src/material.cpp src/gallery.cpp src/text_pages.cpp src/ui_tree.cpp src/fluent_icons.cpp src/theme.cpp
+# Use only the headers, privately. No Boost project, targets or dependency
+# discovery are exported to consumers of the installed SDK.
+include(FetchContent)
+FetchContent_Declare(boost_decimal
+  URL https://codeload.github.com/boostorg/decimal/tar.gz/refs/tags/boost-1.91.0
+  URL_HASH SHA256=c5cf5ebc222c5f8929065a72d96316765a6b808a47f4823d3f82da3eb5e08fd6
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(boost_decimal)
+set(sunfleck_sources src/date_picker.cpp src/numeric_box.cpp src/editable_choice.cpp src/decimal.cpp src/text_format.cpp src/border.cpp src/property.cpp src/property_registry.cpp src/property_literal.cpp src/document.cpp src/app.cpp src/input/hosted_text.cpp src/raster.cpp src/brush.cpp src/geometry.cpp src/material.cpp src/gallery.cpp src/text_pages.cpp src/ui_tree.cpp src/fluent_icons.cpp src/theme.cpp
   src/fleck.cpp src/components.cpp src/component_resource.cpp src/compiled_fleck.cpp src/dock.cpp src/dock_view.cpp src/binding.cpp src/binding_group.cpp src/async_command.cpp src/devtools.cpp src/debug_pipe.cpp)
 find_package(Threads REQUIRED)
 option(UI_ENABLE_SKIA_D3D12 "Use patched Skia native D3D12 for Windows Auto rendering" OFF)
@@ -82,7 +91,6 @@ if(UI_BUILD_MSVC_MT)
   list(APPEND sunfleck_targets sunfleck_mt)
 endif()
 if(EMSCRIPTEN)
-  include(FetchContent)
   FetchContent_Declare(sheenbidi
     URL https://codeload.github.com/Tehreer/SheenBidi/tar.gz/refs/tags/v3.0.0
     URL_HASH SHA256=86c56014034739ba39a24c23eb00323b0bf6f737354f665786015fca842af786
@@ -128,6 +136,7 @@ foreach(target IN LISTS sunfleck_targets)
       endif()
     endif()
   endif()
+  target_include_directories(${target} SYSTEM PRIVATE "${boost_decimal_SOURCE_DIR}/include")
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:include>")
@@ -287,6 +296,8 @@ if(UI_INSTALL_SDK)
     include(build/Sunfleck.Install.cmake)
   endif()
   install(DIRECTORY resources/standard DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck")
+  install(FILES "${boost_decimal_SOURCE_DIR}/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck/licenses" RENAME Boost.Decimal-LICENSE)
 endif()
 
 if(BUILD_TESTING)
@@ -511,7 +522,25 @@ if(BUILD_TESTING)
   find_package(Threads REQUIRED)
   target_link_libraries(property_binding_test PRIVATE sunfleck Threads::Threads)
   add_test(NAME property_bindings COMMAND property_binding_test "${property_fixture}" "${property_bin}")
+  add_executable(decimal_test tests/decimal.cpp)
+  target_link_libraries(decimal_test PRIVATE sunfleck)
+  add_test(NAME decimal COMMAND decimal_test)
+  foreach(name IN ITEMS keyboard text_selection grid_commit window_closing window_state virtual_navigation editable_choice text_converter decimal_view decimal_component numeric_box date_picker pointer_capture drag_feedback)
+    add_executable(${name}_test tests/${name}.cpp)
+    target_link_libraries(${name}_test PRIVATE sunfleck Threads::Threads)
+    add_test(NAME ${name} COMMAND ${name}_test)
+  endforeach()
+  if(WIN32)
+    add_test(NAME keyboard_desktop COMMAND keyboard_test --desktop)
+    add_test(NAME window_closing_desktop COMMAND window_closing_test --desktop)
+    add_test(NAME window_state_desktop COMMAND window_state_test --desktop)
+    add_test(NAME pointer_capture_desktop COMMAND pointer_capture_test --window)
+    set_tests_properties(keyboard_desktop window_closing_desktop window_state_desktop pointer_capture_desktop PROPERTIES LABELS interactive TIMEOUT 30)
+  endif()
   foreach(lang IN ITEMS c cpp)
+    add_executable(decimal_bindings_${lang}_test tests/decimal_bindings.${lang})
+    target_link_libraries(decimal_bindings_${lang}_test PRIVATE sunfleck Threads::Threads)
+    add_test(NAME decimal_bindings_${lang} COMMAND decimal_bindings_${lang}_test)
     add_executable(binding_group_${lang}_test tests/binding_group.${lang})
     target_link_libraries(binding_group_${lang}_test PRIVATE sunfleck Threads::Threads)
     add_test(NAME binding_group_${lang} COMMAND binding_group_${lang}_test)
@@ -653,6 +682,10 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration-fixtures/showcase/c/fleck/showcase.fleck"
     "${CMAKE_CURRENT_BINARY_DIR}/showcase-theme")
   if(WIN32)
+    # Requires a dual-monitor desktop, an IME or a human Explorer drag.
+    # Keep these checks opt-in, outside unattended CTest runs.
+    add_executable(windows_platform_fixture EXCLUDE_FROM_ALL tests/win32_platform.cpp)
+    target_link_libraries(windows_platform_fixture PRIVATE sunfleck comctl32 shcore imm32 shell32)
     add_executable(windows_accessibility_fixture tests/windows_accessibility.cpp)
     target_link_libraries(windows_accessibility_fixture PRIVATE sunfleck)
     add_test(NAME windows_accessibility COMMAND powershell -NoProfile -ExecutionPolicy Bypass

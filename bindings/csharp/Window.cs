@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Sunfleck;
 
+public enum WindowCloseReason { Programmatic, System, Caption }
+public enum WindowCloseDecision { Allow, Cancel, Defer }
+
 internal static partial class Native
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -15,15 +18,24 @@ internal static partial class Native
     internal static extern Result InvokeWindow(nint window, WindowCallback callback, nint context);
     [DllImport(Library, EntryPoint = "ui_window_request_close", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result CloseWindow(nint window);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate WindowCloseDecision WindowClosingHandler(nint window, WindowCloseReason reason, ulong request, nint context);
+    [DllImport(Library, EntryPoint = "ui_window_set_closing_handler", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetWindowClosingHandler(nint window, WindowClosingHandler? handler, nint context);
+    [DllImport(Library, EntryPoint = "ui_window_complete_close", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result CompleteWindowClose(nint window, ulong request, WindowCloseDecision decision);
     [DllImport(Library, EntryPoint = "ui_window_get_id", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result WindowId(nint window, out uint id);
 }
 
 /// <summary>An App-owned independent page and Dock window session.</summary>
-public sealed class Window
+public sealed partial class Window
 {
     private readonly App app;
     private readonly nint handle;
+    internal nint NativeHandle => handle;
+    private Native.WindowClosingHandler? closingCallback;
+    private Func<WindowCloseReason, ulong, WindowCloseDecision>? closingHandler;
     internal Window(App app, nint handle)
     {
         this.app = app;
@@ -68,7 +80,43 @@ public sealed class Window
     public void RequestClose()
     {
         _ = app.Handle;
-        SunfleckException.Check(Native.CloseWindow(handle));
+        app.CheckBindingResult(Native.CloseWindow(handle));
+    }
+
+    /// <summary>Set the UI-thread close handler. Return Defer for asynchronous
+    /// confirmation. Replacing or clearing the handler cancels any pending request.</summary>
+    public void SetClosingHandler(Func<WindowCloseReason, ulong, WindowCloseDecision>? handler)
+    {
+        _ = app.Handle;
+        closingCallback ??= OnClosing;
+        SunfleckException.Check(Native.SetWindowClosingHandler(handle, handler is null ? null : closingCallback, 0));
+        closingHandler = handler;
+    }
+
+    private WindowCloseDecision OnClosing(nint window, WindowCloseReason reason, ulong request, nint context)
+    {
+        app.EnterBindingCallback();
+        try
+        {
+            return closingHandler!(reason, request);
+        }
+        catch (Exception error)
+        {
+            app.CaptureBindingError(error);
+            return WindowCloseDecision.Cancel;
+        }
+        finally
+        {
+            app.ExitBindingCallback();
+        }
+    }
+
+    /// <summary>Resolve a deferred request once with Allow or Cancel. Use App.Post
+    /// when completing from a background task. Stale request IDs are rejected.</summary>
+    public void CompleteClose(ulong request, WindowCloseDecision decision)
+    {
+        _ = app.Handle;
+        SunfleckException.Check(Native.CompleteWindowClose(handle, request, decision));
     }
     internal void SynchronizeRefresh() => WithContext(current => current.SynchronizeWindowRefresh());
 }
@@ -83,6 +131,24 @@ public sealed partial class App
     }
     private readonly Dictionary<nint, FleckWindowContext> fleckWindows = [];
     private readonly List<Window> windows = [];
+    private Window? primaryWindow;
+    /// <summary>The current session, normally the primary window. A closing
+    /// callback and WithContext both select the corresponding window.</summary>
+    public Window CurrentWindow
+    {
+        get
+        {
+            SunfleckException.Check(Native.CurrentWindow(Handle, out var handle));
+            foreach (var window in windows)
+            {
+                if (window.NativeHandle == handle)
+                {
+                    return window;
+                }
+            }
+            return primaryWindow ??= new Window(this, handle);
+        }
+    }
     private FleckWindowContext CurrentFleckContext
     {
         get

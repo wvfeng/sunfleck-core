@@ -27,8 +27,45 @@ typedef struct ui_fleck_diagnostic {
 typedef enum ui_result {
     UI_OK, UI_ERROR_INVALID_ARGUMENT, UI_ERROR_OUT_OF_MEMORY,
     UI_ERROR_PLATFORM, UI_ERROR_UNSUPPORTED, UI_ERROR_WRONG_THREAD,
-    UI_ERROR_INVALID_STATE, UI_TIMEOUT, UI_EXITED, UI_CANCELLED, UI_ERROR_VERSION_MISMATCH
+    UI_ERROR_INVALID_STATE, UI_TIMEOUT, UI_EXITED, UI_CANCELLED, UI_ERROR_VERSION_MISMATCH,
+    UI_ERROR_DECIMAL_OVERFLOW, UI_ERROR_DECIMAL_UNDERFLOW, UI_ERROR_DECIMAL_INEXACT,
+    UI_ERROR_DIVIDE_BY_ZERO, UI_ERROR_BUFFER_TOO_SMALL
 } ui_result;
+
+/* Finite decimal128, IEEE 754 BID. high is bits 127..64, low is bits 63..0;
+   serialize each word most significant byte first, high first. {0,0} is zero.
+   Compare numerically, not by object representation. Noncanonical encodings,
+   infinities and NaNs are invalid. Neither an app nor a UI thread is needed.
+   Input and output may alias. Failures leave the destination unchanged. */
+typedef struct ui_decimal { uint64_t high, low; } ui_decimal;
+enum { UI_DECIMAL_TEXT_CAPACITY = 48 };
+typedef enum ui_decimal_rounding {
+    UI_DECIMAL_HALF_EVEN, UI_DECIMAL_HALF_UP, UI_DECIMAL_TOWARD_ZERO,
+    UI_DECIMAL_FLOOR, UI_DECIMAL_CEILING
+} ui_decimal_rounding;
+/* Exact invariant text, optional sign, decimal point and decimal exponent.
+   No grouping or whitespace. Format uses canonical text. required (optional)
+   includes NUL, including on BUFFER_TOO_SMALL. NULL,0 measures the output. */
+ui_result ui_decimal_parse(const char* utf8, ui_decimal* out);
+ui_result ui_decimal_format(const ui_decimal* value, char* buffer, size_t capacity, size_t* required);
+ui_result ui_decimal_from_int(int64_t value, ui_decimal* out);
+ui_result ui_decimal_from_uint(uint64_t value, ui_decimal* out);
+ui_result ui_decimal_to_int(const ui_decimal* value, int64_t* out);
+ui_result ui_decimal_to_uint(const ui_decimal* value, uint64_t* out);
+ui_result ui_decimal_compare(const ui_decimal* left, const ui_decimal* right, int* order);
+/* Arithmetic rounds to nearest, ties to even. The _exact variants reject
+   results requiring rounding. A nonzero result lost to zero is underflow. */
+ui_result ui_decimal_add(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_sub(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_mul(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_div(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_add_exact(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_sub_exact(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_mul_exact(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+ui_result ui_decimal_div_exact(const ui_decimal* left, const ui_decimal* right, ui_decimal* out);
+/* Decimal places after the point. Negative places round to tens, hundreds, etc.
+   HALF_UP rounds ties away from zero. */
+ui_result ui_decimal_round(const ui_decimal* value, int32_t places, ui_decimal_rounding mode, ui_decimal* out);
 
 typedef enum ui_renderer { UI_AUTO, UI_GLES3, UI_SOFTWARE, UI_D3D11, UI_METAL, UI_ANGLE } ui_renderer;
 /* App-owned independent window session. Shares models/commands with the App;
@@ -42,6 +79,53 @@ ui_result ui_app_get_current_window(ui_app* app, ui_window** out_window);
 ui_result ui_window_invoke(ui_window* window, ui_window_callback callback, void* context);
 ui_result ui_window_request_close(ui_window* window);
 ui_result ui_window_get_id(ui_window* window, uint32_t* id);
+/* Closing is per top-level window. The optional handler runs synchronously on
+   the UI thread with that window current. UI_OK from a request means processed,
+   including cancellation. ALLOW closes on the next pump. During the handler
+   and while deferred, repeat requests coalesce. The context is borrowed until
+   the handler is replaced/removed (NULL) or the App is destroyed. */
+typedef enum ui_close_reason { UI_CLOSE_PROGRAMMATIC, UI_CLOSE_SYSTEM, UI_CLOSE_CAPTION } ui_close_reason;
+typedef enum ui_close_decision { UI_CLOSE_ALLOW, UI_CLOSE_CANCEL, UI_CLOSE_DEFER } ui_close_decision;
+typedef ui_close_decision (*ui_window_closing_handler)(ui_window* window, ui_close_reason reason,
+                                                       uint64_t request, void* context);
+ui_result ui_window_set_closing_handler(ui_window* window, ui_window_closing_handler handler, void* context);
+/* After DEFER, complete exactly once with ALLOW or CANCEL on the UI thread
+   (e.g. via ui_app_post). A stale request or a wrong window is rejected.
+   Removing a handler cancels its pending request. App destruction is final. */
+ui_result ui_window_complete_close(ui_window* window, uint64_t request, ui_close_decision decision);
+/* Native top-level windows, currently Win32 desktop only. Unsupported hosts
+   (including headless) return UI_ERROR_UNSUPPORTED. CreateHidden allocates
+   the window without showing it. The handle is borrowed on the UI thread
+   until closure is approved. The caller must not destroy it. */
+typedef enum ui_window_display_state {
+    UI_WINDOW_NORMAL, UI_WINDOW_MAXIMIZED, UI_WINDOW_MINIMIZED
+} ui_window_display_state;
+typedef struct ui_window_state {
+    uint32_t struct_size, version; /* sizeof(ui_window_state), 1 */
+    int32_t x, y; /* outer origin in physical screen pixels */
+    uint32_t client_width, client_height, dpi, visible, active;
+    ui_window_display_state display;
+} ui_window_state;
+typedef enum ui_window_change {
+    UI_WINDOW_CREATED = 1, UI_WINDOW_FIRST_SHOWN = 2, UI_WINDOW_MOVED = 4,
+    UI_WINDOW_RESIZED = 8, UI_WINDOW_DPI_CHANGED = 16, UI_WINDOW_ACTIVATION_CHANGED = 32,
+    UI_WINDOW_DISPLAY_CHANGED = 64, UI_WINDOW_VISIBILITY_CHANGED = 128, UI_WINDOW_CLOSED = 256
+} ui_window_change;
+/* Changes is a bit mask. The state pointer is valid only for this callback.
+   Register before opening to receive creation and first-show notifications.
+   Native changes coalesce at Poll. Post mutations rather than reentering. */
+typedef void (*ui_window_state_handler)(ui_window* window, uint32_t changes, const ui_window_state* state, void* context);
+ui_result ui_window_set_state_handler(ui_window* window, ui_window_state_handler handler, void* context);
+ui_result ui_window_create_hidden(ui_window* window);
+ui_result ui_window_show(ui_window* window);
+ui_result ui_window_get_native_handle(ui_window* window, void** handle);
+ui_result ui_window_get_state(ui_window* window, ui_window_state* state);
+ui_result ui_window_set_position(ui_window* window, int32_t x, int32_t y);
+ui_result ui_window_set_client_size(ui_window* window, uint32_t width, uint32_t height); /* pixels */
+/* Minimum client size in DIPs. May be set before creation. (0,0) clears it. */
+ui_result ui_window_set_minimum_size(ui_window* window, uint32_t width, uint32_t height);
+ui_result ui_window_activate(ui_window* window);
+ui_result ui_window_set_display_state(ui_window* window, ui_window_display_state display);
 typedef enum ui_node_kind {
     UI_STACK_PANEL, UI_FLEX, UI_GRID, UI_SCROLL_VIEW, UI_PANEL,
     UI_BUTTON = 6, UI_TEXT_BLOCK, UI_IMAGE, UI_CHECK_BOX, UI_RADIO_BUTTON,
@@ -128,6 +212,27 @@ typedef enum ui_function_key {
     UI_KEY_F13, UI_KEY_F14, UI_KEY_F15, UI_KEY_F16, UI_KEY_F17, UI_KEY_F18,
     UI_KEY_F19, UI_KEY_F20, UI_KEY_F21, UI_KEY_F22, UI_KEY_F23, UI_KEY_F24
 } ui_function_key;
+/* Key-down events use uppercase ASCII letters, digits, punctuation, the
+   function keys above and the named keys below. Text input is separate.
+   Return nonzero to consume a key. Preview and direct precede the control's
+   own handling, unconsumed keys bubble. IME composition has priority. */
+typedef enum ui_input_key {
+    UI_KEY_BACKSPACE = 8, UI_KEY_TAB = 9, UI_KEY_ENTER = 13, UI_KEY_ESCAPE = 27,
+    UI_KEY_SPACE = 32, UI_KEY_LEFT = 128, UI_KEY_RIGHT, UI_KEY_UP, UI_KEY_DOWN,
+    UI_KEY_HOME, UI_KEY_END, UI_KEY_DELETE, UI_KEY_INSERT, UI_KEY_PAGE_UP, UI_KEY_PAGE_DOWN
+} ui_input_key;
+typedef int (*ui_key_handler)(ui_node* sender, ui_node* source, ui_event_phase phase,
+                              unsigned key, unsigned modifiers, uint32_t repeat, void* context);
+ui_result ui_node_set_key_handler(ui_node* node, ui_event_phase phase, ui_key_handler handler, void* context);
+ui_result ui_host_key_down(ui_app* app, unsigned key, unsigned modifiers, uint32_t repeat, uint32_t* handled);
+/* Focus notifications do not cancel the change. Nonzero stops propagation.
+   The other endpoint is NULL when focus enters or leaves the window. */
+typedef enum ui_focus_action { UI_FOCUS_GAINED, UI_FOCUS_LOST } ui_focus_action;
+typedef int (*ui_focus_handler)(ui_node* sender, ui_node* source, ui_focus_action action,
+                                ui_event_phase phase, ui_node* other, void* context);
+ui_result ui_node_set_focus_handler(ui_node* node, ui_focus_action action, ui_event_phase phase,
+                                    ui_focus_handler handler, void* context);
+ui_result ui_node_has_focus(const ui_node* node, uint32_t* focused);
 ui_result ui_node_set_input_binding(ui_node* node, unsigned key, unsigned modifiers, const char* command_name);
 ui_result ui_node_set_key_binding(ui_node* node, unsigned key, unsigned modifiers, ui_event_phase phase, const char* command_name);
 ui_result ui_host_key_gesture(ui_app* app, unsigned key, unsigned modifiers, uint32_t* handled);
@@ -237,6 +342,29 @@ ui_result ui_scroll_set_policies(ui_node* node, ui_scroll_policy horizontal, ui_
 /* Scroll offsets are in logical pixels. */
 ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top);
 ui_result ui_scroll_to(ui_node* node, double left, double top);
+/* Last arranged logical pixels. Limits are independent of content size
+   because an axis can be disabled. The callback receives a borrowed snapshot. */
+typedef struct ui_scroll_metrics {
+    double left, top, viewport_width, viewport_height, extent_width, extent_height;
+    double max_left, max_top;
+} ui_scroll_metrics;
+typedef enum ui_scroll_change {
+    UI_SCROLL_OFFSET_CHANGED = 1, UI_SCROLL_VIEWPORT_CHANGED = 2, UI_SCROLL_EXTENT_CHANGED = 4,
+    UI_SCROLL_USER = 8, UI_SCROLL_PROGRAMMATIC = 16
+} ui_scroll_change;
+typedef void (*ui_scroll_changed_handler)(void* context, ui_node* node, uint32_t changes, const ui_scroll_metrics* metrics);
+ui_result ui_scroll_get_metrics(const ui_node* node, ui_scroll_metrics* metrics);
+ui_result ui_scroll_set_changed_handler(ui_node* node, ui_scroll_changed_handler handler, void* context);
+/* Use a collection item identity, never a display index. UINT32_MAX means
+   the row. A later request replaces the pending request on the same host. */
+typedef enum ui_reveal_mode { UI_REVEAL_ONLY, UI_REVEAL_FOCUS, UI_REVEAL_EDIT } ui_reveal_mode;
+typedef enum ui_reveal_status {
+    UI_REVEAL_NONE, UI_REVEAL_PENDING, UI_REVEAL_COMPLETED, UI_REVEAL_UNAVAILABLE, UI_REVEAL_NOT_FOCUSABLE
+} ui_reveal_status;
+ui_result ui_node_reveal_item(ui_node* node, uint64_t identity, uint32_t column, ui_reveal_mode mode);
+ui_result ui_node_get_reveal_status(const ui_node* node, ui_reveal_status* status);
+/* NULL means not realized. A non-NULL result is borrowed until the next layout or item refresh. */
+ui_result ui_node_get_realized_item(ui_node* node, uint64_t identity, uint32_t column, ui_node** target);
 ui_result ui_node_bring_into_view(ui_node* node);
 ui_result ui_node_set_orientation(ui_node* node, ui_orientation orientation);
 ui_result ui_node_set_canvas_position(ui_node* node, double left, double top);
@@ -331,9 +459,33 @@ ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, 
 ui_result ui_data_grid_set_row_expanded(ui_node* grid, uint64_t identity, uint32_t expanded);
 ui_result ui_node_get_item_identity(ui_node* node, uint64_t* identity);
 ui_result ui_app_set_root(ui_app* app, ui_node* root);
+/* NumericBox specializes a single-line TextBox, preserving Text bindings.
+   display_digits=-1 preserves significant digits. Bounds are optional.
+   Step and edits are drafts until finish(commit=1), Enter or a bound trigger. */
+typedef struct ui_numeric_options {
+    uint32_t struct_size, version;
+    ui_decimal minimum, maximum, step;
+    uint32_t has_minimum, has_maximum, nullable;
+    int32_t display_digits;
+    char decimal_separator;
+} ui_numeric_options;
+ui_result ui_numeric_box_configure(ui_node* editor, const ui_numeric_options* options);
+ui_result ui_numeric_box_value(ui_node* editor, ui_decimal* value, uint32_t* present);
+ui_result ui_numeric_box_edit(ui_node* editor, const char* draft);
+ui_result ui_numeric_box_step(ui_node* editor, int32_t direction);
+ui_result ui_numeric_box_finish(ui_node* editor, uint32_t commit);
 ui_result ui_node_set_text(ui_node* node, const char* utf8);
 /* Size includes the terminating NUL. Pass NULL to query the required size. */
 ui_result ui_node_get_text(ui_node* node, char* utf8, uint32_t* size);
+/* TextBox and PasswordBox use UTF-16 offsets, as in ui_host_text_state.
+   The committed selection is [start,end). backward=1 puts the caret at start.
+   Set start=end to move the caret. No focus change or source update is made.
+   Invalid boundaries are rejected. During IME composition writes return
+   UI_ERROR_INVALID_STATE and reads describe the last committed selection. */
+typedef struct ui_text_selection { uint32_t start, end, backward; } ui_text_selection;
+ui_result ui_node_get_text_selection(ui_node* node, ui_text_selection* selection);
+ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward);
+ui_result ui_node_select_all(ui_node* node);
 typedef enum ui_stretch { UI_STRETCH_NONE, UI_STRETCH_FILL, UI_STRETCH_UNIFORM, UI_STRETCH_UNIFORM_TO_FILL } ui_stretch;
 ui_result ui_node_set_stretch(ui_node* node, ui_stretch stretch);
 /* Packed, row-major images accept dimensions from 1 to 16384 pixels per axis, up to 16777216 pixels total. */
@@ -379,7 +531,7 @@ typedef enum ui_binding_mode {
    Notify after changing business data; NULL/empty path refreshes all properties. */
 typedef enum ui_value_kind { UI_VALUE_STRING, UI_VALUE_BOOL, UI_VALUE_INT, UI_VALUE_DOUBLE, UI_VALUE_COMMAND, UI_VALUE_MODEL,
     UI_VALUE_COLOR, UI_VALUE_THICKNESS, UI_VALUE_CORNER_RADIUS, UI_VALUE_POINT, UI_VALUE_SIZE, UI_VALUE_MATRIX,
-    UI_VALUE_LENGTH, UI_VALUE_ENUM } ui_value_kind;
+    UI_VALUE_LENGTH, UI_VALUE_ENUM, UI_VALUE_DECIMAL } ui_value_kind;
 typedef struct ui_thickness { double left, top, right, bottom; } ui_thickness;
 typedef enum ui_corner_mode {
     UI_CORNER_INHERIT, UI_CORNER_FIXED, UI_CORNER_CONCENTRIC, UI_CORNER_ADAPTIVE
@@ -434,14 +586,27 @@ ui_result ui_shape_set_stroke_thickness(ui_node* node,double thickness);
 ui_result ui_node_set_effect(ui_node* node, const ui_effect_desc* effect);
 typedef struct ui_binding_value {
     ui_value_kind kind;
-    int64_t integer;
-    double number;
+    /* Decimal BID words overlay the old scalar slots by value. No borrowed
+       pointer or floating-point conversion. Read only the active fields. */
+    union { int64_t integer; uint64_t decimal_low; };
+    union { double number; uint64_t decimal_high; };
     const char* string;
     /* Geometry points to 2/4/6 borrowed doubles matching the structures above.
        Setters/registrations copy it synchronously. Color uses integer (ARGB),
        Length uses number + integer unit, Enum uses integer. */
     union { ui_command* command; ui_model* model; const double* geometry; };
 } ui_binding_value;
+static inline ui_binding_value ui_value_from_decimal(ui_decimal number) {
+    ui_binding_value value = {UI_VALUE_DECIMAL};
+    value.decimal_high = number.high;
+    value.decimal_low = number.low;
+    return value;
+}
+/* Requires value.kind == UI_VALUE_DECIMAL. */
+static inline ui_decimal ui_value_as_decimal(ui_binding_value value) {
+    ui_decimal number = {value.decimal_high, value.decimal_low};
+    return number;
+}
 /* Parse an invariant literal. Geometry is copied into caller-owned storage (2/4/6 doubles).
    String results borrow utf8. On failure neither output nor storage is changed.
    Model/Command require object handles and cannot be parsed from text. */
@@ -737,6 +902,54 @@ typedef enum ui_collection_sort {
 /* Configure a read-only view on a separate empty model, or reconfigure that view.
    Labels use ordinal UTF-8 order and case-sensitive substring filtering. */
 ui_result ui_collection_set_view(ui_model* view, ui_model* source, ui_collection_sort sort, const char* filter);
+/* Stable live sort by a decimal row property. Null sorts first ascending.
+   Filter and grouping still use labels. Rows must expose the requested key. */
+ui_result ui_collection_set_decimal_view(ui_model* view, ui_model* source, const char* path, ui_collection_sort sort, const char* filter);
+/* App-owned TextBox + anchored Popup + ListView. The private view preserves
+   the source's row identities. Labels are filtered as in ui_collection_set_view.
+   text is the last committed value, borrowed until the next commit. The row
+   model is borrowed from the source. Zero identity means no selected row. */
+typedef enum ui_choice_mode { UI_CHOICE_FREE_TEXT, UI_CHOICE_RESTRICTED } ui_choice_mode;
+typedef struct ui_editable_choice_state {
+    ui_node *editor, *popup, *list;
+    ui_model* selected_model;
+    const char* text;
+    uint64_t selected_identity, highlighted_identity;
+    uint32_t candidate_count, is_open, invalid;
+} ui_editable_choice_state;
+ui_result ui_editable_choice_create(ui_app* app, ui_model* source, ui_choice_mode mode, ui_node** root);
+ui_result ui_editable_choice_get_state(ui_node* root, ui_editable_choice_state* state);
+/* Set a draft without changing the committed value. Use select(0) to clear. */
+ui_result ui_editable_choice_query(ui_node* root, const char* text);
+ui_result ui_editable_choice_select(ui_node* root, uint64_t identity);
+ui_result ui_editable_choice_finish(ui_node* root, uint32_t commit);
+
+/* A Gregorian civil date in years 1..9999. All-zero means absent.
+   first_day_of_week uses Sunday=0 through Saturday=6. Missing bounds are
+   unbounded. A required date with no initial value starts at local today
+   clamped to the range. NULL options use a nullable date and Monday first. */
+typedef struct ui_date { uint32_t year, month, day; } ui_date;
+typedef struct ui_date_picker_options {
+    uint32_t struct_size, version, nullable, first_day_of_week;
+    ui_date minimum, maximum, value;
+} ui_date_picker_options;
+typedef struct ui_date_picker_state {
+    ui_node *editor, *button, *popup, *calendar, *grid;
+    ui_date value, cursor;
+    uint32_t is_open, invalid;
+} ui_date_picker_state;
+/* Both factories return App-owned roots. The inline Calendar has no popup
+   or toggle button. Value is committed. Cursor identifies the calendar day. */
+ui_result ui_date_picker_create(ui_app* app, const ui_date_picker_options* options, ui_node** root);
+ui_result ui_calendar_create(ui_app* app, const ui_date_picker_options* options, ui_node** root);
+ui_result ui_date_picker_get_state(ui_node* root, ui_date_picker_state* state);
+ui_result ui_date_picker_select(ui_node* root, ui_date value);
+ui_result ui_date_picker_edit(ui_node* root, const char* draft);
+ui_result ui_date_picker_open(ui_node* root);
+/* Move months, clamping the day to the new month, then move days. */
+ui_result ui_date_picker_navigate(ui_node* root, int32_t months, int32_t days);
+/* Commit an ISO yyyy-MM-dd draft or calendar day. Zero cancels. */
+ui_result ui_date_picker_finish(ui_node* root, uint32_t commit);
 /* Group a view by exact UTF-8 item label, keeping the first occurrence order of groups.
    The returned key is borrowed until the next collection change. */
 ui_result ui_collection_set_group_by_label(ui_model* view, uint32_t enabled);
@@ -802,6 +1015,15 @@ ui_result ui_model_release_when_idle(ui_model* model, void (*release)(void*), vo
 /* Set a stable type key for implicit DataTemplate lookup. May be set once. */
 ui_result ui_model_set_data_type(ui_model* model, const char* type);
 ui_result ui_model_add_property(ui_model* model, const ui_model_property* property);
+/* Caller-owned storage must outlive the property. Pass NULL for has_value
+   to require a value, or a writable presence flag (0/1) for optional fields.
+   Notify the model after external changes. The binding ABI uses UI_VALUE_STRING. */
+ui_result ui_model_add_decimal_property(ui_model* model, const char* path, ui_decimal* value, int* has_value);
+/* Typed counterpart. Uses UI_VALUE_DECIMAL for reads and proposals. The
+   previous registration keeps the string contract of existing binaries. */
+ui_result ui_model_add_decimal_value(ui_model* model, const char* path, ui_decimal* value, int* has_value);
+/* Editor decimal point ('.' by default, or ','). Model text stays invariant. */
+ui_result ui_model_set_decimal_separator(ui_model* model, const char* path, char separator);
 /* Getters can publish a missing intermediate, a valid null and a revision
    identifying the current receiver. No change notification is issued here. */
 enum { UI_PROPERTY_STATE_UNRESOLVED = 1, UI_PROPERTY_STATE_NULL = 2 };
@@ -1176,7 +1398,8 @@ ui_result ui_dock_restore(ui_dock* dock, const char* utf8, size_t size, ui_fleck
 /* Headless floating surfaces and input use the same layout/input paths as desktop windows.
    Window 0 is the main DockHost; floating IDs are returned by get_windows. */
 ui_result ui_dock_get_windows(ui_dock* dock, uint32_t* ids, uint32_t* count);
-typedef enum ui_pointer_action { UI_POINTER_DOWN, UI_POINTER_MOVE, UI_POINTER_UP, UI_POINTER_CANCEL } ui_pointer_action;
+/* CAPTURE_LOST is a notification only, never a ui_host_pointer input. */
+typedef enum ui_pointer_action { UI_POINTER_DOWN, UI_POINTER_MOVE, UI_POINTER_UP, UI_POINTER_CANCEL, UI_POINTER_CAPTURE_LOST } ui_pointer_action;
 /* Primary pointer events use window client pixels. A nonzero return handles the event. */
 typedef int (*ui_pointer_handler)(ui_node* sender, ui_node* source, ui_pointer_action action, ui_event_phase phase, int32_t x, int32_t y, void* context);
 /* Native Windows copy drag. Strings are UTF-8. Paths and data are borrowed
@@ -1192,8 +1415,23 @@ typedef struct ui_drop_data {
 } ui_drop_data;
 typedef int (*ui_drop_handler)(ui_node* target, const ui_drop_data* data, void* context);
 ui_result ui_node_set_drop_handler(ui_node* node, uint32_t kinds, ui_drop_handler handler, void* context);
+/* Client coordinates are device pixels. Only DROP supplies borrowed payload
+   data. Return a single allowed effect or NONE to reject. LEAVE ignores it. */
+typedef enum ui_drag_action { UI_DRAG_ENTER, UI_DRAG_MOVE, UI_DRAG_LEAVE, UI_DRAG_DROP } ui_drag_action;
+typedef enum ui_drop_effect {
+    UI_DROP_EFFECT_NONE=0, UI_DROP_EFFECT_COPY=1, UI_DROP_EFFECT_MOVE=2, UI_DROP_EFFECT_LINK=4
+} ui_drop_effect;
+typedef ui_drop_effect (*ui_drag_feedback_handler)(ui_node* target, ui_drag_action action,
+    ui_drop_kind kind, int32_t x, int32_t y, uint32_t allowed_effects, const ui_drop_data* data, void* context);
+ui_result ui_node_set_drag_feedback_handler(ui_node* node, uint32_t kinds, ui_drag_feedback_handler handler, void* context);
 ui_result ui_node_start_drag(ui_node* node, const ui_drop_data* data);
 ui_result ui_node_set_pointer_handler(ui_node* node, ui_pointer_action action, ui_event_phase phase, ui_pointer_handler handler, void* context);
+/* Capture routes pointer events to this node even outside its bounds. Up
+   releases automatically. A cancellation sends CANCEL before CAPTURE_LOST.
+   Releasing a capture owned by another node has no effect. */
+ui_result ui_node_capture_pointer(ui_node* node);
+ui_result ui_node_release_pointer(ui_node* node);
+ui_result ui_node_has_pointer_capture(ui_node* node, int* captured);
 ui_result ui_dock_pointer(ui_dock* dock, uint32_t window_id, ui_pointer_action action, int32_t x, int32_t y);
 /* Hosted surfaces: main Headless view and in-page Dock views.
    The host owns its event loop and calls Poll(0), then reads pixels or commands.
@@ -1202,6 +1440,10 @@ ui_result ui_dock_pointer(ui_dock* dock, uint32_t window_id, ui_pointer_action a
    A completed down/up gesture activates at most once; cancel never activates. */
 ui_result ui_host_resize(ui_app* app, uint32_t width, uint32_t height, uint32_t dpi);
 ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int32_t y);
+/* ENTER, zero or more MOVEs, then DROP or LEAVE. A rejected offer returns
+   UI_OK and UI_DROP_EFFECT_NONE. LEAVE needs no kind, effects or data. */
+ui_result ui_host_drag(ui_app* app, ui_drag_action action, int32_t x, int32_t y,
+                       ui_drop_kind kind, uint32_t allowed_effects, const ui_drop_data* data, ui_drop_effect* effect);
 /* While debug picking is active, inspect the rendered view without invoking controls.
  * MOVE previews a device-pixel location, UP selects it and CANCEL ends picking. */
 ui_result ui_host_debug_pointer(ui_app* app, uint32_t view, ui_pointer_action action, int32_t x, int32_t y);

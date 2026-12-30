@@ -6,6 +6,12 @@
 
 ## 实现边界
 
+精确十进制值在 JavaScript 和两个 Wasm 宿主之间以字符串往返。C++ 使用 `ui_decimal_parse` 和 `ui_decimal_format`，C# 使用 `Decimal128.Parse` 和 `ToString()`。数字超出 JavaScript 安全整数或 .NET `decimal` 范围时，仍可传递最多 34 位有效数字。不要先用 `Number`、`parseFloat` 或 JSON 数值解析。示例的 `?scenario=workspace&verify=1` 会检查宿主能力并展示测试结果到 `document.body.dataset.decimals`，格式或范围无效的输入返回 `null`。参见[浏览器断言](../tests/web/workspace.cjs)。
+
+独立 C++ 示例使用 1 MiB 的 Wasm 栈和栈溢出检查。自行链接 SDK 时，较深的 Fleck 布局可能超过 Emscripten 3.1.56 默认的 64 KiB 栈。可在浏览器目标上设置 `-sSTACK_SIZE=1048576 -sSTACK_OVERFLOW_CHECK=1`。`ALLOW_MEMORY_GROWTH` 仅支持堆内存增长，无法扩展调用栈。
+
+清单中的 `hosted-covered` 包含单线程 Wasm 宿主测试。日期控件、捕获和拖入分别由 `date_picker`、`pointer_capture`、`drag_feedback` 的 [Wasm 回归](../tests/web/check-core.ps1)覆盖。浏览器示例通过画布的 DOM 指针捕获向 `ui_host_pointer` 转交事件。文件和文本拖入由 [host.js](../web/host.js) 的 DOM 处理程序接收。自定义控件需要进入、移动、离开和投放反馈时，宿主应使用 `ui_host_drag` 显式转发。浏览器文件对象不能提供本地完整文件路径。
+
 共享 C++ 核心继续负责 Fleck、布局、绑定、控件行为和绘制命令生成。`web/host.js` 负责浏览器事件、Canvas、尺寸/DPR、帧调度和关闭；它同时供独立 C++ Wasm 和 .NET Wasm 示例使用。
 
 宿主可以提供 `backend.fileDrop({ files, viewId, x, y })` 回调，接收拖到画布或活动 DOM 编辑代理的浏览器 `File` 对象，坐标以设备像素表示。宿主也可以提供 `backend.fileDropTarget` 元素作为独立投放区，投放区事件的 `viewId` 为 `0`，`x` 和 `y` 为 `null`。示例在画布上方的虚线框中显示文件名和字节数。纯文本拖到启用的编辑框时，即使编辑框尚未聚焦，宿主也会聚焦该编辑框，并在投放位置插入文字。
@@ -43,7 +49,7 @@
 - `ui_host_text_read/update`：带会话、版本、UTF-16 选区和设备像素几何的文本编辑协议。
 - `ui_host_text_preview/hit_test/scroll`：独立组合输入草稿、核心字符命中和编辑区域滚动；与提交接口使用相同会话及版本校验。
 
-C# 当前浏览器验证范围包括 `App`、`TextSource`、`FleckDataContext`、同步/异步 Command、`InvokeAsync`、`HostedSurface`、节点 Action、属性模型 getter/setter、Dock 事件和自定义皮肤回调。原生反向回调使用顶层类型上的 `UnmanagedCallersOnly` 静态入口及 GCHandle 上下文；普通闭包由上下文保活。裁剪发布使用 `CreatePropertyModel<T>` 的保留标注或显式 `Add<T>` 注册。此范围不等于全部桌面 C# API 对等支持：独立原生窗口和桌面专用诊断接口仍受浏览器宿主限制。
+C# 当前浏览器验证范围包括 `App`、`TextSource`、`FleckDataContext`、同步/异步 Command、`InvokeAsync`、`HostedSurface`、节点 Action、属性模型 getter/setter、Dock 事件和自定义皮肤回调。原生反向回调使用顶层类型上的 `UnmanagedCallersOnly` 静态入口及 GCHandle 上下文；普通闭包由上下文保活。工作区的搜索框通过强类型 getter 和 setter 双向绑定到 `SearchModel.Search`。独立原生窗口和桌面专用诊断接口仍受浏览器宿主限制。
 
 `app.cpp` 目前仍保存主要窗口和输入状态。`web/host.js` 分离浏览器平台和调度职责；`src/input/hosted_text.*` 提取编辑会话、版本和 UTF-8/UTF-16/平台 wchar_t 转换；`src/input/hosted_window.h` 管理浮窗正常尺寸、最小化高度、拖动起点及 DPI 缩放。全面提取共享状态、输入分发与平台实现仍未完成。
 
@@ -131,7 +137,15 @@ Web 托管构建显式设置 `Platform=AnyCPU` / `PlatformTarget=AnyCPU`，避�
 
 已验证的组合为 .NET SDK 11.0.101、.NET 10.0.16 和独立 Emscripten 3.1.56。若链接时报 `__wasm_setjmp` 或 `__wasm_setjmp_test` 未定义，请核对原生库与宿主的工具链，并使用新的构建目录重新编译。
 
-访问 `http://127.0.0.1:8766/`。静态资源由 .NET 10 的 Content/wwwroot 规则打包；支持 `-Publish` 生成正式发布产物，并通过泛型属性模型保留标注处理裁剪；AOT 仍是未启用的可选发布模式。更新工具链版本时应使用新的构建目录，避免复用旧版本原生对象。
+访问 `http://127.0.0.1:8766/`。静态资源由 .NET 10 的 Content/wwwroot 规则打包。使用 `-Publish` 生成发布产物，默认不启用 WebAssembly AOT。更新工具链版本时应使用新的构建目录，避免复用旧版本原生对象。
+
+#### .NET Web 的裁剪与绑定
+
+[示例宿主](../web/dotnet/Sunfleck.Web.csproj)将 `Sunfleck.BindingReflectionEnabled` 设为 `false`，并设置 `Trim="true"` 让链接器移除未使用的反射分支。该开关只在这个应用中配置，SDK 默认仍允许反射绑定。发布时 `TrimmerSingleWarn=false` 保留逐项诊断，`ILLinkTreatWarningsAsErrors=true` 使裁剪警告导致发布失败。
+
+在[加载页面](../web/dotnet/Program.cs)和创建第一个属性模型前，用 `app.BindingMembers<T>().Member(...)` 注册需要读写的成员，再用 `CreatePropertyModel(source)` 创建模型。也可用 `CreatePropertyModel().Add(...)` 为简单属性直接提供委托。关闭反射后，新增嵌套模型或集合行时也要注册绑定所需的成员，不能依赖运行时枚举公开属性或 `TypeDescriptor` 自动查找自定义转换器。
+
+[工作区回归](../tests/web/workspace.cjs)在 .NET 宿主上验证输入失焦后的 C# 值，随后通过 `NotifyPropertyChanged` 将模型改值刷新到编辑器。用例同时要求存在编译绑定模型且反射模型数为零。
 
 ## 回归与证据
 

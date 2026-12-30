@@ -1,4 +1,5 @@
 #include "binding.h"
+#include "numeric_box.h"
 #include "fleck.h"
 #include "resource_limits.h"
 #include "components.h"
@@ -11,6 +12,8 @@
 #include <utility>
 #include <cstring>
 #include <charconv>
+#include <unordered_set>
+#include <unordered_map>
 
 namespace {
 ui_property canonical(ui_property property)
@@ -148,7 +151,7 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
 }
 bool editable_text(const ui_model::Property& source)
 {
-    return !source.text_read_only && (source.kind<=UI_VALUE_DOUBLE || (source.managed && source.kind==UI_VALUE_ENUM));
+    return !source.text_read_only && (source.kind<=UI_VALUE_DOUBLE || source.kind==UI_VALUE_DECIMAL || (source.managed && source.kind==UI_VALUE_ENUM));
 }
 ui_result project(const PropertyBinding& binding, const char* name, ui_value_kind kind, ui_binding_value& result, const char* format="")
 {
@@ -301,6 +304,25 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         if (auto status=binding_parse_value(*replacement,descriptor.kind,target);status!=UI_OK) return status;
         return validate ? properties::validate(node,binding.property,target.value) : UI_OK;
     }
+    if (node.numeric && canonical(binding.property) == UI_PROPERTY_TEXT) {
+        // Localized display is an editor concern. Feed the full invariant
+        // coefficient to the editor even when the CLR value has a format.
+        char text[UI_DECIMAL_TEXT_CAPACITY]{};
+        if (source.unresolved || source.is_null) {
+            if (!node.numeric->options.nullable && !source.unresolved) return UI_ERROR_INVALID_ARGUMENT;
+        } else if (value.value.kind == UI_VALUE_DECIMAL) {
+            const auto number = ui_value_as_decimal(value.value);
+            if (auto status = ui_decimal_format(&number, text, sizeof(text), nullptr); status != UI_OK) return status;
+        } else if (value.value.kind == UI_VALUE_STRING && source.decimal_separator) {
+            target = value;
+            return UI_OK;
+        } else return UI_ERROR_INVALID_ARGUMENT;
+        if (binding.mode == UI_BIND_TWO_WAY && !source.set) return UI_ERROR_INVALID_ARGUMENT;
+        target.value.kind = UI_VALUE_STRING;
+        target.text = text;
+        target.repoint();
+        return UI_OK;
+    }
     const bool slider_number = node.kind == UI_SLIDER && (binding.property == UI_PROPERTY_VALUE ||
         (binding.property >= UI_PROPERTY_MINIMUM && binding.property <= UI_PROPERTY_SMALL_CHANGE));
     if (source.unresolved || (source.is_null && (slider_number || !source.managed))) {
@@ -324,7 +346,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     const auto& v = value.value;
     if (slider_number) {
         auto scalar = v;
-        if (source.managed && v.kind == UI_VALUE_STRING) {
+        if (source.managed && (v.kind == UI_VALUE_STRING || v.kind == UI_VALUE_DECIMAL)) {
             if (auto status = project(binding, "__SunfleckNumber", UI_VALUE_DOUBLE, scalar, "Slider"); status != UI_OK)
                 return status;
         }
@@ -352,6 +374,12 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
             if (auto status=project(binding,"__SunfleckDisplayText",UI_VALUE_STRING,result,format.c_str()); status!=UI_OK) return status;
             text=result.string;
             formatted=true;
+        } else if (v.kind == UI_VALUE_DECIMAL) {
+            const auto number = ui_value_as_decimal(v);
+            char buffer[UI_DECIMAL_TEXT_CAPACITY];
+            if (auto status = ui_decimal_format(&number, buffer, sizeof(buffer), nullptr); status != UI_OK) return status;
+            text = buffer;
+            if (source.decimal_separator == ',') std::replace(text.begin(), text.end(), '.', ',');
         } else if (v.kind >= UI_VALUE_COMMAND) {
             return UI_ERROR_INVALID_ARGUMENT;
         } else if (v.kind == UI_VALUE_DOUBLE && (binding.mode == UI_BIND_TWO_WAY ||
@@ -365,6 +393,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         } else {
             text = v.kind == UI_VALUE_STRING ? value.text : v.kind == UI_VALUE_DOUBLE ? std::to_string(v.number)
                 : v.kind == UI_VALUE_BOOL ? (v.integer ? "true" : "false") : std::to_string(v.integer);
+            if (source.decimal_separator == ',') std::replace(text.begin(), text.end(), '.', ',');
         }
         if (!formatted && !format.empty()) {
             const auto at = format.find("{0}");
@@ -394,7 +423,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         break;
     case UI_PROPERTY_VALUE: {
         auto scalar=v;
-        if (source.managed && v.kind==UI_VALUE_STRING && !boolean_target(node)) {
+        if (source.managed && (v.kind==UI_VALUE_STRING || v.kind==UI_VALUE_DECIMAL) && !boolean_target(node)) {
             if (source.is_null) { clear=true; return UI_OK; }
             if (auto status=project(binding,"__SunfleckNumber",UI_VALUE_DOUBLE,scalar); status!=UI_OK) return status;
         }
@@ -491,6 +520,37 @@ ui_result commit_data_matches(std::vector<DataMatch>& updates)
     }
     return UI_OK;
 }
+void refresh_selectors(ui_model& model, const std::string& path, ui_node* node)
+{
+    if (node->content_template &&
+        ((node->content_template->path == path && binding_data_context(*node)==&model) ||
+         (node->content_template->model_id==model.debug_id && (node->item_selector ? node->selector_depends_on(path) : node->item_selector_path==path))))
+        queue_items_refresh(*node);
+    if (node->parent && node->collection_item_id && node->local_data_context == &model &&
+        node->inheritance_parent()->items_source && node->parent->tree_header != node) {
+        const auto& owner = *node->inheritance_parent()->template_owner();
+        const auto& styles = owner.container_styles;
+        const auto& selection = owner.selection_templates;
+        const auto affected = [&](ui_item_template_selector callback, const std::string& declared) {
+            return callback ? owner.selector_depends_on(path) : declared == path;
+        };
+        if (affected(owner.item_selector, owner.item_selector_path) ||
+            (selection && node->is_selected_item() && affected(selection->selector, selection->path)) ||
+            (styles && affected(styles->selector, styles->path))) {
+            node->item_selector_dirty = true;
+            queue_items_refresh(*node->inheritance_parent());
+        }
+    }
+    if (node->parent && node->parent->table && node->local_data_context == &model && node->collection_item_id) {
+        const auto& table = *node->parent->table;
+        const auto first = table.columns.begin() + std::min<size_t>(table.first,table.columns.size());
+        if (std::any_of(first,first + std::min<size_t>(table.visible, table.columns.end() - first),[&](const auto& col) { return col.width && (col.selector ? node->parent->selector_depends_on(path) : col.selector_path == path); })) {
+            node->item_selector_dirty = true;
+            queue_items_refresh(*node->inheritance_parent());
+        }
+    }
+}
+
 ui_result refresh(ui_model& model, const std::set<std::string>& paths)
 {
     const bool all = paths.contains("");
@@ -504,8 +564,14 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
     }
     for (const auto& [path, property] : model.properties) {
         if (!all && !paths.contains(path)) { continue; }
-        // A broadcast must not invoke unrelated business getters.
-        if (property.managed && !property.observed) continue;
+        // A callback selector can depend on a path without ever reading
+        // its getter. Forward explicit notifications by name only.
+        if (property.managed && !property.observed) {
+            if (!all) for (auto& node : binding_app_nodes(model.owner)) {
+                refresh_selectors(model, path, node.get());
+            }
+            continue;
+        }
         // A converter/nested path used only by a priority expression must
         // run inside that expression so a failed candidate can fall through.
         if (!property.observed && model.dependents.contains(path)) {
@@ -549,33 +615,7 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
                 const auto result = refresh_grid_bindings(*node, &model, path, &value);
                 if (first == UI_OK) first = result;
             }
-            if (node->content_template &&
-                ((node->content_template->path == path && binding_data_context(*node)==&model) ||
-                 (node->content_template->model_id==model.debug_id && (node->item_selector ? node->selector_depends_on(path) : node->item_selector_path==path))))
-                queue_items_refresh(*node);
-            if (node->parent && node->collection_item_id && node->local_data_context == &model &&
-                node->inheritance_parent()->items_source && node->parent->tree_header != node.get()) {
-                const auto& owner = *node->inheritance_parent()->template_owner();
-                const auto& styles = owner.container_styles;
-                const auto& selection = owner.selection_templates;
-                const auto affected = [&](ui_item_template_selector callback, const std::string& declared) {
-                    return callback ? owner.selector_depends_on(path) : declared == path;
-                };
-                if (affected(owner.item_selector, owner.item_selector_path) ||
-                    (selection && node->is_selected_item() && affected(selection->selector, selection->path)) ||
-                    (styles && affected(styles->selector, styles->path))) {
-                    node->item_selector_dirty = true;
-                    queue_items_refresh(*node->inheritance_parent());
-                }
-            }
-            if (node->parent && node->parent->table && node->local_data_context == &model && node->collection_item_id) {
-                const auto& table = *node->parent->table;
-                const auto first = table.columns.begin() + std::min<size_t>(table.first,table.columns.size());
-                if (std::any_of(first,first + std::min<size_t>(table.visible, table.columns.end() - first),[&](const auto& col) { return col.width && (col.selector ? node->parent->selector_depends_on(path) : col.selector_path == path); })) {
-                    node->item_selector_dirty = true;
-                    queue_items_refresh(*node->inheritance_parent());
-                }
-            }
+            refresh_selectors(model, path, node.get());
             if (node->table && (node->table->sort_path == path || node->table->depth_path == path) && node->table->sorted_models.contains(model.debug_id)) {
                 node->table->sorted_revision = -1;
                 queue_items_refresh(*node);
@@ -654,13 +694,19 @@ ui_result drain(ui_model& model)
 
 ui_result binding_copy_value(const ui_binding_value& input, BindingValue& output, ui_value_kind expected)
 {
-    if (input.kind != expected || expected < UI_VALUE_STRING || expected > UI_VALUE_ENUM) return UI_ERROR_INVALID_ARGUMENT;
+    if (input.kind != expected || expected < UI_VALUE_STRING || expected > UI_VALUE_DECIMAL) return UI_ERROR_INVALID_ARGUMENT;
+    if (expected == UI_VALUE_DECIMAL) {
+        const auto number = ui_value_as_decimal(input);
+        int order{};
+        if (ui_decimal_compare(&number, &number, &order) != UI_OK) return UI_ERROR_INVALID_ARGUMENT;
+    }
     if (expected == UI_VALUE_BOOL && input.integer != 0 && input.integer != 1) return UI_ERROR_INVALID_ARGUMENT;
     if (expected == UI_VALUE_DOUBLE && !std::isfinite(input.number)) return UI_ERROR_INVALID_ARGUMENT;
     if (expected == UI_VALUE_COLOR && (input.integer < 0 || uint64_t(input.integer) > UINT32_MAX)) return UI_ERROR_INVALID_ARGUMENT;
     if (expected == UI_VALUE_LENGTH && (input.integer < UI_LENGTH_PIXELS || input.integer > UI_LENGTH_INFINITY ||
         (input.integer == UI_LENGTH_PIXELS && (!std::isfinite(input.number) || input.number < 0)))) return UI_ERROR_INVALID_ARGUMENT;
     BindingValue next; next.value = input;
+    if (expected == UI_VALUE_DECIMAL) next.value = ui_value_from_decimal(ui_value_as_decimal(input));
     if (const auto count = property_values::dimensions(expected)) {
         if (!input.geometry) return UI_ERROR_INVALID_ARGUMENT;
         std::memcpy(next.geometry.data(), input.geometry, count * sizeof(double));
@@ -998,9 +1044,54 @@ std::vector<CollectionItem> project_items(const ui_model* source, ui_collection_
     }
     return result;
 }
+// Materialize each key exactly once, before sorting or replacing the view.
+// Never run model callbacks from the comparison function.
+ui_result order_decimals(std::vector<CollectionItem>& items, const std::string& path, ui_collection_sort sort)
+{
+    if (path.empty()) return UI_OK;
+    struct Key { ui_binding_value value; bool missing; };
+    std::unordered_map<ui_model*, Key> keys;
+    for (const auto& item : items) {
+        auto* row = item.model;
+        if (!row) return UI_ERROR_INVALID_ARGUMENT;
+        if (keys.contains(row)) continue;
+        BindingValue value;
+        if (auto result = binding_read_value(*row, path, value); result != UI_OK) return result;
+        const auto& property = row->properties.at(path);
+        if (value.value.kind != UI_VALUE_DECIMAL) return UI_ERROR_INVALID_ARGUMENT;
+        keys.emplace(row, Key{value.value, property.is_null || property.unresolved});
+    }
+    std::stable_sort(items.begin(), items.end(), [&](const auto& a, const auto& b) {
+        const auto& left = keys.at(a.model);
+        const auto& right = keys.at(b.model);
+        const int order = left.missing || right.missing ? int(right.missing) - int(left.missing)
+            : property_values::compare_decimal(left.value, right.value);
+        return sort == UI_COLLECTION_ASCENDING ? order < 0 : order > 0;
+    });
+    return UI_OK;
+}
+
 ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool grouped, bool reset=false)
 {
     auto& view = *model.collection;
+    if (!view.decimal_key.empty()) {
+        auto subscription = std::make_shared<ModelObserver>();
+        subscription->notify = [&model](const std::string& changed, bool destroyed) {
+            auto& self = *model.collection;
+            if (destroyed || !self.source || (!changed.empty() && changed != self.decimal_key)) return UI_OK;
+            auto next = project_items(self.source, UI_COLLECTION_SOURCE_ORDER, self.filter);
+            if (auto status = order_decimals(next, self.decimal_key, self.sort); status != UI_OK) return status;
+            return publish_view(model, std::move(next), self.group_by_label);
+        };
+        std::unordered_set<ui_model*> seen;
+        for (auto& item : items) {
+            if (!seen.insert(item.model).second) continue;
+            auto& listeners = item.model->observers;
+            std::erase_if(listeners, [](const auto& weak) { return weak.expired(); });
+            listeners.push_back(subscription);
+        }
+        view.sort_subscription = std::move(subscription);
+    } else view.sort_subscription.reset();
     std::vector<TextCollection::Group> groups;
     if (grouped) {
         std::map<std::string, size_t> indices;
@@ -1026,7 +1117,7 @@ ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool 
     return refresh_current(model,reset);
 }
 }
-ui_result ui_collection_set_view(ui_model* model, ui_model* source, ui_collection_sort sort, const char* filter)
+static ui_result set_view(ui_model* model, ui_model* source, ui_collection_sort sort, const char* filter, const char* key)
 {
     if (!model || !source || source->owner != model->owner || !filter ||
         sort < UI_COLLECTION_SOURCE_ORDER || sort > UI_COLLECTION_DESCENDING) return UI_ERROR_INVALID_ARGUMENT;
@@ -1038,13 +1129,17 @@ ui_result ui_collection_set_view(ui_model* model, ui_model* source, ui_collectio
     try {
         std::string match(filter);
         (void)utf8_text::decode(match);
-        auto result = project_items(source,sort,match);
+        std::string decimal_key(key);
+        auto result = project_items(source, decimal_key.empty() ? sort : UI_COLLECTION_SOURCE_ORDER, match);
+        if (auto status = order_decimals(result, decimal_key, sort); status != UI_OK) return status;
         auto subscription = std::make_shared<ModelObserver>();
         subscription->notify = [model,source](const std::string& path,bool destroyed) {
             auto& view = *model->collection;
             if (view.source != source || (!path.empty() && path != "Revision")) return UI_OK;
             if (destroyed) { view.source = nullptr; view.subscription.reset(); }
-            return publish_view(*model,project_items(view.source,view.sort,view.filter),view.group_by_label);
+            auto next = project_items(view.source, view.decimal_key.empty() ? view.sort : UI_COLLECTION_SOURCE_ORDER, view.filter);
+            if (auto status = order_decimals(next, view.decimal_key, view.sort); status != UI_OK) return status;
+            return publish_view(*model, std::move(next), view.group_by_label);
         };
         source->observers.reserve(source->observers.size()+1);
         if (auto status = ui_model_enable_text_collection(model); status != UI_OK) return status;
@@ -1057,6 +1152,7 @@ ui_result ui_collection_set_view(ui_model* model, ui_model* source, ui_collectio
         source->observers.push_back(subscription);
         view.subscription = std::move(subscription);
         view.source = source;
+        view.decimal_key = std::move(decimal_key);
         view.sort = sort;
         view.filter = std::move(match);
         view.read_only = true;
@@ -1065,13 +1161,26 @@ ui_result ui_collection_set_view(ui_model* model, ui_model* source, ui_collectio
       catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+ui_result ui_collection_set_view(ui_model* model, ui_model* source, ui_collection_sort sort, const char* filter)
+{
+    return set_view(model, source, sort, filter, "");
+}
+ui_result ui_collection_set_decimal_view(ui_model* model, ui_model* source, const char* path, ui_collection_sort sort, const char* filter)
+{
+    if (!path || !binding_path(path) || sort == UI_COLLECTION_SOURCE_ORDER) return UI_ERROR_INVALID_ARGUMENT;
+    return set_view(model, source, sort, filter, path);
+}
 ui_result ui_collection_set_group_by_label(ui_model* model, uint32_t enabled) {
     if (enabled > 1) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = collection_access(model,false); status != UI_OK) return status;
     auto& view = *model->collection;
     if (!view.read_only || model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
     if (view.group_by_label == (enabled != 0)) return UI_OK;
-    try { return publish_view(*model,project_items(view.source,view.sort,view.filter),enabled != 0); }
+    try {
+        auto items = project_items(view.source, view.decimal_key.empty() ? view.sort : UI_COLLECTION_SOURCE_ORDER, view.filter);
+        if (auto status = order_decimals(items, view.decimal_key, view.sort); status != UI_OK) return status;
+        return publish_view(*model, std::move(items), enabled != 0);
+    }
     catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 ui_result ui_collection_group_count(ui_model* model, uint32_t* count) {
@@ -1250,11 +1359,110 @@ ui_result ui_model_set_data_type(ui_model* model, const char* type)
 ui_result ui_model_add_property(ui_model* model, const ui_model_property* property)
 {
     if (!model || !property || property->struct_size != sizeof(*property) || property->version != 1 || !property->path ||
-        !binding_path(property->path) || !property->get || property->kind < UI_VALUE_STRING || property->kind > UI_VALUE_ENUM) { return UI_ERROR_INVALID_ARGUMENT; }
+        !binding_path(property->path) || !property->get || property->kind < UI_VALUE_STRING || property->kind > UI_VALUE_DECIMAL) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(model->owner); status != UI_OK) { return status; }
     if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; }
     try {
         return model->properties.emplace(property->path, ui_model::Property{property->kind, property->get, property->set, property->context}).second ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+namespace {
+struct DecimalProperty {
+    ui_model* model;
+    std::string path;
+    ui_decimal* storage;
+    int* present;
+    bool typed;
+    char text[UI_DECIMAL_TEXT_CAPACITY]{};
+
+    static ui_result get(void* context, ui_binding_value* value)
+    {
+        auto& field = *static_cast<DecimalProperty*>(context);
+        const bool missing = field.present && !*field.present;
+        if (field.typed) {
+            *value = ui_value_from_decimal(missing ? ui_decimal{} : *field.storage);
+            field.model->properties.at(field.path).is_null = missing;
+            return UI_OK;
+        }
+        if (missing) field.text[0] = '\0';
+        else if (auto status = ui_decimal_format(field.storage, field.text, sizeof(field.text), nullptr); status != UI_OK) return status;
+        value->kind = UI_VALUE_STRING;
+        value->string = field.text;
+        field.model->properties.at(field.path).is_null = missing;
+        return UI_OK;
+    }
+    static ui_result validate(void* context, const ui_binding_value* value)
+    {
+        auto& field = *static_cast<DecimalProperty*>(context);
+        if (value->kind == UI_VALUE_MODEL && !value->model && field.present) return UI_OK;
+        if (field.typed) return value->kind == UI_VALUE_DECIMAL ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+        ui_decimal parsed{};
+        return value->kind == UI_VALUE_STRING ? ui_decimal_parse(value->string, &parsed) : UI_ERROR_INVALID_ARGUMENT;
+    }
+    static ui_result set(void* context, const ui_binding_value* value)
+    {
+        auto& field = *static_cast<DecimalProperty*>(context);
+        if (value->kind == UI_VALUE_MODEL && !value->model && field.present) {
+            *field.present = 0;
+            return UI_OK;
+        }
+        if (field.typed) {
+            if (value->kind != UI_VALUE_DECIMAL) return UI_ERROR_INVALID_ARGUMENT;
+            *field.storage = ui_value_as_decimal(*value);
+        } else {
+            if (value->kind != UI_VALUE_STRING) return UI_ERROR_INVALID_ARGUMENT;
+            if (auto status = ui_decimal_parse(value->string, field.storage); status != UI_OK) return status;
+        }
+        if (field.present) *field.present = 1;
+        return UI_OK;
+    }
+};
+}
+
+static ui_result register_decimal(ui_model* model, const char* path, ui_decimal* value, int* has_value, bool typed)
+{
+    if (!model || !path || !value || (has_value && *has_value != 0 && *has_value != 1)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
+    try {
+        auto field = std::make_shared<DecimalProperty>(DecimalProperty{model, path, value, has_value, typed});
+        if (!has_value || *has_value) {
+            if (auto status = ui_decimal_format(value, field->text, sizeof(field->text), nullptr); status != UI_OK) return status;
+        }
+        const ui_model_property descriptor{sizeof(descriptor), 1, path, typed ? UI_VALUE_DECIMAL : UI_VALUE_STRING,
+            DecimalProperty::get, DecimalProperty::set, field.get()};
+        model->derived_properties.reserve(model->derived_properties.size() + 1);
+        if (auto status = ui_model_add_property(model, &descriptor); status != UI_OK) return status;
+        auto& property = model->properties.at(field->path);
+        property.validate = DecimalProperty::validate;
+        property.decimal_separator = '.';
+        model->derived_properties.push_back(std::move(field));
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_model_add_decimal_property(ui_model* model, const char* path, ui_decimal* value, int* has_value)
+{
+    return register_decimal(model, path, value, has_value, false);
+}
+
+ui_result ui_model_add_decimal_value(ui_model* model, const char* path, ui_decimal* value, int* has_value)
+{
+    return register_decimal(model, path, value, has_value, true);
+}
+
+ui_result ui_model_set_decimal_separator(ui_model* model, const char* path, char separator)
+{
+    if (!model || !path || (separator != '.' && separator != ',')) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
+    if (model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
+    try {
+        auto field = model->properties.find(path);
+        if (field == model->properties.end() || (field->second.kind != UI_VALUE_STRING && field->second.kind != UI_VALUE_DECIMAL) || field->second.managed)
+            return UI_ERROR_INVALID_ARGUMENT;
+        auto& property = field->second;
+        if (property.decimal_separator == separator) return UI_OK;
+        property.decimal_separator = separator;
+        return property.observed ? ui_model_notify_property_changed(model, path) : UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 ui_result ui_model_set_property_state(ui_model* model,const char* path,uint32_t flags,uint64_t revision)
@@ -1353,6 +1561,7 @@ struct NestedMember {
         target.kind=source.kind;
         target.set=source.set ? set : nullptr;
         target.managed=source.managed;
+        target.decimal_separator=source.decimal_separator;
         target.text_read_only=source.text_read_only;
         target.clr_type=source.clr_type;
         target.item_model=source.item_model;
@@ -1617,7 +1826,7 @@ const std::string* binding_validation_error(const PropertyBinding& binding)
 
 ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind output,ui_binding_convert convert,void* context)
 {
-    if (!model || !name || !binding_path(name) || !convert || output<UI_VALUE_STRING || output>UI_VALUE_ENUM) return UI_ERROR_INVALID_ARGUMENT;
+    if (!model || !name || !binding_path(name) || !convert || output<UI_VALUE_STRING || output>UI_VALUE_DECIMAL) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status=binding_app_check(model->owner);status!=UI_OK) return status;
     if (model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
     try {
@@ -1754,6 +1963,7 @@ struct PriorityMember {
         published.active_candidate=nullptr;
         published.unresolved=true;
         published.managed=false;
+        published.decimal_separator=0;
         published.set=nullptr;
         published.is_null=false;
         published.kind=UI_VALUE_STRING;
@@ -1786,6 +1996,7 @@ struct PriorityMember {
             state.result=std::move(value);
             published.kind=state.result.value.kind;
             published.managed=source.managed;
+            published.decimal_separator=source.decimal_separator;
             published.active_candidate=&child;
             published.set=child.mode==UI_BIND_TWO_WAY && !source.unresolved ? set : nullptr;
             published.unresolved=false;
@@ -2792,6 +3003,23 @@ ui_result ui_node_group_member(ui_node* root,uint32_t index,ui_node** member,ui_
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+// The property always receives invariant text. Normalize before preview so
+// "1.0" and "1.00" are the same proposal even in a multi-editor group.
+static ui_result canonical_decimal_text(std::string& text, char separator)
+{
+    if (text.find('\0') != text.npos) return UI_ERROR_INVALID_ARGUMENT;
+    if (separator == ',') {
+        if (text.find('.') != text.npos) return UI_ERROR_INVALID_ARGUMENT;
+        std::replace(text.begin(), text.end(), ',', '.');
+    }
+    ui_decimal value{};
+    if (auto status = ui_decimal_parse(text.c_str(), &value); status != UI_OK) return status;
+    char canonical[UI_DECIMAL_TEXT_CAPACITY];
+    if (auto status = ui_decimal_format(&value, canonical, sizeof(canonical), nullptr); status != UI_OK) return status;
+    text = canonical;
+    return UI_OK;
+}
+
 static ui_result update_source(ui_node* node, ui_property property, bool interactive,bool preview=false,Value* proposal=nullptr)
 {
     if (!node) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -2804,6 +3032,7 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
     }
     auto* model = found->model;
     const auto binding = *found;
+    bool retain_draft = node->grid_cell_editor;
     const auto fail = [&](ui_result status, const char* code, const char* message) {
         outcome(*node, binding, status, code, "write", message);
         return status;
@@ -2811,7 +3040,17 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
     const auto invalid_text = [&](const Value& current) {
         // A partial edit (e.g. "-" or a date prefix) is valid editor state.
         // Report the validation error locally and let the user finish typing.
-        if (!interactive && !preview) { (void)apply(*node, binding, current); }
+        if (!interactive && !preview) {
+            // An unsuccessful explicit/grid commit must remain correctable,
+            // and a second commit must not skip the invalid editor. A setter
+            // may rebind the target, so don't retain an iterator across it.
+            if (!retain_draft) (void)apply(*node, binding, current);
+            else if (binding.pending) {
+                for (auto& active : node->bindings) {
+                    if (active.expression_id == binding.expression_id && current_receiver(active)) active.pending = true;
+                }
+            }
+        }
         fail(UI_ERROR_INVALID_ARGUMENT, "invalid_source_value", "Editor text does not match the source type");
         return interactive ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     };
@@ -2846,16 +3085,62 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
         bool equal;
         Value parsed;
         if (canonical(property) == UI_PROPERTY_TEXT) {
+            const auto& field = source->second;
+            retain_draft = retain_draft || field.decimal_separator || field.kind == UI_VALUE_DECIMAL ||
+                (field.managed && (field.clr_type == "System.Decimal" || field.clr_type == "System.Decimal?"));
             uint32_t size = 0;
             if (const auto status = ui_node_get_text(node, nullptr, &size); status != UI_OK) { return status; }
             text.resize(size);
             if (const auto status = ui_node_get_text(node, text.data(), &size); status != UI_OK) { return status; }
             text.resize(size - 1);
             if (text.find_first_of("\r\n") != std::string::npos && !binding_allows_line_breaks(*node)) {
+                if (retain_draft) return invalid_text(current);
                 if (!preview) (void)apply(*node, binding, current);
                 return fail(UI_ERROR_INVALID_ARGUMENT, "invalid_source_value", "A single-line editor cannot accept line breaks");
             }
-            if (source->second.managed || value.kind == UI_VALUE_STRING) {
+            // A text converter may reject syntactically valid input. Preserve
+            // that draft, but keep normal single-line rejection above.
+            retain_draft = retain_draft || (field.kind == UI_VALUE_STRING && field.validate);
+            if (node->numeric) {
+                ui_decimal amount{};
+                bool present = false;
+                if (numeric_box::draft(*node, amount, present) != UI_OK) return invalid_text(current);
+                if (!present) {
+                    if (field.managed && (field.clr_type == "System.Decimal" || field.clr_type == "Sunfleck.Decimal128")) return invalid_text(current);
+                    value.kind = UI_VALUE_MODEL;
+                    equal = field.is_null;
+                } else if (field.kind == UI_VALUE_DECIMAL) {
+                    value = ui_value_from_decimal(amount);
+                    equal = property_values::equal(value, current.value);
+                } else {
+                    char canonical[UI_DECIMAL_TEXT_CAPACITY];
+                    if (!field.decimal_separator || ui_decimal_format(&amount, canonical, sizeof(canonical), nullptr) != UI_OK)
+                        return invalid_text(current);
+                    text = canonical;
+                    value.kind = UI_VALUE_STRING;
+                    value.string = text.c_str();
+                    equal = text == current.text;
+                }
+            } else if (!field.managed && field.kind == UI_VALUE_DECIMAL && !text.empty()) {
+                if (field.decimal_separator == ',') {
+                    if (text.find('.') != text.npos) return invalid_text(current);
+                    std::replace(text.begin(), text.end(), ',', '.');
+                }
+                auto status = binding_parse_value(text, UI_VALUE_DECIMAL, parsed);
+                if (status == UI_ERROR_OUT_OF_MEMORY) return status;
+                if (status != UI_OK) return invalid_text(current);
+                value = parsed.value;
+                equal = current.equals(parsed);
+            } else if ((field.decimal_separator || (!field.managed && field.kind == UI_VALUE_DECIMAL)) && text.empty()) {
+                // Reuse the nullable sentinel for validation, write and undo.
+                value.kind = UI_VALUE_MODEL;
+                equal = source->second.is_null;
+            } else if (source->second.managed || value.kind == UI_VALUE_STRING) {
+                if (source->second.decimal_separator) {
+                    const auto status = canonical_decimal_text(text, source->second.decimal_separator);
+                    if (status == UI_ERROR_OUT_OF_MEMORY) return status;
+                    if (status != UI_OK) return invalid_text(current);
+                }
                 equal = value.kind==UI_VALUE_STRING && text == current.text;
                 value.kind = UI_VALUE_STRING;
                 value.string = text.c_str();
@@ -2913,7 +3198,7 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
         } else {
             ui_binding_value base{};
             if (auto status = ui_node_get_base_property(node, property, &base); status != UI_OK) return status;
-            const bool projected=source->second.managed && value.kind==UI_VALUE_STRING;
+            const bool projected=source->second.managed && (value.kind==UI_VALUE_STRING || value.kind==UI_VALUE_DECIMAL);
             if (projected) value.kind = base.kind;
             if (node->kind == UI_SLIDER && property == UI_PROPERTY_VALUE) {
                 value.number = base.number;
@@ -2969,8 +3254,12 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
             }
         } draft{node, 0};
         if (interactive && binding.property == UI_PROPERTY_TEXT && binding.trigger == UI_UPDATE_PROPERTY_CHANGED) {
-            draft.id = binding.expression_id;
-            found->pending = true;
+            // NumericBox needs the setter's actual result for value() even
+            // while it preserves the spelling of a focused, valid input.
+            if (!node->numeric) {
+                draft.id = binding.expression_id;
+                found->pending = true;
+            }
             found->normalize_on_blur = true;
         }
         if (!equal) {
@@ -3021,6 +3310,7 @@ bool binding_allows_line_breaks(const ui_node& node)
 }
 void binding_user_changed(ui_node& node, ui_property property)
 {
+    if (node.numeric && property == UI_PROPERTY_TEXT) node.numeric->dirty = true;
     properties::capture(node, property);
     for (auto& binding : node.bindings) {
         if (binding.property != canonical(property) || active_binding(binding).mode != UI_BIND_TWO_WAY) { continue; }
@@ -3042,12 +3332,17 @@ void binding_flush_focus(ui_app* app)
     for (auto& node : binding_app_nodes(app)) {
         if (binding_node_focused(node.get())) { continue; }
         if (node->grid_cell_editor) {
+            const auto property = node->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
+            const auto edit = std::find_if(node->bindings.begin(), node->bindings.end(), [property](const auto& b) {
+                return b.property == property && b.mode == UI_BIND_TWO_WAY;
+            });
+            if (edit == node->bindings.end() || effective_trigger(*node, *edit) == UI_UPDATE_EXPLICIT) continue;
             auto* row = node->parent;
             while (row && !row->cell_edit) row = row->parent;
-            if (row && row->cell_edit->input == node.get()) {
+            if (edit->pending || (row && row->cell_edit->input == node.get())) {
                 const auto result = ui_data_grid_finish_edit(node.get(), 1);
                 if (result != UI_OK) {
-                    binding_app_error(app, result);
+                    if (result != UI_ERROR_INVALID_ARGUMENT) binding_app_error(app, result);
                     (void)ui_node_focus(node.get());
                 }
                 continue;

@@ -152,6 +152,28 @@ public:
     void setPanelCallbacks(const ui_panel_callbacks* callbacks) const { detail::check(ui_panel_set_callbacks(node_,callbacks)); }
     void setScrollPolicies(ui_scroll_policy horizontal, ui_scroll_policy vertical) const { detail::check(ui_scroll_set_policies(node_,horizontal,vertical)); }
     void scrollTo(double left, double top) const { detail::check(ui_scroll_to(node_,left,top)); }
+    ui_scroll_metrics scrollMetrics() const {
+        ui_scroll_metrics result{};
+        detail::check(ui_scroll_get_metrics(node_,&result));
+        return result;
+    }
+    void onScrollChanged(ui_scroll_changed_handler handler, void* context = nullptr) const {
+        detail::check(ui_scroll_set_changed_handler(node_,handler,context));
+    }
+    void revealItem(uint64_t identity, uint32_t column = UINT32_MAX, ui_reveal_mode mode = UI_REVEAL_ONLY) const {
+        detail::check(ui_node_reveal_item(node_,identity,column,mode));
+    }
+    ui_reveal_status revealStatus() const {
+        ui_reveal_status status{};
+        detail::check(ui_node_get_reveal_status(node_,&status));
+        return status;
+    }
+    std::optional<Node> realizedItem(uint64_t identity, uint32_t column = UINT32_MAX) const {
+        ui_node* target = nullptr;
+        detail::check(ui_node_get_realized_item(node_,identity,column,&target));
+        if (!target) return std::nullopt;
+        return Node(target);
+    }
     void bringIntoView() const { detail::check(ui_node_bring_into_view(node_)); }
     void setSharedSizeGroup(ui_orientation axis, uint32_t index, const char* group) const {
         detail::check(ui_grid_set_shared_size_group(node_, axis, index, group));
@@ -308,6 +330,24 @@ public:
         return result;
     }
 
+    ui_text_selection textSelection() const
+    {
+        ui_text_selection result{};
+        detail::check(ui_node_get_text_selection(node_, &result));
+        return result;
+    }
+    void setTextSelection(uint32_t start, uint32_t end, bool backward = false) const
+    {
+        detail::check(ui_node_set_text_selection(node_, start, end, backward));
+    }
+    uint32_t caretIndex() const
+    {
+        const auto range = textSelection();
+        return range.backward ? range.start : range.end;
+    }
+    void setCaretIndex(uint32_t index) const { setTextSelection(index, index); }
+    void selectAll() const { detail::check(ui_node_select_all(node_)); }
+
     uint32_t value() const
     {
         uint32_t result = 0;
@@ -445,8 +485,29 @@ public:
     void setDropHandler(uint32_t kinds, ui_drop_handler handler, void* context = nullptr) const {
         detail::check(ui_node_set_drop_handler(node_, kinds, handler, context));
     }
+    void setDragFeedbackHandler(uint32_t kinds, ui_drag_feedback_handler handler, void* context = nullptr) const {
+        detail::check(ui_node_set_drag_feedback_handler(node_,kinds,handler,context));
+    }
     void setPointerHandler(ui_pointer_action action, ui_event_phase phase, ui_pointer_handler handler, void* context = nullptr) const {
         detail::check(ui_node_set_pointer_handler(node_,action,phase,handler,context));
+    }
+    void capturePointer() const { detail::check(ui_node_capture_pointer(node_)); }
+    void releasePointer() const { detail::check(ui_node_release_pointer(node_)); }
+    bool hasPointerCapture() const {
+        int captured = 0;
+        detail::check(ui_node_has_pointer_capture(node_, &captured));
+        return captured != 0;
+    }
+    void setKeyHandler(ui_event_phase phase, ui_key_handler handler, void* context = nullptr) const {
+        detail::check(ui_node_set_key_handler(node_, phase, handler, context));
+    }
+    void setFocusHandler(ui_focus_action action, ui_event_phase phase, ui_focus_handler handler, void* context = nullptr) const {
+        detail::check(ui_node_set_focus_handler(node_, action, phase, handler, context));
+    }
+    bool hasFocus() const {
+        uint32_t focused{};
+        detail::check(ui_node_has_focus(node_, &focused));
+        return focused != 0;
     }
     void setActivationHandler(ui_event_phase phase, ui_activation_handler handler, void* context = nullptr) const {
         detail::check(ui_node_set_activation_handler(node_,phase,handler,context));
@@ -487,6 +548,8 @@ private:
     friend class App;
     friend class UserControl;
     friend class FrameworkElement;
+    friend class EditableChoice;
+    friend class DatePicker;
     friend class Control;
     friend class DataContext;
     explicit Node(ui_node* node) noexcept : node_(node) {}
@@ -603,7 +666,40 @@ public:
         detail::check(result);
     }
     void open() const { detail::check(ui_window_invoke(window_, [](ui_app* app, void*) { return ui_app_open_window(app); }, nullptr)); }
+    void createHidden() const { detail::check(ui_window_create_hidden(window_)); }
+    void show() const { detail::check(ui_window_show(window_)); }
+    void* nativeWindowHandle() const
+    {
+        void* handle = nullptr;
+        detail::check(ui_window_get_native_handle(window_, &handle));
+        return handle;
+    }
+    ui_window_state state() const
+    {
+        ui_window_state value{};
+        value.struct_size = sizeof(value);
+        value.version = 1;
+        detail::check(ui_window_get_state(window_, &value));
+        return value;
+    }
+    void setStateHandler(ui_window_state_handler handler, void* context = nullptr) const
+    {
+        detail::check(ui_window_set_state_handler(window_, handler, context));
+    }
+    void setPosition(int32_t x, int32_t y) const { detail::check(ui_window_set_position(window_, x, y)); }
+    void setClientSize(uint32_t width, uint32_t height) const { detail::check(ui_window_set_client_size(window_, width, height)); }
+    void setMinimumSize(uint32_t width, uint32_t height) const { detail::check(ui_window_set_minimum_size(window_, width, height)); }
+    void activate() const { detail::check(ui_window_activate(window_)); }
+    void setDisplayState(ui_window_display_state display) const { detail::check(ui_window_set_display_state(window_, display)); }
     void requestClose() const { detail::check(ui_window_request_close(window_)); }
+    void setClosingHandler(ui_window_closing_handler handler, void* context = nullptr) const
+    {
+        detail::check(ui_window_set_closing_handler(window_, handler, context));
+    }
+    void completeClose(uint64_t request, ui_close_decision decision) const
+    {
+        detail::check(ui_window_complete_close(window_, request, decision));
+    }
 };
 
 class App {
@@ -637,6 +733,12 @@ public:
         std::vector<std::string> names;
         for (uint32_t i=0;i<count;++i) names.push_back(detail::json([&](char* text,size_t* size){return ui_app_font_family(app_.get(),id,i,text,size);}));
         return names;
+    }
+    Window currentWindow() const
+    {
+        ui_window* window = nullptr;
+        detail::check(ui_app_get_current_window(app_.get(), &window));
+        return Window(window);
     }
     Window createWindow()
     {
@@ -771,6 +873,17 @@ public:
         detail::check(ui_app_set_builtin_theme(app_.get(), theme, dark, compact));
     }
     void setTheme(const ui_theme& theme) { detail::check(ui_app_set_theme(app_.get(), &theme)); }
+    ui_drop_effect hostDrag(ui_drag_action action, int32_t x, int32_t y, ui_drop_kind kind,
+                            uint32_t allowed = UI_DROP_EFFECT_COPY, const ui_drop_data* data = nullptr) {
+        ui_drop_effect effect{};
+        detail::check(ui_host_drag(app_.get(),action,x,y,kind,allowed,data,&effect));
+        return effect;
+    }
+    bool hostKeyDown(unsigned key, unsigned modifiers = 0, bool repeat = false) {
+        uint32_t handled{};
+        detail::check(ui_host_key_down(app_.get(), key, modifiers, repeat, &handled));
+        return handled != 0;
+    }
     void setRoot(Node root) { detail::check(ui_app_set_root(app_.get(), root.nativeHandle())); }
     [[nodiscard]] Node fleckRoot() const
     {

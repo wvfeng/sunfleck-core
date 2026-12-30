@@ -4,6 +4,21 @@
 
 沿用 1.2.3 的 Windows TextBox 分块排版。超长单行和无硬换行的多行文本仍使用原文 UTF-16 位置。应用无须手动插入换行或修改声明。
 
+## 从 1.3.3 迁移到开发版
+
+本节对应尚未发布的源码。开发树仍沿用 1.3.3 的版本号、API v5 和 Fleck 资源 v16。只检查版本号无法确认新接口可用。请将当前源码构建到独立的安装目录，再用同一安装下的头文件、库、托管程序集和 `fleckc` 重建应用与页面。不要让新的页面或程序集加载旧的原生库。
+
+| 检查项 | 应用需要核对的行为 |
+|---|---|
+| Slider | 范围、值和步长均使用双精度。C 读取 `ui_binding_value.number`，C# 使用强类型 `Slider.Value` 或 `GetProperty(PropertyTarget.Value)`。通用 `Node.Value` 仍是无符号整数。省略步长时允许连续拖动。 |
+| 集合与选择 | C++ 集合视图已提供 `CurrentItem`，移除重复注册，改用 `moveCurrentToPosition`。只在需要联动的单选控件上启用 `IsSynchronizedWithCurrentItem`。选择对象和选择行键分别使用 `SelectedItem` 和 `SelectedValue`。 |
+| C# 命令与转换器 | 绑定的 `CommandParameter`、`MultiBinding` 和转换器可能收到原始 CLR 值，包括枚举、decimal 和 null。检查原先按字符串强制转换的逻辑。Fleck 固定命令参数仍按字符串传递。 |
+| 十进制 | 原有 `ui_model_add_decimal_property` 保留字符串契约。新模型使用 `ui_model_add_decimal_value`、`sunfleck::decimal` 或 `Decimal128`。[十进制转换](sdk.md#decimal)超出 System.Decimal 精度时应处理转换失败。 |
+| 提交时机 | 表单分组会延迟默认双向绑定的写回。组内需要即时写回时显式指定 PropertyChanged。表格命令会先尝试提交当前编辑，失败时保留草稿并阻止命令。 |
+| 窗口与输入 | [窗口状态与 HWND](window-interop.md) 仅用于 Windows 桌面。关闭确认可允许、取消或延迟。区分 [指针捕获](pointer-capture.md) 和 [拖入反馈](drag-feedback.md)，只在最终投放时消费数据。 |
+
+升级后先验证金额精度、空选项、保存失败与取消，再检查虚拟行重新排序时的定位及焦点。新控件见 [NumericBox](sdk.md#numericbox)、[日期输入](date-picker.md) 和 [可编辑选择器](editable-choice.md)。
+
 ## 从 1.3.2 升级到 1.3.3
 
 Windows 11 上，Dock 主窗和浮窗的外框默认跟随系统。需要固定颜色时可设置主题资源 `dock.window_title.border`。高对比度模式下原生外框使用系统默认色。已有页面和 Fleck v16 资源可直接沿用。静态链接应用重新链接新版库，动态链接应用部署新版运行库即可。

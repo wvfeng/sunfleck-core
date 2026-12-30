@@ -100,6 +100,16 @@ EMSCRIPTEN_KEEPALIVE int sf_start(const char* page_override)
     return status;
 }
 EMSCRIPTEN_KEEPALIVE int sf_tick() { return ui_app_poll(app, 0); }
+// The caller copies the UTF-8 result before the next call on this Wasm instance.
+EMSCRIPTEN_KEEPALIVE const char* sf_decimal_text(const char* text) {
+    static char result[UI_DECIMAL_TEXT_CAPACITY];
+    ui_decimal value{};
+    if (ui_decimal_parse(text, &value) != UI_OK ||
+        ui_decimal_format(&value, result, sizeof(result), nullptr) != UI_OK) {
+        return nullptr;
+    }
+    return result;
+}
 EMSCRIPTEN_KEEPALIVE int sf_verify_contracts() {
     ui_window* window = nullptr;
     return ui_app_poll(app, 1) == UI_ERROR_UNSUPPORTED && ui_app_run(app) == UI_ERROR_UNSUPPORTED &&

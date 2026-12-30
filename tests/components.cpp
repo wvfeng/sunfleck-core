@@ -230,6 +230,9 @@ int main(int argc, char** argv) {
                                       &diagnostic) == UI_OK);
     CHECK(text(part(created, "display")) == "0");
     ui_window* secondary = nullptr;
+#ifdef __EMSCRIPTEN__
+    CHECK(ui_app_create_window(other, &secondary) == UI_ERROR_UNSUPPORTED && !secondary);
+#else
     CHECK(ui_app_create_window(other, &secondary) == UI_OK);
     ui_component* secondary_rating = nullptr;
     CHECK(ui_window_invoke(secondary, [](ui_app* target, void* result) -> ui_result {
@@ -241,6 +244,7 @@ int main(int argc, char** argv) {
     CHECK(ui_component_apply_template(secondary_rating, "urn:test", "Compact", &diagnostic) == UI_OK);
     auto* secondary_display = part(secondary_rating, "display");
     CHECK(text(secondary_display) == "73" && secondary_display->window_owner == secondary);
+#endif
     CHECK(text(part(component(other, "binary"), "display")) == "39");
     for (const std::string kind : {"Button", "ToggleButton", "Button", "CheckBox", "RadioButton", "Switch", "Hyperlink"}) {
         const std::string schema = "<ControlTemplate xmlns=\"urn:sunfleck:v1\" Class=\"Example.Face" + kind +
@@ -409,10 +413,23 @@ int main(int argc, char** argv) {
         CHECK(ui_command_create(app, +[](ui_node*, void* p) { ++*static_cast<unsigned*>(p); }, &shortcuts, &refresh) == UI_OK);
         CHECK(ui_node_set_command_binding(scope, "Refresh", refresh) == UI_OK);
         CHECK(ui_node_set_input_binding(scope, UI_KEY_F5, 0, "Refresh") == UI_OK);
-        SendMessageW(hwnd, WM_KEYDOWN, VK_F5, 0);
+        // Exercise an unmodified shortcut even if the desktop user is
+        // holding a modifier. Keyboard state belongs to this test thread.
+        SetFocus(hwnd);
+        CHECK(GetFocus() == hwnd);
+        const auto press_f5 = [&] {
+            BYTE saved[256], plain[256];
+            CHECK(GetKeyboardState(saved));
+            std::memcpy(plain, saved, sizeof(saved));
+            plain[VK_SHIFT] = plain[VK_CONTROL] = plain[VK_MENU] = 0;
+            CHECK(SetKeyboardState(plain));
+            SendMessageW(hwnd, WM_KEYDOWN, VK_F5, 0);
+            CHECK(SetKeyboardState(saved));
+        };
+        press_f5();
         CHECK(shortcuts == 1);
         CHECK(ui_node_set_input_binding(scope, UI_KEY_F5, 0, nullptr) == UI_OK);
-        SendMessageW(hwnd, WM_KEYDOWN, VK_F5, 0);
+        press_f5();
         CHECK(shortcuts == 1);
         CHECK(ui_command_destroy(refresh) == UI_OK);
         const auto bounds = slider->bounds;

@@ -1,4 +1,49 @@
 using Sunfleck;
+SelectionChecks.Run();
+GridCommitChecks.Run();
+ClosingChecks.Run();
+KeyboardChecks.Run();
+WindowStateChecks.Run();
+NavigationChecks.Run();
+EditableChoiceChecks.Run();
+NumericChecks.Run();
+DatePickerChecks.Run();
+PointerCaptureChecks.Run();
+DragFeedbackChecks.Run();
+using (var editor = new App(Renderer.Software, headless: true))
+{
+    decimal? reading = 0.1m + 0.2m;
+    using var model = editor.CreatePropertyModel().Add("Reading", () => reading, value => reading = value);
+    editor.LoadFleck("""
+        <Window xmlns="urn:sunfleck:v1">
+          <TextBox Id="reading" Text="{Binding Reading, Mode=TwoWay, UpdateSourceTrigger=Explicit}"/>
+        </Window>
+        """, model);
+    editor.OpenWindow();
+    var host = new HostedSurface(editor);
+    host.Focus(true);
+    editor.Poll();
+    var input = editor.FindFleckNode("reading");
+    if (input.Text != 0.3m.ToString())
+    {
+        throw new Exception("Decimal display lost precision");
+    }
+    input.Focus();
+    editor.Poll();
+    var state = host.ReadText() ?? throw new Exception("No decimal editor");
+    const decimal expected = 12345678901234567890.125m;
+    var draft = expected.ToString();
+    if (host.UpdateText(state.Session, state.Revision, draft, (uint)draft.Length, (uint)draft.Length) != Result.Ok)
+    {
+        throw new Exception("Decimal edit failed");
+    }
+    editor.Poll();
+    input.UpdateSource(PropertyTarget.Text);
+    if (reading != expected || Decimal128.FromDecimal(reading.Value).ToDecimal() != expected)
+    {
+        throw new Exception("Decimal write-back lost precision");
+    }
+}
 using (var controls = new App(Renderer.Software, headless: true))
 {
     var box = new Sunfleck.Elements.CheckBox(controls)
@@ -63,9 +108,10 @@ using (var parameters = parameterApp.CreatePropertyModel().Add("Number", () => 4
 {
     parameterApp.LoadFleck("<Window xmlns='urn:sunfleck:v1'><Button Id='action' CommandParameter='{Binding Number}'/></Window>", parameters);
     var action = new Sunfleck.Elements.Button(parameterApp.FindFleckNode("action"));
-    if (action.CommandParameter is not 42L)
+    // A bound CLR value retains the getter's declared Int32 type.
+    if (action.CommandParameter is not 42)
     {
-        throw new Exception("CommandParameter lost its integer binding");
+        throw new Exception($"CommandParameter lost its integer binding ({action.CommandParameter?.GetType()})");
     }
     foreach (object? parameter in new object?[] { "Open", true, 2.5, parameters, null })
     {

@@ -99,7 +99,9 @@
     {
       "c": "ui_app_destroy",
       "status": "hosted-covered",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
       ]
@@ -197,7 +199,9 @@
     {
       "c": "ui_app_get_current_window",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/Window.cs"
       ]
@@ -767,10 +771,28 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_binding_reading_candidate",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PriorityBinding.cs"
+      ]
+    },
+    {
       "c": "ui_builtin_theme_name",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_calendar_create",
+      "status": "hosted-covered",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
     },
     {
       "c": "ui_cancellation_requested",
@@ -845,7 +867,9 @@
     {
       "c": "ui_collection_move_current_to_first",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/CollectionCurrency.cs"
       ]
@@ -863,7 +887,9 @@
     {
       "c": "ui_collection_move_current_to_last",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/CollectionCurrency.cs"
       ]
@@ -871,7 +897,9 @@
     {
       "c": "ui_collection_move_current_to_next",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/CollectionCurrency.cs"
       ]
@@ -889,7 +917,9 @@
     {
       "c": "ui_collection_move_current_to_previous",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/CollectionCurrency.cs"
       ]
@@ -913,6 +943,14 @@
       "csharpInterop": [
         "bindings/csharp/CollectionCurrency.cs"
       ]
+    },
+    {
+      "c": "ui_collection_set_decimal_view",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": []
     },
     {
       "c": "ui_collection_set_group_by_label",
@@ -1006,7 +1044,9 @@
     {
       "c": "ui_command_destroy",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
       ]
@@ -1262,6 +1302,14 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_current_template_selector_context",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_data_grid_begin_edit",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1388,6 +1436,209 @@
       "status": "not-in-web-acceptance",
       "cppWrappers": [
         "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_date_picker_create",
+      "status": "hosted-covered",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_edit",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_finish",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_get_state",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_navigate",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_open",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_date_picker_select",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/date_picker.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DatePicker.cs"
+      ]
+    },
+    {
+      "c": "ui_decimal_add",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_add_exact",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_compare",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Decimal128.cs"
+      ]
+    },
+    {
+      "c": "ui_decimal_div",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_div_exact",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_format",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/component_metadata.hpp",
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Decimal128.cs"
+      ]
+    },
+    {
+      "c": "ui_decimal_from_int",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_from_uint",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_mul",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_mul_exact",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_parse",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Decimal128.cs"
+      ]
+    },
+    {
+      "c": "ui_decimal_round",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_sub",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_sub_exact",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_to_int",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_decimal_to_uint",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/decimal.hpp"
       ],
       "csharpInterop": []
     },
@@ -1787,6 +2038,56 @@
       ]
     },
     {
+      "c": "ui_editable_choice_create",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/choice.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/EditableChoice.cs"
+      ]
+    },
+    {
+      "c": "ui_editable_choice_finish",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/choice.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/EditableChoice.cs"
+      ]
+    },
+    {
+      "c": "ui_editable_choice_get_state",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/choice.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/EditableChoice.cs"
+      ]
+    },
+    {
+      "c": "ui_editable_choice_query",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/choice.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/EditableChoice.cs"
+      ]
+    },
+    {
+      "c": "ui_editable_choice_select",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/choice.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/EditableChoice.cs"
+      ]
+    },
+    {
       "c": "ui_fleck_add_binding",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
@@ -1801,7 +2102,9 @@
     {
       "c": "ui_fleck_get_schema",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/Development.cs"
       ]
@@ -1889,6 +2192,16 @@
       ]
     },
     {
+      "c": "ui_host_drag",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DragFeedback.cs"
+      ]
+    },
+    {
       "c": "ui_host_draw_commands",
       "status": "hosted-covered",
       "cppWrappers": [],
@@ -1902,6 +2215,16 @@
       "cppWrappers": [],
       "csharpInterop": [
         "bindings/csharp/HostedSurface.cs"
+      ]
+    },
+    {
+      "c": "ui_host_key_down",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Keyboard.cs"
       ]
     },
     {
@@ -2080,6 +2403,18 @@
       ]
     },
     {
+      "c": "ui_model_add_decimal_property",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_model_add_decimal_value",
+      "status": "hosted-covered",
+      "cppWrappers": [],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_model_add_multi_binding",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2219,6 +2554,14 @@
       "csharpInterop": [
         "bindings/csharp/ItemTemplateSelector.cs"
       ]
+    },
+    {
+      "c": "ui_model_set_decimal_separator",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": []
     },
     {
       "c": "ui_model_set_property_contract",
@@ -2431,6 +2774,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_node_capture_pointer",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PointerCapture.cs"
       ]
     },
     {
@@ -2718,6 +3071,16 @@
       ]
     },
     {
+      "c": "ui_node_get_realized_item",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/VirtualNavigation.cs"
+      ]
+    },
+    {
       "c": "ui_node_get_registered_base_property",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2748,6 +3111,16 @@
       ]
     },
     {
+      "c": "ui_node_get_reveal_status",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/VirtualNavigation.cs"
+      ]
+    },
+    {
       "c": "ui_node_get_text",
       "status": "hosted-covered",
       "cppWrappers": [
@@ -2755,6 +3128,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_node_get_text_selection",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextSelection.cs"
       ]
     },
     {
@@ -2796,6 +3179,26 @@
       ]
     },
     {
+      "c": "ui_node_has_focus",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Keyboard.cs"
+      ]
+    },
+    {
+      "c": "ui_node_has_pointer_capture",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PointerCapture.cs"
+      ]
+    },
+    {
       "c": "ui_node_preview_source",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
@@ -2812,6 +3215,16 @@
       ]
     },
     {
+      "c": "ui_node_release_pointer",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PointerCapture.cs"
+      ]
+    },
+    {
       "c": "ui_node_resolve_property",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2819,6 +3232,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/RegisteredProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_node_reveal_item",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/VirtualNavigation.cs"
+      ]
+    },
+    {
+      "c": "ui_node_select_all",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextSelection.cs"
       ]
     },
     {
@@ -2942,6 +3375,16 @@
       ]
     },
     {
+      "c": "ui_node_set_drag_feedback_handler",
+      "status": "hosted-covered",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DragFeedback.cs"
+      ]
+    },
+    {
       "c": "ui_node_set_drop_handler",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2967,6 +3410,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/PropertyNative.cs"
+      ]
+    },
+    {
+      "c": "ui_node_set_focus_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Keyboard.cs"
       ]
     },
     {
@@ -3068,6 +3521,16 @@
         "include/sunfleck/ui.hpp"
       ],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_node_set_key_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Keyboard.cs"
+      ]
     },
     {
       "c": "ui_node_set_layout",
@@ -3216,6 +3679,16 @@
       ]
     },
     {
+      "c": "ui_node_set_text_selection",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextSelection.cs"
+      ]
+    },
+    {
       "c": "ui_node_set_theme_color",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
@@ -3298,6 +3771,56 @@
       ]
     },
     {
+      "c": "ui_numeric_box_configure",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/numeric_box.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NumericBox.cs"
+      ]
+    },
+    {
+      "c": "ui_numeric_box_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/numeric_box.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NumericBox.cs"
+      ]
+    },
+    {
+      "c": "ui_numeric_box_finish",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/numeric_box.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NumericBox.cs"
+      ]
+    },
+    {
+      "c": "ui_numeric_box_step",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/numeric_box.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NumericBox.cs"
+      ]
+    },
+    {
+      "c": "ui_numeric_box_value",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/numeric_box.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NumericBox.cs"
+      ]
+    },
+    {
       "c": "ui_panel_set_callbacks",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3328,10 +3851,40 @@
       ]
     },
     {
+      "c": "ui_resolve_corner_radius",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_scroll_get_metrics",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/VirtualNavigation.cs"
+      ]
+    },
+    {
       "c": "ui_scroll_get_offset",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_scroll_set_changed_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/VirtualNavigation.cs"
+      ]
     },
     {
       "c": "ui_scroll_set_policies",
@@ -3376,7 +3929,9 @@
     {
       "c": "ui_text_source_destroy",
       "status": "hosted-covered",
-      "cppWrappers": [],
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
       ]
@@ -3418,6 +3973,36 @@
       ]
     },
     {
+      "c": "ui_window_activate",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_complete_close",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Window.cs"
+      ]
+    },
+    {
+      "c": "ui_window_create_hidden",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
       "c": "ui_window_get_id",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3425,6 +4010,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Window.cs"
+      ]
+    },
+    {
+      "c": "ui_window_get_native_handle",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_get_state",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
       ]
     },
     {
@@ -3445,6 +4050,76 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Window.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_client_size",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_closing_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/Window.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_display_state",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_minimum_size",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_position",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_set_state_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_show",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/WindowState.cs"
       ]
     }
   ]

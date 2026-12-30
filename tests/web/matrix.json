@@ -1,0 +1,10 @@
+[
+  ["smoke", [1]],
+  ["text-input", [1, 2]],
+  ["external-drop", [1]],
+  ["workspace", [1, 1.25, 2]],
+  ["window-state", [1]],
+  ["renderer", [1]],
+  ["deployment", [1]],
+  ["performance", [1]]
+]

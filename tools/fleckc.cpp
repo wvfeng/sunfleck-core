@@ -131,8 +131,15 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source, bool mana
             for (const auto& binding : node.bindings) {
                 if (binding.source != fleck::Binding::Context || node.properties.contains(".Conversion."+binding.path) ||
                     node.properties.contains(".Priority."+binding.path)) continue;
-                if (binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext")
-                    model = binding.path == "." ? outer : Scope{outer.key, outer.prefix + binding_expand_currency(binding.path) + "."};
+                if (binding.property == UI_PROPERTY_DATA_CONTEXT || binding.target == "DataContext") {
+                    // A native DataContext is an opaque ui_model*. Its properties
+                    // are resolved by the binding engine, not C++ member access.
+                    // Collection currency still needs the generated row contract.
+                    const auto path = binding_expand_currency(binding.path);
+                    if (path == ".") model = outer;
+                    else if (managed || path == "CurrentItem" || path.ends_with(".CurrentItem"))
+                        model = Scope{outer.key, outer.prefix + path + "."};
+                }
                 if (binding.property == UI_PROPERTY_ITEMS_SOURCE)
                     items_source = binding.path;
             }

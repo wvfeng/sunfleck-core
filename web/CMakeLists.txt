@@ -12,4 +12,5 @@ sunfleck_add_web_app(sunfleck_web SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp"
 add_executable(component_runtime_check EXCLUDE_FROM_ALL "${PROJECT_SOURCE_DIR}/tests/components.cpp")
 target_include_directories(component_runtime_check PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(component_runtime_check PRIVATE sunfleck)
-target_link_options(component_runtime_check PRIVATE -sENVIRONMENT=node -sFILESYSTEM=0 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1)
+target_link_options(component_runtime_check PRIVATE -sENVIRONMENT=node -sFILESYSTEM=0 -sEXIT_RUNTIME=1
+  -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sSTACK_OVERFLOW_CHECK=1)

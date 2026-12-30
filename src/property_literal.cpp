@@ -34,6 +34,14 @@ ui_result binding_parse_value(std::string_view text, ui_value_kind kind, Binding
     case UI_VALUE_INT: case UI_VALUE_ENUM:
         if (!integral(text, parsed.value.integer)) return UI_ERROR_INVALID_ARGUMENT;
         break;
+    case UI_VALUE_DECIMAL: {
+        if (text.find('\0') != text.npos) return UI_ERROR_INVALID_ARGUMENT;
+        ui_decimal number{};
+        const auto status = ui_decimal_parse(std::string(text).c_str(), &number);
+        if (status != UI_OK) return status;
+        parsed.value = ui_value_from_decimal(number);
+        break;
+    }
     case UI_VALUE_DOUBLE:
         if (!real(text, parsed.value.number)) return UI_ERROR_INVALID_ARGUMENT;
         break;

@@ -10,6 +10,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <imm.h>
 #else
 #include "x11_test_window.h"
 #include <X11/Xlib.h>
@@ -108,8 +109,16 @@ void run()
         }
     };
     pump();
+#ifdef _WIN32
+    const auto main = static_cast<HWND>(app.currentWindow().nativeWindowHandle());
+    require(main && IsWindow(main), "Native main window missing");
+    // Only the private fixture window receives synthetic literal WM_CHAR.
+    // Keep the floating window's composition checks below independent.
+    ImmAssociateContext(main, nullptr);
+#else
     const auto main = named("Fleck refresh desktop");
     require(main != 0, "Native main window missing");
+#endif
     frame(main, false);
     auto editor = app.findFleckNode("editor");
     const auto editor_id = editor.debugId();
@@ -144,8 +153,9 @@ void run()
     require(editor.text().size() == draft.size() + 1, "Refresh lost native editor focus");
     const auto preserved = editor.text();
     ui_fleck_diagnostic diagnostic{};
-    require(ui_app_refresh_fleck(app.nativeHandle(), "<broken", 7, nullptr, &diagnostic) == UI_ERROR_INVALID_ARGUMENT &&
-        editor.text() == preserved, "Parse failure changed the live page");
+    require(ui_app_refresh_fleck(app.nativeHandle(), "<broken", 7, nullptr, &diagnostic) == UI_ERROR_INVALID_ARGUMENT,
+        "Expected a parse error for malformed XML");
+    require(editor.text() == preserved, "Parse failure changed the live page");
     const auto invalid_binding = "<Window xmlns='urn:sunfleck:v1'><TextBox Id='editor' Text='{Binding Missing}'/></Window>";
     require(ui_app_refresh_fleck(app.nativeHandle(), invalid_binding, std::strlen(invalid_binding), nullptr, &diagnostic) != UI_OK &&
         editor.debugId() == editor_id && editor.text() == preserved, "Binding failure changed the live page");

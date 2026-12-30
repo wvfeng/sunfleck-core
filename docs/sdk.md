@@ -1,5 +1,7 @@
 # 安装式 SDK 与独立消费
 
+**开发版说明**　本文包含 v1.3.3 之后的功能。首次使用时先核对[迁移清单](sdk-migration.md#从-133-迁移到开发版)。表单可从 [NumericBox](#numericbox)、[日期选择](date-picker.md)、[可编辑选择](editable-choice.md) 和 [C++ 文本转换](text-converters.md) 开始。桌面交互见[键盘与焦点](#键盘焦点与文本选区)、[窗口状态](window-interop.md) 和[关闭确认](#窗口关闭确认)。
+
 模型、队列配置与各入口的边界见[容量与资源限制](limits.md)。
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
@@ -124,6 +126,110 @@ endif()
 
 `Sunfleck::fleckc` 为安装的编译工具，生成头按 Fleck 声明自动适配字段、属性和命令。先包含模型定义，再包含生成头；`sunfleck::generated::load_main::load(app, model, xml)` 可加载原始 XML。完整 C/C++ 消费示例位于 SDK 的 `share/sunfleck/examples`。
 
+## Decimal
+
+用 `TextBox.Text` 双向绑定十进制数，支持失焦、显式更新和分组提交。需要设置上下限、步长或显示小数位数时使用 [NumericBox](#numericbox)。原生值、解析和算术不需要创建窗口或应用。C/C++ 示例随 SDK 安装在 `share/sunfleck/examples`，链接方式与上节相同。使用新增符号时请配套更新头文件、库与托管程序集。
+
+### C 和 C++ 数值规则
+
+`ui_decimal` 占 16 字节，存储有限的 IEEE 754 decimal128 BID，最多 34 位有效数字。最小正数为 `1e-6176`，最大数为 `9.999999999999999999999999999999999e6144`。按字节交换时先写 `high` 再写 `low`，两字均按大端写入。全零初始化有效，带符号零按零处理。数值相等请用 `ui_decimal_compare`，同一数值可能有不同的 BID 表示。
+
+| 操作 | 行为 |
+|---|---|
+| `ui_decimal_parse`、`ui_decimal_format` | 精确读写，接受可选正负号、小数点和十进制指数。禁止分组符、空白、NaN 和无穷。输出去除无意义的尾零，科学计数法指数小于 −6 或大于等于 34 时使用 `e` |
+| `ui_decimal_from_int/uint`、`ui_decimal_to_int/uint` | 在有符号或无符号 64 位整数和十进制数之间精确转换。转整数时有非零小数部分会报精度损失 |
+| `ui_decimal_add/sub/mul/div` | 舍入到最近的可表示值，中点取偶。使用后缀 `_exact` 可在需要舍入时返回 `UI_ERROR_DECIMAL_INEXACT` |
+| `ui_decimal_round` | 按小数位数显式舍入，负数位表示十位、百位等。支持中点取偶、中点远离零、截断、向下和向上取整 |
+
+失败时数值目标保持原值。语法错误和非法 BID 返回 `UI_ERROR_INVALID_ARGUMENT`，溢出、下溢和除零分别返回 `UI_ERROR_DECIMAL_OVERFLOW`、`UI_ERROR_DECIMAL_UNDERFLOW`、`UI_ERROR_DIVIDE_BY_ZERO`。算术中非零结果舍入成零会报告下溢。格式化时可用 `NULL, 0, &required` 测量含结束符的字节数，缓冲区不足时返回 `UI_ERROR_BUFFER_TOO_SMALL` 并更新 `required`，不写入部分文本。
+
+### 模型和编辑器
+
+新建 C 属性时用 `ui_model_add_decimal_value`。模型读写、分组提交的候选值及组件属性使用 `UI_VALUE_DECIMAL`。自定义回调用 `ui_value_from_decimal` 封装数值，检查 `kind` 后用 `ui_value_as_decimal` 取出数值。`ui_binding_value` 按值保存两个 64 位字，沿用原有结构大小。
+
+已有程序调用的 `ui_model_add_decimal_property` 保留 `UI_VALUE_STRING` 契约，文本使用点号且不分组。要让集合视图或表格按十进制数值排序，请改用强类型注册，并同步更新读取字符串的回调。
+
+C 调用方持有 `ui_decimal` 存储及可选的存在标志，两者在模型存续期间必须有效。下面的 `reading` 由调用方提供，`editor` 是已有的 TextBox。传入空的标志指针表示必填，传入可写的 `int*` 时用 0 表示空值、1 表示有值。外部直接修改存储后调用 `ui_model_notify_property_changed`。
+
+```c
+#include <sunfleck/ui.h>
+
+ui_result bind_reading(ui_model* model, ui_node* editor, ui_decimal* reading)
+{
+    ui_result result = ui_model_add_decimal_value(model, "Reading", reading, NULL);
+    if (result != UI_OK) return result;
+    ui_binding_candidate binding = {0};
+    binding.path = "Reading";
+    binding.mode = UI_BIND_TWO_WAY;
+    return ui_node_bind_model_options(editor, model, UI_PROPERTY_TEXT, &binding);
+}
+```
+
+C++ 包含 `<sunfleck/decimal.hpp>` 即可计算，`_dec` 直接读取字面量字符，不接受 `double` 构造。失败时抛出 `sunfleck::Error`，通过 `result()` 读取 C 状态码。下例中的 `app` 和 `editor` 已创建，绑定期间请保留模型和它引用的字段。
+
+```cpp
+#include <sunfleck/property_model.hpp>
+using namespace sunfleck::literals;
+
+std::optional<sunfleck::decimal> reading = 0.1_dec + 0.2_dec;
+sunfleck::PropertyModel model(app);
+model.property("Reading", [&] { return reading; },
+               [&](std::optional<sunfleck::decimal> value) { reading = value; });
+model.setDecimalSeparator("Reading", ',');
+model.bind(editor, UI_PROPERTY_TEXT, "Reading", UI_BIND_TWO_WAY);
+```
+
+C++ 的 `sunfleck::decimal` 和 `std::optional<sunfleck::decimal>` 自动注册为 `UI_VALUE_DECIMAL`。普通文本框可用 C 的 `ui_model_set_decimal_separator` 或 C++ 的 `setDecimalSeparator` 为单个属性选择小数点 `.` 或 `,`。上例显示 `0,3`。清空可空字段写回空值。非法输入会保留草稿和原值，纠正后可重新提交。直接设置本地 Text 会覆盖绑定，模拟用户编辑请参照示例中的 `edit_text.h`。
+
+C# 模型的 `decimal`、`decimal?`、`Sunfleck.Decimal128` 及其可空类型默认都映射为 `UI_VALUE_DECIMAL`。普通文本框编辑 `System.Decimal` 时遵循 `CultureInfo.CurrentCulture`，需要舍入才能存入 CLR 的输入会触发校验错误，例如 `1e-29`。要保留原生的 34 位有效数字，请将字段声明为 `Decimal128`，用 `Decimal128.Parse(text)` 读取规范文本，或用 `Decimal128.FromDecimal(value)` 从 CLR 数值转换。`ToDecimal()` 在超出范围或精度时抛出 `OverflowException`，`TryToDecimal(out var value)` 返回失败。`CompareTo` 按数值比较，`==` 按 BID 位比较。两种类型的内存布局不同。
+
+### 组件属性、集合视图和排序
+
+Fleck 组件属性元数据使用 `"type":"decimal"`。十进制字面量使用点号。`DataGrid` 按源属性的类型排序，十进制列中 `2` 排在 `10` 前面，`1.00` 和 `1` 维持原始先后次序。空值升序在前，降序在后。行属性变更后通知模型，下一轮 `Poll` 会更新行序。普通字符串列仍按文本排序，Slider 的数值精度仍受 `double` 限制。
+
+若多个控件要共用同一排序结果，可在另一个空模型上创建只读视图。C 调用 `ui_collection_set_decimal_view(view, rows, "Reading", UI_COLLECTION_ASCENDING, "")`，C++ 调用 `view.setDecimalView(rows, "Reading")`，C# 调用 `view.SetDecimalView(rows, "Reading")`。每个参与排序的行模型都要提供指定的十进制字段。可选筛选串按标签做区分大小写的子串匹配。排序键变化时视图自动重排，并保留源行身份。自定义 C++ 值类型的文本显示、解析和选择匹配见 [C++ 文本转换](text-converters.md)。
+
+## NumericBox
+
+`NumericBox` 在单行 TextBox 上提供十进制编辑。Fleck 的 `Value` 对应底层的 `Text` 绑定，查询验证结果时使用 `UI_PROPERTY_TEXT` 或 `PropertyTarget.Text`。下面的 `Reading` 是可写的可空十进制属性。
+
+```xml
+<NumericBox Id="reading" Minimum="-10" Maximum="10" Step="0.1"
+            Nullable="true" DecimalSeparator="," DisplayDigits="2"
+            Value="{Binding Reading, Mode=TwoWay, UpdateSourceTrigger=Explicit}"/>
+```
+
+| 配置 | 行为 |
+|---|---|
+| `Minimum`、`Maximum` | 均可省略，包含端点。最小值不能大于最大值。越界输入提交失败，保留草稿 |
+| `Step` | 默认 1，必须大于 0。↑ 和 ↓ 精确增减一步，空值从 0 起算。越界或运算需要舍入时保留原草稿 |
+| `Nullable` | 默认 `false`。允许清空时设为 `true`，绑定源也要能接收空值 |
+| `DisplayDigits` | 默认 −1，保留有效数字。0 到 34 表示固定小数位数，显示时中点取偶，已提交的值保持完整精度 |
+| `DecimalSeparator` | Fleck 默认 `.`，也可用 `,`。只影响输入和显示。Fleck 中的步长、边界和初始值仍使用点号，不接受分组符 |
+
+上例的源值若为 `0.125`，未聚焦时显示 `0,12`，聚焦后显示 `0,125`。`Explicit` 下输入或步进只修改草稿，失焦保留草稿。按 Enter 提交，按 Esc 恢复已提交值。其他更新时机遵循绑定的 `UpdateSourceTrigger`。取消只能放弃尚未写回的输入。
+
+| 操作 | C | C++ | C# |
+|---|---|---|---|
+| 创建或包装 | 对单行 `UI_TEXT_BOX` 调用 `ui_numeric_box_configure` | 包含 `<sunfleck/numeric_box.hpp>`，使用 `sunfleck::NumericBox(app, options)` 或 `sunfleck::NumericBox(node)` | `new NumericBox(app, options)` 或 `new NumericBox(node)` |
+| 编辑和步进 | `ui_numeric_box_edit`、`ui_numeric_box_step` | `edit`、`step` | `Edit`、`Step` |
+| 提交和取消 | `ui_numeric_box_finish(editor, 1)` 提交，传 0 取消 | `tryCommit()`、`cancel()` | `TryCommit()`、`Cancel()` |
+| 读取已提交值 | `ui_numeric_box_value` 输出数值及存在标志 | `value()` 返回 `std::optional<decimal>` | `ExactValue` 返回 `Decimal128?`，`Value` 精确转换为 `decimal?` |
+
+C 的 `ui_numeric_options` 需设置 `struct_size`、`version = 1`、正步长、显示位数及小数点。C# 代码创建时用 `NumericBoxOptions.Culture` 选择小数点，默认取当前区域性，仅支持点号和逗号。步进方向只接受 `1` 和 `-1`。校验失败时 C 返回 `UI_ERROR_INVALID_ARGUMENT`，C++ 和 C# 的尝试提交方法返回 `false`。其他错误仍会抛出异常。组字期间请先让输入法完成编辑，再修改或提交草稿。
+
+## DatePicker 与 Calendar
+
+需要紧凑布局时使用带弹层的 `DatePicker`，需要始终显示月份时使用 `Calendar`。它们由代码创建，可把根节点加入现有 Fleck 容器。两者均用公历日期，不带时间和时区。
+
+| 操作 | C | C++ | C# |
+|---|---|---|---|
+| 创建 | `ui_date_picker_create`、`ui_calendar_create` | `<sunfleck/date_picker.hpp>` 下的 `sunfleck::DatePicker`、`sunfleck::Calendar` | `new DatePicker(app, options)`、`new Sunfleck.Calendar(app, options)` |
+| 日期 | `ui_date` 的年、月、日全部为 0 表示空 | `std::optional<std::chrono::year_month_day>` | `DateOnly?` |
+| 手输与确认 | `ui_date_picker_edit`、`ui_date_picker_finish` | `edit`、`tryCommit`、`cancel` | `Edit`、`TryCommit`、`Cancel` |
+
+编辑按 `yyyy-MM-dd` 解析。上下限包含端点。按 Enter 或点击日期确认，Esc 取消。按 PageUp 或 PageDown 切换月份，按住 Ctrl 切换年份。关键区别是高亮光标可先移动，确认才更新已选日期。详见[日期交互和示例](date-picker.md)。
+
 ## 复选框
 
 C# 和 C++ 的 `CheckBox` 继承 `ToggleButton`。C# 的 `IsChecked` 为 `bool?`，可用 `null` 表示半选。C++ 用 `isChecked()`、`setChecked(bool)`、`isIndeterminate()` 和 `setIndeterminate()`。C 的 `ui_CheckBox_IsCheckedProperty` 指向原有的 `UI_PROPERTY_VALUE`。
@@ -154,9 +260,11 @@ Fleck 中 `IsChecked` 和 `Value` 共用一个状态，同一元素只设置其�
 
 ### 选择与绑定
 
+需要输入筛选、候选高亮和确认后再改变选择时，使用 [EditableChoice 可编辑选择与自动补全](editable-choice.md)。它为同一数据源创建独立视图，重名候选可按行身份区分。限定选择和允许自由输入两种模式的确认规则见分册。
+
 `RadioButton` 和 `Switch` 的 `IsChecked` 为 bool。同一父容器内点击另一个 RadioButton 时，原选项和新选项都会更新各自的双向绑定。普通 ToggleButton 可手动设置半选，默认仍按两态切换。CheckBox 的 `Icon` 可替换选中标记，`Padding` 可调留白，`ToolTip`、`AccessibleName` 可为无标签选项补充说明。溢出选项只在支持溢出菜单的命令宿主中生效。
 
-`TreeItem.IsExpanded` 和选择容器的 `SelectedIndex` 都是本控件 `Value` 的别名，声明时不能同时写同一槽位的两个名字。索引从 0 开始，静态选项按子元素顺序编号。DockGroup 也支持 `SelectedIndex`。模型集合可在 Selector 上用 `SelectedItem` 按模型实例选择。若仅用纯文本条目，请绑定索引。DataGrid 的单选和多选分别使用 `SelectedItem` 与 `SelectedItems`，可将对应的可空属性清空。
+`TreeItem.IsExpanded` 和选择容器的 `SelectedIndex` 都是本控件 `Value` 的别名，声明时不能同时写同一槽位的两个名字。索引从 0 开始，静态选项按子元素顺序编号。DockGroup 也支持 `SelectedIndex`。模型集合可在 Selector 上用 `SelectedItem` 按模型实例选择。静态文本选项可绑定索引。C# 的标量 ItemsSource 可直接把 SelectedItem 绑定到对应的可空类型。对象行要保存键值时，使用 SelectedValuePath 指定行字段并绑定 SelectedValue，不同时声明 SelectedItem。DataGrid 的单选和多选分别使用 `SelectedItem` 与 `SelectedItems`，可将对应的可空属性清空。
 
 ```xml
 <StackPanel>
@@ -242,6 +350,104 @@ Fleck 中未设置 Value 时从下界开始，显式越界值会被拒绝。运�
 - `grid.onGridChanged(handler, context)` 同步通知列宽、排序和选择变化。列索引从 0 开始。回调只读取事件参数，修改控件请延后执行。C# 使用 `OnGridChanged`，C 使用 `ui_data_grid_set_changed_handler`。
 - `SelectedItems` 默认双向同步可修改的集合内容，可以绑定只读的集合引用。按行模型实例匹配，纯文本行按标签匹配。要区分同名行，请为每行提供不同模型实例。C++ `selectedItems()` 和 `setSelectedItems(ids)` 使用源集合内的行身份，与排序后的索引无关。
 - 普通表格省略 `RowDepthPath`。层级行使用先序排列的扁平集合，首行深度 0，往下最多增加一级，最大深度 128。点击箭头或调用 `setRowExpanded(identity, false)` 折叠子树。排序只重排同级行，折叠时多选集合保留隐藏行。
+
+### 虚拟行列定位
+
+定位屏幕外的单元格时，保存集合项的身份和从零开始的绝对列号。例如 `grid.RevealItem(identity, 20, RevealMode.Edit)` 会在布局时按最新顺序查找行，生成第 21 列并尝试聚焦编辑器。后续轮询可读取 `RevealStatus`。筛掉或移除的行返回 `Unavailable`，不会把焦点移交给占用旧索引的行。
+
+`ScrollMetrics` 以逻辑像素提供偏移、视口、内容范围和最大偏移。通过 `OnScrollChanged` 可区分用户滚动、程序定位和内容缩短导致的偏移修正。C、C++、C# 对应接口和借用节点的生命周期见 [虚拟行列定位与滚动通知](virtual-navigation.md)。
+
+## 键盘、焦点与文本选区
+
+普通按键和文字输入分开传递。按键从当前模态范围的根节点沿逻辑树预览到焦点节点，再执行目标上的直接处理函数和控件自身的处理。剩余按键从目标向上冒泡。回调返回非零或 `true` 即停止后续路由及默认行为。以 `null` 或空指针替换处理函数即可注销。已有快捷键和功能键可以继续使用。
+
+| 功能 | C | C++ | C# |
+|---|---|---|---|
+| 节点按键 | `ui_node_set_key_handler` | `Node::setKeyHandler` | `Node.SetKeyHandler` |
+| 宿主派发 | `ui_host_key_down`，读取 `handled` | `App::hostKeyDown` | `HostedSurface.KeyDown` |
+| 焦点进出和查询 | `ui_node_set_focus_handler`、`ui_node_has_focus` | `setFocusHandler`、`hasFocus` | `SetFocusHandler`、`HasFocus` |
+| 读取、设置和全选 | `ui_node_get_text_selection`、`ui_node_set_text_selection`、`ui_node_select_all` | `textSelection`、`setTextSelection`、`selectAll` | `TextSelection`、`SelectAll()` |
+| 读写光标 | 读取活动端，设置起止位置相同的选区 | `caretIndex`、`setCaretIndex` | `CaretIndex` |
+
+按键包含大写 ASCII 字母、数字、标点、功能键和 `ui_input_key` 命名键。修饰键和是否重复按下单独传递。宿主应让输入法优先处理组字，已处理的按键无需再次派发或生成字符。未处理的按键由宿主按键盘布局处理，实际文字通过编辑会话提交。焦点通知的另一端在窗口获得或丢失焦点时可能为空。返回 `true` 可停止通知传播，焦点变更仍然生效。
+
+`TextBox` 和 `PasswordBox` 使用从零开始的 UTF-16 半开区间 `[start, end)`。反向选择的光标在起点。越界或拆分编辑器识别的字素会返回 `UI_ERROR_INVALID_ARGUMENT` 并保留原选区。组字期间只能读取已提交文本的选区，修改会返回 `UI_ERROR_INVALID_STATE`。改变活动选区后，宿主应先重新读取会话版本再写入文本。
+
+下例让搜索框优先处理 Esc。选区非空时收起选区，下一次 Esc 可交给所在弹层处理。
+
+```csharp
+var search = app.FindFleckNode("search");
+search.SetKeyHandler(EventPhase.Direct, (_, source, key) =>
+{
+    if (!key.Is(InputKey.Escape) || key.IsRepeat)
+    {
+        return false;
+    }
+    var selection = source.TextSelection;
+    if (selection.Start == selection.End)
+    {
+        return false;
+    }
+    source.CaretIndex = selection.CaretIndex;
+    return true;
+});
+```
+
+### DataGrid 提交和取消
+
+文本列和编辑模板保留 `UpdateSourceTrigger=Explicit`。失焦仅提交使用失焦更新的草稿。Enter 提交当前单元格，Esc 取消尚未写回的草稿。代码可以使用 `ui_data_grid_finish_edit`、`finishCellEdit` 或 `FinishCellEdit`，传入 1 或 `true` 提交，传入 0 或 `false` 取消。
+
+直接激活按钮、快捷键命令和指针命令都会先尝试写回当前窗口及模态范围内可见的待提交单元格，无需额外轮询。转换失败时停止执行命令，原字段值保持不变，编辑器保留草稿、校验信息和焦点。多个单元格顺序提交，先前写入的值不会因后续校验失败自动回滚。自定义按键或指针回调中直接调用业务方法时，应自行完成所需的提交与校验。使用显式更新的文本列时，请用配套的 `fleckc` 重新编译页面资源。
+
+## 指针捕获与拖入反馈
+
+在画布、分隔条等控件中，按下时可显式捕获主指针。后续移动和抬起仍由捕获节点接收。抬起后框架自动释放，也可以主动提前释放。用 `CaptureLost` 收尾拖动状态。失焦或取消时先收到 `Cancel`，再收到 `CaptureLost`。详见[指针捕获](pointer-capture.md)。
+
+从外部拖入数据时，目标可按客户区设备像素和数据类型选择允许的效果。进入和移动阶段不读取文件内容。离开或投放时清理高亮。既有投放回调仍可拒绝最终数据，原有 `AllowDrop` 文本框保留复制行为。详见[拖入过程和投放反馈](drag-feedback.md)。
+
+| 用途 | C | C++ | C# |
+|---|---|---|---|
+| 捕获与释放 | `ui_node_capture_pointer`、`ui_node_release_pointer` | `capturePointer()`、`releasePointer()` | `CapturePointer()`、`ReleasePointer()` |
+| 丢失通知 | `UI_POINTER_CAPTURE_LOST` | 同 C，使用 `setPointerHandler` | `PointerAction.CaptureLost` |
+| 注册反馈 | `ui_node_set_drag_feedback_handler` | `Node::setDragFeedbackHandler` | `Node.SetDragFeedbackHandler` |
+| 宿主注入 | `ui_host_drag` | `App::hostDrag` | `HostedSurface.Drag` |
+
+## 窗口关闭确认
+
+Windows 桌面应用若要在首次显示前指定位置、借用 HWND 作为对话框所有者或订阅客户区和 DPI 变化，请参阅 [原生窗口互操作与状态通知](window-interop.md)。关闭确认由下面的独立处理函数决定。
+
+每个顶层窗口可以注册一个关闭处理函数。系统关闭、Sunfleck 自绘标题栏的关闭按钮和程序请求共用这条路径。处理函数在 UI 线程同步执行，此时当前窗口就是请求关闭的窗口。未注册处理函数时默认允许关闭。Dock 浮窗继续执行自己的停靠项关闭规则，强制销毁应用不经过确认。
+
+| 语言 | 获取窗口和注册处理函数 | 发起请求与完成确认 |
+|---|---|---|
+| C | `ui_app_get_current_window(app, &window)`，`ui_window_set_closing_handler(window, handler, context)`。回调 `handler(window, reason, request, context)` 返回 `ui_close_decision`，调用方保管 `context` | `ui_window_request_close(window)` 或 `ui_app_request_close(app)`，延迟后调用 `ui_window_complete_close(window, request, decision)` |
+| C++ | `auto window = app.currentWindow();`，`window.setClosingHandler(handler, context)` 使用同一个 C 回调签名 | `window.requestClose()` 或 `app.requestClose()`，延迟后调用 `window.completeClose(request, decision)` |
+| C# | `var window = app.CurrentWindow;`，`window.SetClosingHandler((reason, request) => ...)`。参数为 `WindowCloseReason` 和 `ulong`，返回 `WindowCloseDecision` | `window.RequestClose()` 或 `app.RequestClose()`，延迟后调用 `window.CompleteClose(request, decision)` |
+
+原因分别为 `UI_CLOSE_SYSTEM`、`UI_CLOSE_CAPTION` 和 `UI_CLOSE_PROGRAMMATIC`。C# 对应 `System`、`Caption` 和 `Programmatic`。请求返回 `UI_OK` 表示已处理，包括取消和延迟。处理函数的返回值决定后续行为。
+
+- `UI_CLOSE_CANCEL` / `Cancel` 保留窗口、焦点和编辑草稿。下一次请求会重新确认。
+- `UI_CLOSE_ALLOW` / `Allow` 同意关闭，由事件循环完成销毁。最后一个顶层窗口关闭后，轮询返回 `UI_EXITED`。
+- `UI_CLOSE_DEFER` / `Defer` 保持窗口可用。回调执行期间及延迟确认期间，同一窗口的重复请求合并。待处理函数返回后，在 UI 线程使用原窗口和原请求编号，完成一次允许或取消。后台任务可通过 `ui_app_post`、`app.post` 或 `app.Post` 切回 UI 线程。
+
+以下 C# 示例假定应用提供 `ShowConfirmation(Action<bool> completed)`，在用户作出选择时调用一次 `completed`。保存发起请求的窗口可避免处理答复时误关其他窗口。
+
+```csharp
+var window = app.CurrentWindow;
+window.SetClosingHandler((reason, request) =>
+{
+    ShowConfirmation(allow =>
+    {
+        app.Post(() => window.CompleteClose(request,
+            allow ? WindowCloseDecision.Allow : WindowCloseDecision.Cancel));
+    });
+    return WindowCloseDecision.Defer;
+});
+```
+
+处理函数内不可重入轮询、切换窗口或销毁应用。替换或清除处理函数会取消尚未完成的确认，应用应同步撤销旧对话框。过期编号、重复完成、错用窗口或在回调返回前完成都会得到 `UI_ERROR_INVALID_STATE`。C# 处理函数抛出异常时会取消关闭，异常在返回托管调用方时报告。
+
+本轮验证范围为 Windows x64。无窗口用例 `window_closing` 覆盖多窗口、重入、异步完成和编辑状态，`window_closing_desktop` 用于验证 Win32 系统关闭和自绘标题栏。X11 和 macOS 的系统关闭转发尚未进行实机验收。
 
 ## C#
 

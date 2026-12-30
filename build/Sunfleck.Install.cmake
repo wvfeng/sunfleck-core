@@ -51,9 +51,33 @@ install(FILES "${PROJECT_BINARY_DIR}/SunfleckConfig.cmake"
   "${PROJECT_SOURCE_DIR}/build/Sunfleck.Development.cmake"
   "${PROJECT_SOURCE_DIR}/build/Sunfleck.MsvcDependencies.cmake" DESTINATION "${sunfleck_cmake_dir}")
 include("${CMAKE_CURRENT_LIST_DIR}/Sunfleck.IconInstall.cmake")
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/sdk.md" "${PROJECT_SOURCE_DIR}/docs/limits.md"
-  "${PROJECT_SOURCE_DIR}/docs/distribution.md" "${PROJECT_SOURCE_DIR}/docs/performance.md"
-  "${PROJECT_SOURCE_DIR}/docs/sdk-migration.md"
+# Repository-relative links only work in a checkout. Keep the local manuals
+# linked to one another, and resolve source references against the SDK tag.
+set(core_source "https://github.com/wvfeng/sunfleck-core/blob/v${PROJECT_VERSION}")
+set(guide_source "https://github.com/wvfeng/sunfleck-docs/blob/v1.3.3/guides")
+foreach(manual IN ITEMS sdk sdk-migration distribution performance)
+  set(source "${PROJECT_SOURCE_DIR}/docs/${manual}.md")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+  file(READ "${source}" content)
+  string(REPLACE "](../../docs/guides/" "](${guide_source}/" content "${content}")
+  string(REPLACE "](../LICENSE)" "](LICENSE)" content "${content}")
+  string(REPLACE "](../include/" "](../../include/" content "${content}")
+  foreach(directory IN ITEMS tests tools .github)
+    string(REPLACE "](../${directory}/" "](${core_source}/${directory}/" content "${content}")
+  endforeach()
+  foreach(reference IN ITEMS validation.md web.md web-delivery.md)
+    string(REPLACE "](${reference}" "](${core_source}/docs/${reference}" content "${content}")
+  endforeach()
+  set(output "${PROJECT_BINARY_DIR}/sdk-docs/${manual}.md")
+  file(CONFIGURE OUTPUT "${output}" CONTENT "${content}" @ONLY)
+  install(FILES "${output}" DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck")
+endforeach()
+
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/limits.md"
+  "${PROJECT_SOURCE_DIR}/docs/virtual-navigation.md" "${PROJECT_SOURCE_DIR}/docs/window-interop.md"
+  "${PROJECT_SOURCE_DIR}/docs/editable-choice.md" "${PROJECT_SOURCE_DIR}/docs/text-converters.md"
+  "${PROJECT_SOURCE_DIR}/docs/date-picker.md" "${PROJECT_SOURCE_DIR}/docs/pointer-capture.md"
+  "${PROJECT_SOURCE_DIR}/docs/drag-feedback.md"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/tests/sdk/consumer/"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck/examples" PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE)

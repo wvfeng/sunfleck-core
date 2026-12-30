@@ -48,6 +48,8 @@ struct TextCollection {
     void (*selection_changed)(void*) = nullptr;
     void* selection_context = nullptr;
     std::shared_ptr<ModelObserver> subscription;
+    std::string decimal_key;
+    std::shared_ptr<ModelObserver> sort_subscription;
     ui_collection_sort sort = UI_COLLECTION_SOURCE_ORDER;
     std::string filter;
     bool read_only = false;
@@ -81,6 +83,9 @@ struct ui_model {
         const PropertyBinding* active_candidate = nullptr;
         bool priority = false;
         ui_property_set validate = nullptr;
+        // Native decimal display separator, also used by legacy textual adapters.
+        // A nonzero separator applies only at the editor/display boundary.
+        char decimal_separator = 0;
     };
     ui_app* owner;
     std::map<std::string, Property> properties;
@@ -112,7 +117,7 @@ std::vector<std::unique_ptr<ui_node>>& binding_app_nodes(ui_app* app);
 void binding_app_dirty(ui_app* app);
 ui_result binding_apply_text(ui_node& node, const std::wstring& text);
 void binding_app_error(ui_app* app, ui_result status);
-bool binding_node_focused(ui_node* node);
+bool binding_node_focused(const ui_node* node);
 void binding_user_changed(ui_node& node, ui_property property);
 ui_result binding_sync_currency(ui_node& node, bool from_selection);
 ui_node* binding_effective_options(ui_node& node, const PropertyBinding& binding, ui_binding_mode& mode, ui_update_source_trigger& trigger);

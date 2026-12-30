@@ -19,9 +19,11 @@ Invoke-Checked cmake @('-S', $root, '-B', $output, '-G', 'Ninja',
     '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF', '-DUI_BUILD_TOOLS=OFF',
     '-DUI_BUILD_EXAMPLES=OFF', '-DUI_BUILD_DEMOS=OFF', '-DUI_BUILD_CSHARP=OFF', '-DUI_BUILD_WEB=OFF')
 Invoke-Checked cmake @('--build', $output, '-j', [string]$Jobs)
-foreach ($name in @('value_literals', 'hosted_runtime', 'border', 'visual_state')) {
+foreach ($name in @('value_literals', 'hosted_runtime', 'border', 'visual_state',
+    'decimal', 'decimal_bindings', 'decimal_view', 'decimal_component', 'numeric_box', 'date_picker', 'pointer_capture', 'drag_feedback')) {
     Invoke-Checked "$emsdk/upstream/emscripten/em++.bat" @("$root/tests/$name.cpp", "$output/libsunfleck.a",
-        "-I$root/include", '-std=c++20', '-O2', '-fexceptions', '-sUSE_FREETYPE=1',
+        "-I$root/include", '-std=c++20', '-O2', '-fexceptions', '-sUSE_FREETYPE=1', '-sUSE_HARFBUZZ=1',
+        '-sSTACK_SIZE=1048576', '-sSTACK_OVERFLOW_CHECK=1', '-sEXIT_RUNTIME=1',
         '-sENVIRONMENT=node', '-sWASM_ASYNC_COMPILATION=0', '-sALLOW_MEMORY_GROWTH=1',
         '-sFILESYSTEM=0', '-o', "$output/$name.js")
     Invoke-Checked node @("$output/$name.js")

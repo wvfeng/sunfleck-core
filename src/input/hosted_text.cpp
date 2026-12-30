@@ -2,6 +2,11 @@
 #include "../ui_tree.h"
 #include <stdexcept>
 #include <limits>
+#if defined(SUNFLECK_MACOS)
+#include <CoreFoundation/CoreFoundation.h>
+#elif defined(SUNFLECK_HARFBUZZ)
+#include <hb.h>
+#endif
 
 namespace hosted_text {
 namespace {
@@ -89,6 +94,47 @@ size_t native_offset(std::wstring_view text, uint32_t target)
     if (count != target) { throw std::range_error("Invalid UTF-16 boundary"); }
     return i;
 }
+#ifndef _WIN32
+bool selection_boundary(std::wstring_view text, size_t pos)
+{
+    if (!pos || pos == text.size()) return true;
+    const auto left = uint32_t(text[pos - 1]), right = uint32_t(text[pos]);
+    if (left < 128 && right < 128) return left != '\r' || right != '\n';
+#if defined(SUNFLECK_MACOS)
+    const auto index = utf16_offset(text, pos);
+    auto* value = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()),
+        CFIndex(text.size() * sizeof(wchar_t)), kCFStringEncodingUTF32LE, false);
+    if (!value) throw std::bad_alloc();
+    const auto range = CFStringGetRangeOfComposedCharactersAtIndex(value, index);
+    CFRelease(value);
+    return range.location == index;
+#else
+    // Protect common combining and emoji sequences even with the minimal
+    // rasterizer. The HarfBuzz backend supplies Unicode mark categories.
+    if (left == '\n' || left == '\r' || right == '\n' || right == '\r') return true;
+    if (left == 0x200d || right == 0x200d || right == 0x200c ||
+        (right >= 0xfe00 && right <= 0xfe0f) || (right >= 0xe0100 && right <= 0xe01ef) ||
+        (right >= 0x1f3fb && right <= 0x1f3ff) || (right >= 0xe0020 && right <= 0xe007f)) return false;
+    const auto regional = [](uint32_t ch) { return ch >= 0x1f1e6 && ch <= 0x1f1ff; };
+    if (regional(left) && regional(right)) {
+        size_t first = pos - 1;
+        while (first && regional(text[first - 1])) --first;
+        return (pos - first) % 2 == 0;
+    }
+#ifdef SUNFLECK_HARFBUZZ
+    const auto category = hb_unicode_general_category(hb_unicode_funcs_get_default(), right);
+    return category != HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK &&
+           category != HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK &&
+           category != HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK;
+#else
+    return !(right >= 0x0300 && right <= 0x036f) && !(right >= 0x1ab0 && right <= 0x1aff) &&
+           !(right >= 0x1dc0 && right <= 0x1dff) && !(right >= 0x20d0 && right <= 0x20ff) &&
+           !(right >= 0xfe20 && right <= 0xfe2f);
+#endif
+#endif
+}
+#endif
+
 void Session::observe(ui_node* node)
 {
     if (!node) { id = 0; node_id = 0; baseline.clear(); utf8.clear(); return; }

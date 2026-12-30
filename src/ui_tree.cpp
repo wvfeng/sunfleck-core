@@ -2372,6 +2372,37 @@ struct Painter {
         }
         const bool virtual_list = (node.kind == UI_LIST_VIEW || node.kind == UI_DATA_GRID) && node.items_source;
         const bool fixed_rows = virtual_list || (node.kind == UI_LIST_VIEW && node.items_columns > 1);
+        auto record_scroll = [&](double width, double height, double extent_width, double extent_height) {
+            const double unit = 96. / dpi;
+            node.scrolling().metrics = {
+                node.horizontal_offset*unit, node.offset*unit,
+                width*unit, height*unit, extent_width*unit, extent_height*unit,
+                node.horizontal_limit*unit, node.scroll_limit*unit
+            };
+        };
+        uint32_t reveal_column = UINT32_MAX;
+        if (node.scroll_state && node.scroll_state->status == UI_REVEAL_PENDING) {
+            // Resolve against this frame's display order. A row index cached at request
+            // time could now identify an unrelated item after sorting or filtering.
+            auto& request = *node.scroll_state;
+            request.status = UI_REVEAL_UNAVAILABLE;
+            if (virtual_list &&
+                (request.column == UINT32_MAX || (node.table && request.column < node.table->columns.size() &&
+                                                  !node.table->columns[request.column].hidden()))) {
+                const auto& collection = *node.items_source->collection;
+                const auto total = node.item_count();
+                for (uint32_t i = 0; i < total; ++i) {
+                    const auto source = node.table ? node.table->source_index(i) : i;
+                    if (source >= collection.items.size() || collection.items[source].identity != request.identity) continue;
+                    request.status = UI_REVEAL_PENDING;
+                    request.arranged_revision = collection.revision;
+                    request.origin |= UI_SCROLL_PROGRAMMATIC;
+                    node.reveal_index = i;
+                    reveal_column = request.column;
+                    break;
+                }
+            }
+        }
         double column_origin=area.left;
         const double hierarchy_left = area.left;
         double row_height = 0, row_step = 0;
@@ -2413,6 +2444,7 @@ struct Painter {
                 for (auto* child : node.layout_children) prepare_layout(*child);
                 return true;
             };
+            double grid_width = 0, grid_extent = 0;
             if (node.kind==UI_DATA_GRID && node.table) {
                 auto& table=*node.table;
                 const auto bounds=area;
@@ -2503,6 +2535,14 @@ struct Painter {
                         }
                     }
                     limit = std::max(0.0,width-body_width);
+                    grid_width = body_width;
+                    grid_extent = width;
+                    if (reveal_column != UINT32_MAX) {
+                        double left = 0;
+                        for (uint32_t i = 0; i < reveal_column; ++i) left += width_at(i);
+                        const double room = std::max(0.0, body_width-width_at(reveal_column));
+                        node.horizontal_offset = std::clamp(node.horizontal_offset, left-room, left);
+                    }
                     const auto previous = span;
                     span = visible_columns(std::clamp(node.horizontal_offset,0.0,limit));
                     if (!has_auto || (previous.first == span.first && previous.end == span.end && bar == (limit > 0))) break;
@@ -2553,6 +2593,9 @@ struct Painter {
                 node.scrollbar = Box{std::max(area.left,area.right-scaled(10)),area.top,area.right,area.bottom};
                 area.right = std::max(area.left,node.scrollbar.left-scaled(4));
             }
+            const double width = area.right-area.left;
+            record_scroll(node.table ? grid_width : width, area.bottom-area.top,
+                          node.table ? grid_extent : width, std::max(0., rows*row_step-spacing));
         }
         std::vector<Box> children(node.layout_children.size());
         Rect child_clip = clip;
@@ -2630,6 +2673,7 @@ struct Painter {
             node.scroll_limit = node.vertical_scroll == UI_SCROLL_DISABLED ? 0 : std::max(0., content_height-(area.bottom-area.top));
             node.offset = std::clamp(node.offset, 0., node.scroll_limit);
             node.horizontal_offset = std::clamp(node.horizontal_offset, 0., node.horizontal_limit);
+            record_scroll(area.right-area.left, area.bottom-area.top, content_width, content_height);
             if (horizontal) node.horizontal_bar = Box{area.left,std::max(bounds.top,bounds.bottom-bar_size),area.right,bounds.bottom};
             if (vertical) node.scrollbar = Box{std::max(bounds.left,bounds.right-bar_size),area.top,bounds.right,area.bottom};
             scrollable.push_back(&node);
@@ -2755,6 +2799,9 @@ struct Painter {
             }
             if (node.kind == UI_SCROLL_VIEW || node.kind == UI_LIST_VIEW ||
                 node.kind == UI_TREE_VIEW || node.kind == UI_DATA_GRID) {
+                // A grid detached from its ItemsSource no longer has a horizontal
+                // column viewport. Do not expose the previous source's limits.
+                node.horizontal_offset = node.horizontal_limit = 0;
                 node.scroll_limit = std::max(0.0,content-(area.bottom-area.top));
                 node.offset = std::clamp(node.offset, 0.0, node.scroll_limit);
                 scrollable.push_back(&node);
@@ -2773,6 +2820,7 @@ struct Painter {
                     node.scroll_limit=std::max(0.0,content-(area.bottom-area.top));
                     node.offset=std::clamp(node.offset,0.0,node.scroll_limit);
                 }
+                record_scroll(area.right-area.left, area.bottom-area.top, area.right-area.left, content);
                 area.top-=node.offset; area.bottom=area.top+content;
             }
             layout::stack(area, spacing, heights, children);

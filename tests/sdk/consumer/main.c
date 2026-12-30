@@ -1,6 +1,132 @@
 #include <sunfleck/ui.h>
 #include <sunfleck/elements.h>
 #include <string.h>
+#include "edit_text.h"
+
+static int consume_tab(ui_node* sender, ui_node* source, ui_event_phase phase,
+                       unsigned key, unsigned modifiers, uint32_t repeat, void* context)
+{
+    return sender == source && source == context && phase == UI_EVENT_DIRECT &&
+        key == UI_KEY_TAB && !modifiers && !repeat;
+}
+
+static int gained(ui_node* sender, ui_node* source, ui_focus_action action,
+                  ui_event_phase phase, ui_node* other, void* context)
+{
+    if (sender == source && action == UI_FOCUS_GAINED && phase == UI_EVENT_DIRECT && !other)
+        ++*(unsigned*)context;
+    return 0;
+}
+
+static ui_close_decision confirm(ui_window* window, ui_close_reason reason, uint64_t request, void* context)
+{
+    if (!window || reason != UI_CLOSE_PROGRAMMATIC) return UI_CLOSE_CANCEL;
+    *(uint64_t*)context = request;
+    return UI_CLOSE_DEFER;
+}
+
+static int input_and_close(const ui_app_options* options)
+{
+    ui_app* app = NULL;
+    ui_node* field = NULL;
+    ui_window* window = NULL;
+    ui_text_selection selection = {0};
+    uint64_t request = 0;
+    uint32_t handled = 0, focused = 0;
+    unsigned gains = 0;
+    if (ui_app_create(options, &app) != UI_OK) return 0;
+    const int ok = ui_app_get_current_window(app, &window) == UI_OK &&
+        ui_node_create(app, UI_TEXT_BOX, &field) == UI_OK &&
+        ui_node_set_text(field, "Draft") == UI_OK &&
+        ui_node_set_key_handler(field, UI_EVENT_DIRECT, consume_tab, field) == UI_OK &&
+        ui_node_set_focus_handler(field, UI_FOCUS_GAINED, UI_EVENT_DIRECT, gained, &gains) == UI_OK &&
+        ui_app_set_root(app, field) == UI_OK && ui_app_open_window(app) == UI_OK &&
+        ui_host_focus(app, 1) == UI_OK && ui_app_poll(app, 0) == UI_OK &&
+        ui_node_focus(field) == UI_OK && gains == 1 &&
+        ui_host_key_down(app, UI_KEY_TAB, 0, 0, &handled) == UI_OK && handled &&
+        ui_node_set_text_selection(field, 1, 3, 1) == UI_OK &&
+        ui_node_get_text_selection(field, &selection) == UI_OK && selection.backward &&
+        ui_node_select_all(field) == UI_OK &&
+        ui_window_set_closing_handler(window, confirm, &request) == UI_OK &&
+        ui_window_request_close(window) == UI_OK && request &&
+        ui_window_complete_close(window, request, UI_CLOSE_CANCEL) == UI_OK &&
+        ui_node_has_focus(field, &focused) == UI_OK && focused &&
+        ui_node_get_text_selection(field, &selection) == UI_OK && !selection.start && selection.end == 5;
+    ui_app_destroy(app);
+    return ok;
+}
+
+static ui_drop_effect accept_text(ui_node* target, ui_drag_action action, ui_drop_kind kind,
+                                  int32_t x, int32_t y, uint32_t allowed, const ui_drop_data* data, void* context)
+{
+    if (!target || kind != UI_DROP_TEXT || !(allowed & UI_DROP_EFFECT_COPY) || x < 0 || y < 0)
+        return UI_DROP_EFFECT_NONE;
+    if (action == UI_DRAG_DROP && data && data->text && strcmp(data->text, "draft") == 0)
+        ++*(unsigned*)context;
+    return UI_DROP_EFFECT_COPY;
+}
+
+static int date_and_input(const ui_app_options* options)
+{
+    ui_app* app = NULL;
+    ui_node *picker = NULL, *target = NULL;
+    ui_date_picker_state state = {0};
+    ui_drop_effect effect = UI_DROP_EFFECT_NONE;
+    ui_drop_data text = {0};
+    text.kind = UI_DROP_TEXT;
+    text.text = "draft";
+    unsigned deliveries = 0;
+    int held = 0;
+    if (ui_app_create(options, &app) != UI_OK) return 0;
+    const int ok = ui_date_picker_create(app, NULL, &picker) == UI_OK &&
+        ui_date_picker_edit(picker, "2000-02-29") == UI_OK &&
+        ui_date_picker_finish(picker, 1) == UI_OK &&
+        ui_date_picker_edit(picker, "2100-02-29") == UI_OK &&
+        ui_date_picker_finish(picker, 1) == UI_ERROR_INVALID_ARGUMENT &&
+        ui_date_picker_finish(picker, 0) == UI_OK &&
+        ui_date_picker_get_state(picker, &state) == UI_OK && state.value.year == 2000 &&
+        state.value.month == 2 && state.value.day == 29 && !state.invalid &&
+        ui_node_create(app, UI_BUTTON, &target) == UI_OK &&
+        ui_node_set_drag_feedback_handler(target, UI_DROP_TEXT, accept_text, &deliveries) == UI_OK &&
+        ui_app_set_root(app, target) == UI_OK && ui_app_open_window(app) == UI_OK &&
+        ui_host_focus(app, 1) == UI_OK && ui_app_poll(app, 0) == UI_OK &&
+        ui_node_capture_pointer(target) == UI_OK &&
+        ui_node_has_pointer_capture(target, &held) == UI_OK && held &&
+        ui_node_release_pointer(target) == UI_OK &&
+        ui_node_has_pointer_capture(target, &held) == UI_OK && !held &&
+        ui_host_drag(app, UI_DRAG_ENTER, 40, 40, UI_DROP_TEXT, UI_DROP_EFFECT_COPY, NULL, &effect) == UI_OK &&
+        effect == UI_DROP_EFFECT_COPY &&
+        ui_host_drag(app, UI_DRAG_DROP, 40, 40, UI_DROP_TEXT, UI_DROP_EFFECT_COPY, &text, &effect) == UI_OK &&
+        effect == UI_DROP_EFFECT_COPY && deliveries == 1;
+    ui_app_destroy(app);
+    return ok;
+}
+
+static int decimal_binding(ui_app* app)
+{
+    ui_model* model = NULL;
+    ui_node* editor = NULL;
+    ui_decimal number = {0};
+    ui_binding_candidate binding = {0};
+    binding.path = "Reading";
+    binding.mode = UI_BIND_TWO_WAY;
+    char text[UI_DECIMAL_TEXT_CAPACITY];
+    if (ui_model_create(app, &model) != UI_OK) return 0;
+    ui_binding_value value = {0};
+    const int ok = ui_value_parse(UI_VALUE_DECIMAL, "123456789012345678901234567890.125", &value, NULL, 0) == UI_OK &&
+        value.kind == UI_VALUE_DECIMAL && ui_decimal_parse("0.1", &number) == UI_OK &&
+        ui_model_add_decimal_property(model, binding.path, &number, NULL) == UI_OK &&
+        ui_node_create(app, UI_TEXT_BOX, &editor) == UI_OK &&
+        ui_node_bind_model_options(editor, model, UI_PROPERTY_TEXT, &binding) == UI_OK &&
+        edit_text(app, editor, "123456789012345678901234567890.125") &&
+        ui_decimal_format(&number, text, sizeof(text), NULL) == UI_OK &&
+        !strcmp(text, "123456789012345678901234567890.125") &&
+        ui_value_as_decimal(value).high == number.high && ui_value_as_decimal(value).low == number.low &&
+        ui_value_from_decimal(number).kind == UI_VALUE_DECIMAL;
+    ui_model_destroy(model);
+    return ok;
+}
+
 static ui_result read_key(void* context, ui_binding_value* value)
 {
     value->kind = UI_VALUE_INT;
@@ -56,7 +182,13 @@ static ui_result selected_value(ui_app* app)
 int main(void)
 {
     const ui_app_options options = {sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
+    if (!input_and_close(&options)) return 22;
+    if (!date_and_input(&options)) return 23;
     ui_app* app = NULL;
+    if (ui_app_create(&options, &app) != UI_OK) return 1;
+    const int decimal_ok = decimal_binding(app);
+    ui_app_destroy(app);
+    if (!decimal_ok) return 21;
     if (ui_app_create(&options, &app) != UI_OK) return 1;
     ui_TabView tabs;
     ui_binding_value mode = {0};

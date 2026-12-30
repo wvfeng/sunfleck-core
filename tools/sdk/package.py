@@ -91,6 +91,9 @@ def create(evidence, output, performance=None):
     icon_license = 'share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE'
     if result['files'].get(icon_license) != sources.get('tools/development/fluent-icons/LICENSE') or icon_license not in result['files']:
         raise ValueError('Missing or mismatched Microsoft Fluent System Icons license')
+    decimal_license = 'share/sunfleck/licenses/Boost.Decimal-LICENSE'
+    if decimal_license not in result['files'] or not (sdk / decimal_license).stat().st_size:
+        raise ValueError('Missing Boost.Decimal license')
     output.mkdir(parents=True, exist_ok=False)
     write(output / 'validation.json', result)
     shutil.copyfile(evidence / 'consumers.xml', output / 'consumers.xml')
@@ -127,6 +130,12 @@ def create(evidence, output, performance=None):
                      'copyrightText': 'Copyright (c) 2020 Microsoft Corporation',
                      'comment': 'Selected Regular outlines compiled into Sunfleck libraries. License: ' + icon_license})
     relationships.append({'spdxElementId': package_id, 'relationshipType': 'CONTAINS', 'relatedSpdxElement': icon_id})
+    decimal_id = 'SPDXRef-Boost-Decimal'
+    packages.append({'SPDXID': decimal_id, 'name': 'Boost.Decimal', 'versionInfo': '1.91.0',
+                     'downloadLocation': 'https://codeload.github.com/boostorg/decimal/tar.gz/refs/tags/boost-1.91.0',
+                     'filesAnalyzed': False, 'licenseDeclared': 'BSL-1.0', 'licenseConcluded': 'BSL-1.0',
+                     'copyrightText': 'NOASSERTION', 'comment': 'Compiled into native libraries. License: ' + decimal_license})
+    relationships.append({'spdxElementId': package_id, 'relationshipType': 'CONTAINS', 'relatedSpdxElement': decimal_id})
     for index, name in enumerate(sorted({x for entries in imports.values() for x in entries} | {'.NET 10 Runtime'})):
         ref = f'SPDXRef-External-{index}'
         packages.append({'SPDXID': ref, 'name': name, 'downloadLocation': 'NOASSERTION', 'filesAnalyzed': False,

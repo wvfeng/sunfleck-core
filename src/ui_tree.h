@@ -75,6 +75,7 @@ struct DataGridColumn {
     std::string selector_path;
     std::map<std::string, std::shared_ptr<const fleck::Element>> templates;
     bool one_time = false;
+    bool explicit_update = false;
 };
 struct DataGridState {
     std::vector<DataGridColumn> columns;
@@ -133,6 +134,8 @@ struct ui_node {
     ui_node& operator=(ui_node&&) noexcept = default;
     ~ui_node();
     std::shared_ptr<ui_component> component;
+    std::shared_ptr<struct EditableChoiceState> editable_choice;
+    std::shared_ptr<struct DatePickerState> date_picker;
     std::shared_ptr<char> animation_lifetime;
     std::vector<animation::Track> storyboard;
     using StateTracks = std::map<std::string, std::vector<animation::Track>, std::less<>>;
@@ -157,12 +160,22 @@ struct ui_node {
     }
     struct ActivationHandler { ui_activation_handler callback = nullptr; void* context = nullptr; };
     std::array<ActivationHandler,3> activation_handlers{};
+    struct InputHandlers {
+        struct Key { ui_key_handler callback = nullptr; void* context = nullptr; };
+        struct Focus { ui_focus_handler callback = nullptr; void* context = nullptr; };
+        std::array<Key,3> keys{};
+        std::array<std::array<Focus,3>,2> focus{};
+    };
+    std::unique_ptr<InputHandlers> input_handlers;
     std::map<std::pair<ui_pointer_action,ui_event_phase>,std::string> pointer_commands;
     std::string drag_text;
     bool allow_text_drop = false;
     uint32_t drop_kinds = 0;
     ui_drop_handler drop_handler = nullptr;
     void* drop_context = nullptr;
+    uint32_t feedback_kinds = 0;
+    ui_drag_feedback_handler drag_feedback = nullptr;
+    void* feedback_context = nullptr;
     struct PointerHandler { ui_pointer_handler callback; void* context; };
     std::map<std::pair<ui_pointer_action,ui_event_phase>,PointerHandler> pointer_handlers;
     std::shared_ptr<ui_component> component_scope;
@@ -286,6 +299,12 @@ struct ui_node {
     };
     std::unique_ptr<std::vector<ItemStateBinding>> item_states;
     bool grid_cell_editor = false;
+    struct NumericState {
+        ui_numeric_options options{};
+        ui_decimal committed{};
+        bool present = false, dirty = false;
+    };
+    std::unique_ptr<NumericState> numeric;
     std::wstring text;
     std::string fleck_id, style_key;
     struct Resources {
@@ -417,6 +436,22 @@ struct ui_node {
     // Device-space layout distances remain fractional until painting/input boundaries.
     ui_scroll_policy horizontal_scroll = UI_SCROLL_DISABLED, vertical_scroll = UI_SCROLL_AUTO;
     unsigned scroll_dpi = 0;
+    struct ScrollState {
+        ui_scroll_metrics metrics{}, reported{};
+        ui_scroll_changed_handler handler = nullptr;
+        void* context = nullptr;
+        uint32_t origin = 0;
+        uint64_t source = 0, identity = 0;
+        int64_t arranged_revision = -1;
+        uint32_t column = UINT32_MAX;
+        ui_reveal_mode mode = UI_REVEAL_ONLY;
+        ui_reveal_status status = UI_REVEAL_NONE;
+    };
+    std::unique_ptr<ScrollState> scroll_state;
+    ScrollState& scrolling() {
+        if (!scroll_state) scroll_state = std::make_unique<ScrollState>();
+        return *scroll_state;
+    }
     uint32_t reveal_index = UINT32_MAX;
     double horizontal_offset = 0, horizontal_limit = 0;
     layout::Rect horizontal_bar{}, horizontal_thumb{}, viewport{};
@@ -458,6 +493,15 @@ struct ui_node {
         return text.substr(first, last - first);
     }
     void clear_selection() { select_all=false; selection_anchor.reset(); caret_column.reset(); }
+    void set_text_selection(size_t first, size_t last, bool backward = false) {
+        caret = backward ? first : last;
+        selection_anchor = backward ? last : first;
+        anchor_trailing = backward;
+        caret_trailing = !backward && caret != 0;
+        select_all = first != last && first == 0 && last == text.size();
+        caret_column.reset();
+        pending_surrogate = 0;
+    }
     std::vector<TextStop> text_stops;
     layout::Rect text_bounds{}; // Actual renderer text origin and wrapping width.
     HostedEditor hosted_editor;

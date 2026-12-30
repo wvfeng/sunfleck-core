@@ -1,4 +1,5 @@
 #include "fleck.h"
+#include "numeric_box.h"
 #include "standard_resources.h"
 #include "resource_limits.h"
 #include "utf8_text.h"
@@ -26,7 +27,9 @@ bool prepare_cell_editor(Element& root)
                 (part.kind == UI_CHECK_BOX || part.kind == UI_TOGGLE_BUTTON ||
                  part.kind == UI_SLIDER || part.kind == UI_SPIN_BOX);
             if ((!text && !value) || binding.source != Binding::Context || ++inputs != 1) return false;
-            binding.trigger = UI_UPDATE_LOST_FOCUS;
+            // Keep an explicit draft until commit or cancellation. Other
+            // editors defer writeback so Escape can discard their changes.
+            if (binding.trigger != UI_UPDATE_EXPLICIT) binding.trigger = UI_UPDATE_LOST_FOCUS;
             part.editing_input = true;
         }
         for (auto& child : part.children) if (!self(self, child)) return false;
@@ -1594,6 +1597,11 @@ private:
         }
         auto qualified = qualify(tag);
         const bool custom = qualified.first != "urn:sunfleck:v1";
+        const bool numeric = !custom && qualified.second == "NumericBox";
+        if (numeric) {
+            qualified.second = "TextBox";
+            node.properties[".NumericBox"] = "true";
+        }
         if (!custom && qualified.second == "ItemsPresenter") {
             if (!items_control_template_ || found_items_presenter_ || !attrs.empty() || !take("/>"))
                 fail(UI_FLECK_ELEMENT,"Expected one empty ItemsPresenter in an ItemsControl template");
@@ -1630,6 +1638,11 @@ private:
         for (auto a : attrs) {
             if (a.name == "xmlns" || a.name.starts_with("xmlns:")) { continue; }
             node.location.attributes.push_back({std::string(a.name), source_index_.span(a.offset, a.length), source_index_.span(a.value_offset, a.value_length)});
+            if (numeric && numeric_box::attribute(a.name)) {
+                node.properties[".Numeric." + std::string(a.name)] = a.value;
+                continue;
+            }
+            if (numeric && a.name == "Value") a.name = "Text";
             a.name = properties::canonical_name(node.kind, a.name);
             if ((custom || fleck::supports_template(node.kind)) && a.name == "Template") {
                 auto qualified = qualify(a.value);
@@ -1905,6 +1918,13 @@ private:
                 throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Unknown attribute for this element"};
             }
         }
+        if (numeric) {
+            ui_numeric_options options{};
+            ui_decimal initial{};
+            if (!numeric_box::configure(node.properties, options) ||
+                (!node.text.empty() && ui_decimal_parse(node.text.c_str(), &initial) != UI_OK))
+                throw Failure{node.offset, UI_FLECK_VALUE, "Invalid NumericBox options or decimal literal"};
+        }
         auto selected = styles_.find(style_key.empty() ? "." + qualified.second : style_key);
         if (!style_key.empty() && (selected == styles_.end() || custom || selected->second.target_type != qualified.second))
             throw Failure{node.offset, UI_FLECK_VALUE, "Unknown Style or incompatible TargetType"};
@@ -2132,6 +2152,8 @@ private:
                                     node.properties[".ColumnPath"+suffix] = binding.path;
                                     if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
                                     if (binding.mode == UI_BIND_ONE_TIME) node.properties[".ColumnOneTime"+suffix] = "true";
+                                    if (!templated && binding.trigger == UI_UPDATE_EXPLICIT)
+                                        node.properties[".ColumnExplicit"+suffix] = "true";
                                 } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{DynamicResource ")) {
                                     const auto key = attr.value.substr(17,attr.value.size()-18);
                                     if (!attr.value.ends_with('}') || !valid_binding_name(key))

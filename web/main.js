@@ -1,5 +1,5 @@
 import createModule from './sunfleck.js';
-import { attachHost, loadHostedFont } from './host.js';
+import { attachHost, loadHostedFont, decimalInputs } from './host.js';
 
 try {
   // Emscripten's generated preload XHR may leave module readiness pending on
@@ -29,6 +29,11 @@ try {
   if (status !== 0) throw new Error(`Start failed: ${status}`);
   if (new URL(location.href).searchParams.has('verify')) {
     if (module._sf_verify_contracts() !== 0) throw new Error('Hosted contract verification failed');
+    const decimalText = text => withText(text, pointer => {
+      const result = module._sf_decimal_text(pointer);
+      return result ? module.UTF8ToString(result) : null;
+    });
+    document.body.dataset.decimals = JSON.stringify(decimalInputs.map(decimalText));
     document.body.dataset.contracts = 'passed';
   }
   const host = attachHost(document.querySelector('canvas'), {

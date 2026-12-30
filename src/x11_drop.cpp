@@ -4,12 +4,68 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string_view>
 #include <vector>
 
 namespace x11_drop {
 namespace {
 constexpr size_t limit = 1024 * 1024;
+
+// The other application can disappear between any selection-owner check and
+// a request to its window. Xlib's default handling of BadWindow exits the
+// process. Scope the trap to one request, including its asynchronous reply.
+// XSetErrorHandler is process-wide, so serialize these short scopes and pass
+// errors for all other displays, windows and serial numbers to the host.
+struct PeerRequest {
+    Display* display;
+    Window window;
+    unsigned long serial;
+    bool gone = false;
+};
+thread_local PeerRequest* active_peer = nullptr;
+std::mutex peer_mutex, handler_mutex;
+XErrorHandler previous_handler = nullptr;
+
+int peer_error(Display* d, XErrorEvent* error)
+{
+    if (active_peer && active_peer->display == d && active_peer->window == error->resourceid &&
+        active_peer->serial == error->serial && error->error_code == BadWindow) {
+        active_peer->gone = true;
+        return 0;
+    }
+    // Another thread may enter during XSetErrorHandler, before it returns
+    // the previous handler. Do not hold either publication lock or Xlib's
+    // global handler lock while calling into the host.
+    XErrorHandler handler;
+    {
+        std::lock_guard lock(handler_mutex);
+        handler = previous_handler;
+    }
+    return handler(d, error);
+}
+
+template<class Function>
+bool with_peer(Display* d, Window source, Function operation)
+{
+    std::lock_guard lock(peer_mutex);
+    PeerRequest current{d, source, NextRequest(d)};
+    active_peer = &current;
+    {
+        std::lock_guard publish(handler_mutex);
+        previous_handler = XSetErrorHandler(peer_error);
+    }
+    struct Restore {
+        ~Restore() {
+            XSetErrorHandler(previous_handler);
+            active_peer = nullptr;
+        }
+    } restore;
+    operation();
+    XSync(d, False);
+    return !current.gone;
+}
+
 struct FreeProperty {
     void operator()(unsigned char* data) const { if (data) { XFree(data); } }
 };
@@ -42,8 +98,7 @@ void send(Display* display, Window destination, Window window, Atom type, bool a
     if (accepted && action) {
         response.xclient.data.l[2] = static_cast<long>(action);
     }
-    XSendEvent(display, destination, False, NoEventMask, &response);
-    XFlush(display);
+    with_peer(display, destination, [&] { XSendEvent(display, destination, False, NoEventMask, &response); });
 }
 
 void reset(Target& t)
@@ -51,7 +106,7 @@ void reset(Target& t)
     t.source = 0;
     t.version = 0;
     t.offered_text = t.offered_files = t.requested = 0;
-    t.pending = t.incremental = false;
+    t.pending = t.incremental = t.positioned = false;
     t.payload.clear();
 }
 
@@ -104,7 +159,7 @@ bool deliver(Target& t, Receive receive, void* context)
     if (t.payload.find('\0') != std::string::npos) { return false; }
     if (t.requested != t.uri_list) {
         const ui_drop_data data{UI_DROP_TEXT, t.payload.c_str()};
-        return receive(context, t.x, t.y, UI_DROP_TEXT, &data);
+        return receive(context, t.x, t.y, UI_DRAG_DROP, UI_DROP_TEXT, &data) == UI_DROP_TEXT;
     }
     std::vector<std::string> paths;
     std::string_view remaining(t.payload);
@@ -123,7 +178,7 @@ bool deliver(Target& t, Receive receive, void* context)
     borrowed.reserve(paths.size());
     for (const auto& path : paths) { borrowed.push_back(path.c_str()); }
     const ui_drop_data data{UI_DROP_FILES, nullptr, borrowed.data(), static_cast<uint32_t>(borrowed.size())};
-    return receive(context, t.x, t.y, UI_DROP_FILES, &data);
+    return receive(context, t.x, t.y, UI_DRAG_DROP, UI_DROP_FILES, &data) == UI_DROP_FILES;
 }
 
 void offer(Target& t, Atom type)
@@ -174,13 +229,18 @@ bool event(Target& t, Display* d, Window w, const XEvent& e, Receive receive, vo
         const auto source = static_cast<Window>(m.data.l[0]);
         if (m.message_type == t.enter) {
             if (t.pending) { return true; }
+            if (t.positioned) receive(context,t.x,t.y,UI_DRAG_LEAVE,0,nullptr);
             reset(t);
             const auto version = (static_cast<unsigned long>(m.data.l[1]) >> 24) & 0xff;
             if (source && version >= 3) {
                 t.source = source;
                 t.version = std::min(5ul, version);
                 if (m.data.l[1] & 1) {
-                    const auto list = read(d, source, t.types, 256);
+                    Property list;
+                    if (!with_peer(d, source, [&] { list = read(d, source, t.types, 256); })) {
+                        reset(t);
+                        return true;
+                    }
                     if (list.type == XA_ATOM && list.format == 32 && !list.remaining) {
                         const auto* values = reinterpret_cast<const Atom*>(list.data.get());
                         for (unsigned long i = 0; i < list.count; ++i) { offer(t, values[i]); }
@@ -197,11 +257,16 @@ bool event(Target& t, Display* d, Window w, const XEvent& e, Receive receive, vo
             const auto point = static_cast<uint32_t>(m.data.l[2]);
             Window child = 0;
             t.requested = None;
+            uint32_t kinds = 0;
             if (static_cast<Atom>(m.data.l[4]) == t.copy && XTranslateCoordinates(d, DefaultRootWindow(d), w,
                 static_cast<int16_t>(point >> 16), static_cast<int16_t>(point), &t.x, &t.y, &child)) {
-                if (t.offered_files && receive(context, t.x, t.y, UI_DROP_FILES, nullptr)) { t.requested = t.offered_files; }
-                else if (t.offered_text && receive(context, t.x, t.y, UI_DROP_TEXT, nullptr)) { t.requested = t.offered_text; }
+                if (t.offered_files) kinds |= UI_DROP_FILES;
+                if (t.offered_text) kinds |= UI_DROP_TEXT;
             }
+            const auto chosen = receive(context,t.x,t.y,t.positioned ? UI_DRAG_MOVE : UI_DRAG_ENTER,kinds,nullptr);
+            t.positioned = true;
+            if (chosen == UI_DROP_FILES) t.requested = t.offered_files;
+            if (chosen == UI_DROP_TEXT) t.requested = t.offered_text;
             XEvent reply{};
             reply.xclient.type = ClientMessage;
             reply.xclient.window = source;
@@ -210,8 +275,9 @@ bool event(Target& t, Display* d, Window w, const XEvent& e, Receive receive, vo
             reply.xclient.data.l[0] = static_cast<long>(w);
             reply.xclient.data.l[1] = t.requested ? 3 : 2;
             reply.xclient.data.l[4] = t.requested ? static_cast<long>(t.copy) : None;
-            XSendEvent(d, source, False, NoEventMask, &reply);
-            XFlush(d);
+            if (!with_peer(d, source, [&] { XSendEvent(d, source, False, NoEventMask, &reply); })) {
+                reset(t);
+            }
             return true;
         }
         if (m.message_type == t.drop) {

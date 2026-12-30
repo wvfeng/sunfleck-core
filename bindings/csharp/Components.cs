@@ -153,6 +153,7 @@ internal sealed class ComponentValues : IDisposable
     internal Native.PropertyValue Value;
     private nint text;
     internal static Native.ValueKind? TypedKind(Type type) =>
+        type == typeof(decimal) || type == typeof(decimal?) || type == typeof(Decimal128) || type == typeof(Decimal128?) ? Native.ValueKind.Decimal :
         type == typeof(Color) ? Native.ValueKind.Color : type == typeof(Thickness) ? Native.ValueKind.Thickness :
         type == typeof(CornerRadius) ? Native.ValueKind.CornerRadius : type == typeof(Point) ? Native.ValueKind.Point :
         type == typeof(Size) ? Native.ValueKind.Size : type == typeof(Matrix) ? Native.ValueKind.Matrix :
@@ -181,6 +182,10 @@ internal sealed class ComponentValues : IDisposable
             else if (type == typeof(Matrix)) { value = default(Matrix); }
         }
         if (type == typeof(string)) { Value.Kind = Native.ValueKind.String; Value.Text = text = Marshal.StringToCoTaskMemUTF8((string?)value ?? ""); }
+        else if (type == typeof(decimal) || type == typeof(decimal?) || type == typeof(Decimal128) || type == typeof(Decimal128?))
+        {
+            Value.DecimalBits = value is Decimal128 bits ? bits : Decimal128.FromDecimal((decimal?)value ?? 0m);
+        }
         else if (type == typeof(bool)) { Value.Kind = Native.ValueKind.Bool; Value.Integer = value is true ? 1 : 0; }
         else if (type == typeof(double) || type == typeof(float)) { Value.Kind = Native.ValueKind.Double; Value.Number = Convert.ToDouble(value); }
         else if (type == typeof(PropertyModel)) { Value.Kind = Native.ValueKind.Model; Value.Command = (value as PropertyModel)?.Handle ?? 0; }
@@ -212,6 +217,11 @@ internal sealed class ComponentValues : IDisposable
             Native.ValueKind.String => Marshal.PtrToStringUTF8(value.Text) ?? "",
             Native.ValueKind.Bool => value.Integer != 0,
             Native.ValueKind.Double => value.Number,
+            Native.ValueKind.Decimal when type == typeof(Decimal128) || type == typeof(Decimal128?) => value.DecimalBits,
+            // Untyped metadata keeps CLR decimals where exact and otherwise retains all 34 digits.
+            Native.ValueKind.Decimal when type is null || type == typeof(object) =>
+                value.DecimalBits.TryToDecimal(out var projected) ? projected : value.DecimalBits,
+            Native.ValueKind.Decimal => value.DecimalBits.ToDecimal(),
             Native.ValueKind.Int => value.Integer,
             Native.ValueKind.Enum => type?.IsEnum == true ? Enum.ToObject(type, value.Integer) : value.Integer,
             Native.ValueKind.Color => new Color(checked((uint)value.Integer)),

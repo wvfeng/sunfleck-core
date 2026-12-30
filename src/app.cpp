@@ -11,6 +11,9 @@
 #include "input/hosted_text.h"
 #include "input/hosted_window.h"
 #include "input/text_navigation.h"
+#include "editable_choice.h"
+#include "date_picker.h"
+#include "numeric_box.h"
 #include "fleck.h"
 #include "dock.h"
 #include "debug_pipe.h"
@@ -18,6 +21,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <bitset>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -102,6 +106,11 @@ static bool editor_boundary(std::wstring_view text, size_t pos)
     const auto edges = editor_clusters(text, pos);
     return std::binary_search(edges.begin(), edges.end(), pos);
 }
+#else
+static bool editor_boundary(std::wstring_view text, size_t pos)
+{
+    return hosted_text::selection_boundary(text, pos);
+}
 #endif
 
 std::wstring ui_node::accessible_label() const
@@ -143,6 +152,8 @@ struct ui_window_context {
     bool active = false, focused = false, keyboard_focus = false;
     bool host_pointer_down = false, pointer_down_handled = false;
     bool editor_return = false, editor_escape = false;
+    std::bitset<256> consumed_keys;
+    bool notifying_focus = false;
     uint64_t rendered_dialog_revision = 0;
     int pointer_x = 0, pointer_y = 0;
     bool hosted_input = false;
@@ -153,6 +164,8 @@ struct ui_window_context {
     bool ime_composing = false;
     ui_node* hovered_control = nullptr;
     ui_node* pressed_control = nullptr;
+    ui_node* captured_control = nullptr;
+    bool changing_capture = false;
     std::wstring window_title = L"Sunfleck";
     std::string window_title_utf8 = "Sunfleck";
     bool configured_window = false;
@@ -161,6 +174,14 @@ struct ui_window_context {
     ui_node* focus = nullptr;
     bool caret_visible = true;
     ui_node* dragged_control = nullptr;
+    struct DragHover {
+        uint64_t target = 0;
+        ui_drop_kind kind{};
+        int x = 0, y = 0;
+        uint32_t allowed = 0;
+        ui_drop_effect effect = UI_DROP_EFFECT_NONE;
+    } drop_hover;
+    bool drop_active = false;
     int scrollbar_grab_offset = 0;
     std::vector<ui_node*> interactive, scrollable;
     uint64_t headless_button_id = 0;
@@ -181,6 +202,11 @@ struct ui_window_context {
 #ifdef _WIN32
     HWND window = nullptr;
     std::optional<COLORREF> dwm_border_color;
+    uint32_t minimum_width = 0, minimum_height = 0;
+    ui_window_state_handler state_handler = nullptr;
+    void* state_context = nullptr;
+    ui_window_state last_state{};
+    bool first_show = false, notifying_state = false;
     accessibility::Window accessibility_window;
     bool drop_registered = false, drop_attempted = false, drop_requested = false;
     POINT drag_origin{};
@@ -265,7 +291,19 @@ struct ui_window_session {
 struct ui_window : ui_window_session {
     ui_app* owner = nullptr;
     unsigned id = 0;
+    // These belong to the stable handle, not to the session state exchanged
+    // by SessionScope when a native event temporarily selects another window.
+    ui_window_closing_handler closing_handler = nullptr;
+    void* closing_context = nullptr;
+    uint64_t pending_close = 0;
+    bool deciding_close = false;
 };
+
+namespace {
+void leave_drop(ui_app& app, ui_window_context& view, bool end = true);
+ui_drop_effect deliver_drag(ui_app& app, ui_drag_action action, int x, int y, uint32_t kinds,
+                            uint32_t allowed, const ui_drop_data* data, ui_drop_kind* chosen = nullptr);
+}
 
 struct ui_app : ui_window_context, ui_window_session {
     components::Registry component_registry;
@@ -278,6 +316,7 @@ struct ui_app : ui_window_context, ui_window_session {
     ui_window* active_session = &primary_window;
     std::vector<std::unique_ptr<ui_window>> windows;
     unsigned next_window_id = 1;
+    uint64_t next_close_request = 0;
     unsigned window_callback_depth = 0;
     bool polling = false;
     bool has_pending_items = false;
@@ -356,6 +395,7 @@ struct ui_app : ui_window_context, ui_window_session {
     void* animation_context = nullptr;
     bool reduced_motion = false;
     bool track_drop_targets = false;
+    bool notifying_drop = false;
     struct Completion { ui_node* node; std::weak_ptr<char> lifetime; ui_property property; };
     std::vector<Completion> completions;
     animation::Clock::time_point frame_time() const {
@@ -500,6 +540,39 @@ struct ui_app : ui_window_context, ui_window_session {
         return std::none_of(changed.begin(), changed.end(), [](const auto* peer) { return peer->value != 0; });
     }
 
+    bool committing_grid = false;
+    bool commit_grid_edits()
+    {
+        // A button, gesture or pointer command can run before the next Poll
+        // or without taking focus at all. Resolve the command and query its
+        // availability only after writing the visible editor's pending value.
+        if (committing_grid) return false;
+        struct Reset {
+            bool& flag;
+            ~Reset() { flag = false; }
+        } reset{committing_grid};
+        committing_grid = true;
+        const auto* dialog = modal_scope();
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            auto* cell = nodes[i].get();
+            if (!cell->grid_cell_editor) continue;
+            const auto property = cell->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
+            if (std::none_of(cell->bindings.begin(), cell->bindings.end(), [property](const auto& binding) {
+                    return binding.property == property && binding.pending;
+                })) continue;
+            if (!cell->is_visible() || !owns_input(cell) || !in_scope(cell, dialog)) continue;
+            const auto status = ui_data_grid_finish_edit(cell, 1);
+            if (status != UI_OK) {
+                // Conversion errors are local validation feedback. Returning
+                // them from Poll would terminate an otherwise healthy UI.
+                if (status != UI_ERROR_INVALID_ARGUMENT) binding_app_error(this, status);
+                (void)ui_node_focus(cell);
+                return false;
+            }
+        }
+        return true;
+    }
+
     void invoke(ui_node& node, double value)
     {
         invoke(node, value, [] { return true; });
@@ -510,6 +583,7 @@ struct ui_app : ui_window_context, ui_window_session {
         if (!node.is_enabled() || node.action_busy()) {
             return;
         }
+        if ((node.command || node.action || !node.routed_command.empty()) && !commit_grid_edits()) return;
         ui_model* model = nullptr;
         auto* command = node.command;
         if (!node.routed_command.empty()) {
@@ -667,7 +741,7 @@ struct ui_app : ui_window_context, ui_window_session {
         dirty = true;
     }
 
-    void dismiss_overlay()
+    bool dismiss_overlay()
     {
         auto* dialog = modal_scope();
         for (auto i = overlays.rbegin(); i != overlays.rend(); ++i) {
@@ -686,8 +760,9 @@ struct ui_app : ui_window_context, ui_window_session {
                 binding_user_changed(*node, UI_PROPERTY_VALUE);
             }
             dirty = true;
-            return;
+            return true;
         }
+        return false;
     }
 
     bool key_gesture(unsigned key, unsigned modifiers)
@@ -699,8 +774,13 @@ struct ui_app : ui_window_context, ui_window_session {
         route_event(*source,[&](ui_node* scope, ui_event_phase phase) {
             auto gesture = scope->input_bindings.find(fleck::gesture_code(key, modifiers, phase));
             if (gesture == scope->input_bindings.end()) return false;
+            const auto name = gesture->second.command;
+            if (!commit_grid_edits()) {
+                matched = true;
+                return true;
+            }
             ui_model* model = nullptr;
-            auto* command = find_routed_command(*source, gesture->second.command, model);
+            auto* command = find_routed_command(*source, name, model);
             if (command) {
                 matched = true;
                 if (!source->action_busy() && source->allows(command)) execute_command(*source,command,model);
@@ -710,11 +790,11 @@ struct ui_app : ui_window_context, ui_window_session {
         return matched;
     }
 
-    template<class Handler> bool route_event(ui_node& source, Handler handled)
+    template<class Handler> bool route_event(ui_node& source, Handler handled, bool teardown = false)
     {
         std::vector<ui_node*> route;
-        auto* dialog = modal_scope();
-        if (!in_scope(&source,dialog)) return false;
+        auto* dialog = teardown ? nullptr : modal_scope();
+        if (!teardown && !in_scope(&source,dialog)) return false;
         for (auto* current = &source; current; current = current->inheritance_parent()) {
             if (dialog && !in_scope(current,dialog)) break;
             route.push_back(current);
@@ -745,7 +825,8 @@ struct ui_app : ui_window_context, ui_window_session {
     bool pointer_handled(ui_pointer_action action, int x, int y) {
         pointer_x = x;
         pointer_y = y;
-        auto* source = dragged_control;
+        const bool captured = captured_control != nullptr;
+        auto* source = captured ? captured_control : dragged_control;
         if (action == UI_POINTER_CANCEL && !source) source = pressed_control;
         if (action == UI_POINTER_CANCEL && !source) return false;
         if (!source) {
@@ -755,6 +836,13 @@ struct ui_app : ui_window_context, ui_window_session {
             if (hit != interactive.rend()) source = *hit;
         }
         if (!source) return false;
+        const bool handled = route_pointer(source, action, x, y);
+        // A captured gesture cannot fall through to a built-in drag or
+        // activate another control, even when the handler returns false.
+        return captured || captured_control || handled;
+    }
+
+    bool route_pointer(ui_node* source, ui_pointer_action action, int x, int y) {
         auto* ancestor = source;
         while (ancestor && ancestor->pointer_handlers.empty() && ancestor->pointer_commands.empty()) ancestor = ancestor->inheritance_parent();
         if (!ancestor) return false;
@@ -762,29 +850,134 @@ struct ui_app : ui_window_context, ui_window_session {
             auto handler = sender->pointer_handlers.find({action,phase});
             if (handler != sender->pointer_handlers.end()) {
                 auto [callback,context] = handler->second;
-                if (callback(sender,source,action,phase,x,y,context)) return true;
+                if (callback(sender,source,action,phase,x,y,context) ||
+                    (closing && action != UI_POINTER_CANCEL && action != UI_POINTER_CAPTURE_LOST)) return true;
             }
             const auto binding = sender->pointer_commands.find({action,phase});
             if (binding == sender->pointer_commands.end()) return false;
+            const auto name = binding->second;
+            if (!commit_grid_edits()) return true;
             ui_model* model = nullptr;
-            auto* command = find_routed_command(*sender,binding->second,model);
+            auto* command = find_routed_command(*sender,name,model);
             if (!command) return false;
             if (!source->action_busy() && source->allows(command)) execute_command(*source,command,model);
             return true;
-        });
+        }, action == UI_POINTER_CAPTURE_LOST || (changing_capture && action == UI_POINTER_CANCEL));
+    }
+
+    void capture_notification(ui_node* source, ui_pointer_action action) {
+        try { route_pointer(source, action, pointer_x, pointer_y); }
+        catch (const std::bad_alloc&) { binding_app_error(this, UI_ERROR_OUT_OF_MEMORY); }
+        catch (...) { binding_app_error(this, UI_ERROR_INVALID_STATE); }
+    }
+
+    void release_pointer(bool cancel) {
+        if (!captured_control || changing_capture) return;
+        changing_capture = true;
+        if (cancel) {
+            host_pointer_down = false;
+            pointer_down_handled = true;
+            capture_notification(captured_control, UI_POINTER_CANCEL);
+        }
+        auto* old = std::exchange(captured_control, nullptr);
+#ifdef _WIN32
+        // ReleaseCapture synchronously sends WM_CAPTURECHANGED. Do not
+        // cancel a gesture already being released or a peer's new capture.
+        if (window && GetCapture() == window) ReleaseCapture();
+#elif defined(SUNFLECK_X11)
+        if (display && window) { XUngrabPointer(display, CurrentTime); XFlush(display); }
+#endif
+        capture_notification(old, UI_POINTER_CAPTURE_LOST);
+        changing_capture = false;
+    }
+
+    ui_result capture_pointer(ui_node* target) {
+        if (changing_capture || !opened || closing || !target->accepts_input() ||
+            !owns_input(target) || !in_scope(target, modal_scope()) ||
+            dragged_control || native_dock_move || chrome_pressed != UI_DOCK_PART_COUNT ||
+            hosted_window.drag || (workspace && workspace->drag.prepared)) return UI_ERROR_INVALID_STATE;
+        if (captured_control == target) return UI_OK;
+        changing_capture = true;
+#ifdef _WIN32
+        if (window && !captured_control) {
+            SetCapture(window);
+            if (GetCapture() != window) { changing_capture = false; return UI_ERROR_PLATFORM; }
+        }
+#elif defined(SUNFLECK_X11)
+        if (display && window && !captured_control && XGrabPointer(display, window, False,
+            PointerMotionMask | ButtonPressMask | ButtonReleaseMask, GrabModeAsync, GrabModeAsync,
+            None, None, CurrentTime) != GrabSuccess) {
+            changing_capture = false;
+            return UI_ERROR_PLATFORM;
+        }
+#endif
+        pressed_control = nullptr;
+        pointer_down_handled = true;
+        if (auto* old = std::exchange(captured_control, target))
+            capture_notification(old, UI_POINTER_CAPTURE_LOST);
+        changing_capture = false;
+        if (closing || !target->accepts_input() || !owns_input(target)) release_pointer(true);
+        return UI_OK;
     }
 
     bool end_pointer_event(int x,int y) {
         const bool suppressed = std::exchange(pointer_down_handled,false);
         if (!pointer_handled(UI_POINTER_UP,x,y) && !suppressed) return false;
+        release_pointer(false);
         pressed_control = nullptr;
         cancel_drag();
         dirty = true;
         return true;
     }
 
+    ui_node* keyboard_target() const {
+        return focused || (headless && !hosted_input) ? focus : nullptr;
+    }
+
+    void notify_focus(ui_node* previous) {
+        if (notifying_focus || previous == keyboard_target()) return;
+        if (previous && previous->numeric) numeric_box::format(*previous, false);
+        if (auto* next = keyboard_target(); next && next->numeric) numeric_box::format(*next, true);
+        const auto send = [&](ui_node* source, ui_focus_action action, ui_node* other) {
+            if (!source) return;
+            auto* current = source;
+            while (current && !current->input_handlers) current = current->inheritance_parent();
+            if (!current) return;
+            route_event(*source, [&](ui_node* sender, ui_event_phase phase) {
+                if (!sender->input_handlers) return false;
+                const auto handler = sender->input_handlers->focus[action][phase];
+                return handler.callback && handler.callback(sender, source, action, phase, other, handler.context);
+            });
+        };
+        // A lost-focus listener may redirect focus. Notify only the final
+        // recipient, without recursively dispatching the same loss.
+        notifying_focus = true;
+        try {
+            for (int hop = 0; previous != keyboard_target(); ++hop) {
+                if (hop == 32) { binding_app_error(this, UI_ERROR_INVALID_STATE); break; }
+                send(previous, UI_FOCUS_LOST, keyboard_target());
+                auto* next = keyboard_target();
+                send(next, UI_FOCUS_GAINED, previous);
+                previous = next;
+            }
+        } catch (const std::bad_alloc&) { binding_app_error(this, UI_ERROR_OUT_OF_MEMORY); }
+        notifying_focus = false;
+    }
+
+    void set_window_focus(bool value) {
+        if (!value && drop_active) leave_drop(*this,*this);
+        auto* previous = keyboard_target();
+        focused = value;
+        if (!focused) release_pointer(true);
+        if (!focused) consumed_keys.reset();
+        notify_focus(previous);
+    }
+
     void assign_focus(ui_node* target) {
+        auto* previous = keyboard_target();
         const bool changed=focus!=target;
+        if (changed) editable_choice::leaving(focus, target);
+        if (changed && focus && focus->date_picker) date_picker::leaving(focus, target);
         if (auto* bar = command_bar_of(focus); bar && bar->expanded &&
             target != bar && (!target || target->parent != bar || !target->in_overflow)) {
             bar->expanded = false;
@@ -796,6 +989,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #endif
         if (target)
             if (auto* scope = target->focus_scope()) scope->logical_focus_id = target->debug_id;
+        notify_focus(previous);
     }
 
     bool select_grid_row(ui_node& grid, const ui_node& row, bool activate)
@@ -826,6 +1020,17 @@ struct ui_app : ui_window_context, ui_window_session {
         if (!in_scope(&node,modal_scope())) return;
         if (!node.is_enabled() || !node.is_visible() || node.action_busy() || activation_handled(node)) { return; }
         if (!node.is_enabled() || !node.is_visible() || closing) return;
+        if (node.date_picker && (node.kind == UI_BUTTON || node.kind == UI_TOGGLE_BUTTON)) {
+            // Updating the month can disable the pressed day or navigation
+            // button. Keep focus on the editor throughout that update.
+            auto* input = date_picker::editor(node);
+            assign_focus(input);
+            reset_caret();
+            bool confirmed = false;
+            binding_app_error(this, date_picker::activate(node, confirmed));
+            if (confirmed) invoke(*input, 0);
+            return;
+        }
         if (node.kind == UI_COMMAND_BAR) {
             if (node.expanded) close_commands(node);
             else open_commands(node,keyboard_focus);
@@ -838,6 +1043,14 @@ struct ui_app : ui_window_context, ui_window_session {
         } else if (is_list_item_or_row(node.kind) || node.kind == UI_TAB_ITEM) {
             if (node.parent) {
                 auto& parent = *node.parent;
+                if (parent.editable_choice && parent.kind == UI_LIST_VIEW) {
+                    if (auto* editor = editable_choice::activate(parent, node.collection_item_id)) {
+                        assign_focus(editor);
+                        reset_caret();
+                        invoke(*editor, 0);
+                    }
+                    return;
+                }
                 const auto item = std::find(parent.children.begin(), parent.children.end(), &node);
                 if (item == parent.children.end()) return;
                 const auto index = parent.first_realized + static_cast<unsigned>(item - parent.children.begin());
@@ -931,12 +1144,8 @@ struct ui_app : ui_window_context, ui_window_session {
         const auto next = std::upper_bound(stops.begin(),stops.end(),position);
         return next == stops.end() ? node.text.size() : *next;
 #else
-        if (position < node.text.size()) {
-            ++position;
-            if (position < node.text.size() && low_surrogate(node.text[position])) {
-                ++position;
-            }
-        }
+        if (position < node.text.size()) ++position;
+        while (position < node.text.size() && !editor_boundary(node.text, position)) ++position;
         return position;
 #endif
     }
@@ -950,9 +1159,8 @@ struct ui_app : ui_window_context, ui_window_session {
         const auto previous = std::lower_bound(stops.begin(),stops.end(),position);
         return previous == stops.begin() ? 0 : *std::prev(previous);
 #else
-        if (position && low_surrogate(node.text[--position]) && position) {
-            --position;
-        }
+        if (position) --position;
+        while (position && !editor_boundary(node.text, position)) --position;
         return position;
 #endif
     }
@@ -1104,6 +1312,7 @@ struct ui_app : ui_window_context, ui_window_session {
                     const auto bar = node.scrollbar;
                     node.offset = (y-bar.top)*node.scroll_limit/std::max(1,bar.bottom-bar.top-1);
                 }
+                if (node.scroll_state) node.scroll_state->origin |= UI_SCROLL_USER;
                 dirty = true;
                 return;
             }
@@ -1201,7 +1410,11 @@ struct ui_app : ui_window_context, ui_window_session {
                 if (position == thumb_start-start && position != 0 && position != travel) return;
                 const double next = position*(horizontal ? node.horizontal_limit : node.scroll_limit)/travel;
                 double& offset = horizontal ? node.horizontal_offset : node.offset;
-                if (offset != next) { offset = next; dirty = true; }
+                if (offset != next) {
+                    offset = next;
+                    if (node.scroll_state) node.scroll_state->origin |= UI_SCROLL_USER;
+                    dirty = true;
+                }
             }
             return;
         }
@@ -1335,6 +1548,9 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void cancel_pointer(int x, int y)
     {
+        pointer_x = x;
+        pointer_y = y;
+        release_pointer(true);
         if (pressed_control || dragged_control) {
             pointer_handled(UI_POINTER_CANCEL, x, y);
             pointer_down_handled = true;
@@ -1478,7 +1694,10 @@ struct ui_app : ui_window_context, ui_window_session {
                     const auto index = selection->first_realized + static_cast<unsigned>(next);
                     invoke(*selection, index, [&] {
                         if (!select_grid_row(*selection, *row, false)) return false;
-                        if (virtual_list) selection->reveal_index = index;
+                        if (virtual_list) {
+                            selection->reveal_index = index;
+                            if (selection->scroll_state) selection->scroll_state->origin |= UI_SCROLL_USER;
+                        }
                         if (focus != selection) assign_focus(row);
                         keyboard_focus = true;
                         return true;
@@ -1576,6 +1795,8 @@ struct ui_app : ui_window_context, ui_window_session {
     void publish_editor_text(ui_node& node)
     {
         node.caret_column.reset();
+        if (node.editable_choice) binding_app_error(this, editable_choice::typed(node));
+        if (node.date_picker) binding_app_error(this, date_picker::typed(node));
         binding_user_changed(node, UI_PROPERTY_TEXT);
         if (node.text_source) {
             update_text_source(*node.text_source, node.text, &node);
@@ -1583,6 +1804,98 @@ struct ui_app : ui_window_context, ui_window_session {
     }
 
     enum class EditKey { left, right, up, down, home, end, remove };
+    bool composing_text() const {
+        return ime_composing || (focus && focus->hosted_editor.composing);
+    }
+
+    // Discrete keys and committed text have separate input channels. Do not
+    // synthesize characters from a key code (IME, dead keys, keyboard layout).
+    bool route_key(unsigned code, unsigned modifiers, bool repeat, ui_result& result) {
+        if (composing_text()) return true;
+        auto* dialog = modal_scope();
+        auto* source = focus && in_scope(focus, dialog) ? focus : dialog ? dialog : root;
+        if (!source || !source->is_enabled() || !source->is_visible()) return false;
+        const auto* initial = focus;
+        return route_event(*source, [&](ui_node* sender, ui_event_phase phase) {
+            if (sender->input_handlers) {
+                const auto handler = sender->input_handlers->keys[phase];
+                if (handler.callback && handler.callback(sender, source, phase, code, modifiers, repeat, handler.context))
+                    return true;
+            }
+            // Never replay the same key on a new recipient.
+            if (closing || focus != initial || composing_text() || !source->is_enabled() || !source->is_visible())
+                return true;
+            if (phase != UI_EVENT_DIRECT) return false;
+            if (source->date_picker && is_editor(source->kind)) {
+                bool confirmed = false;
+                if (date_picker::key(*source, code, modifiers, repeat, result, confirmed)) {
+                    if (confirmed) invoke(*source, 0);
+                    return true;
+                }
+            }
+            if (!modifiers && source->numeric && !source->grid_cell_editor) {
+                if (code == UI_KEY_UP || code == UI_KEY_DOWN) {
+                    result = ui_numeric_box_step(source, code == UI_KEY_UP ? 1 : -1);
+                    // Reaching a bound consumes the arrow without moving focus.
+                    if (result == UI_ERROR_INVALID_ARGUMENT) result = UI_OK;
+                    return true;
+                }
+                if (code == UI_KEY_ENTER || (code == UI_KEY_ESCAPE && source->numeric->dirty)) {
+                    result = ui_numeric_box_finish(source, code == UI_KEY_ENTER);
+                    if (result == UI_OK && code == UI_KEY_ENTER) invoke(*source, 0);
+                    return true;
+                }
+            }
+            if (!modifiers && source->editable_choice && is_editor(source->kind)) {
+                bool confirmed = false;
+                if (editable_choice::key(*source, code, repeat, result, confirmed)) {
+                    if (confirmed) invoke(*source, 0);
+                    return true;
+                }
+            }
+            if (fleck::valid_gesture(code, modifiers) && key_gesture(code, modifiers)) return true;
+            if (code == UI_KEY_ESCAPE && repeat) return true;
+            if (source->grid_cell_editor && (code == UI_KEY_ESCAPE || code == UI_KEY_ENTER)) {
+                result = ui_data_grid_finish_edit(source, code == UI_KEY_ENTER);
+                return true;
+            }
+            if (code == UI_KEY_ESCAPE) {
+                if (native_dock_move || (workspace && workspace->drag.prepared)) return false;
+                return dismiss_overlay();
+            }
+            if (source != focus) return false;
+            if (is_editor(source->kind)) {
+                if (code == 'A' && modifiers == UI_KEY_CTRL) {
+                    result = ui_node_select_all(source);
+                    return true;
+                }
+                if (code >= UI_KEY_LEFT && code <= UI_KEY_DELETE)
+                    return editor_key(static_cast<EditKey>(code - UI_KEY_LEFT),
+                                      (modifiers & UI_KEY_SHIFT) != 0, (modifiers & UI_KEY_CTRL) != 0);
+                if (code == UI_KEY_ENTER && (!source->accepts_return || (modifiers & UI_KEY_CTRL))) {
+                    invoke(*source, 0);
+                    return true;
+                }
+            } else if (code >= UI_KEY_LEFT && code <= UI_KEY_DOWN &&
+                       (command_bar_of(source) || source->kind == UI_SLIDER || source->kind == UI_SPIN_BOX ||
+                        source->kind == UI_DOCUMENT_VIEW || source->kind == UI_SPLIT_VIEW ||
+                        source->kind == UI_COMBO_BOX || source->kind == UI_TAB_ITEM || is_list_item_or_row(source->kind))) {
+                key(false, false, code == UI_KEY_LEFT || code == UI_KEY_UP ? -5 : 5, true, code >= UI_KEY_UP);
+                return true;
+            }
+            return false;
+        });
+    }
+
+    bool native_key_down(unsigned code, unsigned modifiers, bool repeat) {
+        if (!code || composing_text()) return false;
+        const bool grid_commit = focus && (focus->grid_cell_editor || focus->numeric) && code == UI_KEY_ENTER;
+        ui_result status = UI_OK;
+        const bool handled = route_key(code, modifiers, repeat, status);
+        if (status != UI_OK && !(grid_commit && status == UI_ERROR_INVALID_ARGUMENT))
+            binding_app_error(this, status);
+        return handled;
+    }
 
     static bool erase_selection(ui_node& node) {
         const auto [first,last]=node.selection();
@@ -1650,7 +1963,11 @@ struct ui_app : ui_window_context, ui_window_session {
                 }
                 const auto next=text_navigation::move(node.text_stops,{node.caret,node.caret_trailing},dx,dy,
                     node.resolved_font.flow==UI_FLOW_RIGHT_TO_LEFT,key==EditKey::home || key==EditKey::end,preferred_x);
-                if (next) { node.caret=next->index; node.caret_trailing=next->trailing; }
+                if (next
+#ifndef _WIN32
+                    && editor_boundary(node.text, next->index)
+#endif
+                ) { node.caret=next->index; node.caret_trailing=next->trailing; }
                 else if (left || right) { node.caret=left?previous_character(node,node.caret):next_character(node,node.caret); node.caret_trailing=false; }
             }
             node.select_all=false;
@@ -1719,8 +2036,8 @@ struct ui_app : ui_window_context, ui_window_session {
                 erase_selection(node);
             };
             if (character == 1) {
-                node.select_all = true; node.selection_anchor=0; node.anchor_trailing=false; node.caret=node.text.size(); node.caret_trailing=true; node.caret_column.reset();
-                dirty = true;
+                node.set_text_selection(0, node.text.size());
+                reset_caret();
                 return;
             }
             if (character == 3 || character == 24) {
@@ -1946,10 +2263,40 @@ struct ui_app : ui_window_context, ui_window_session {
         }
     }
 
+    bool x11_key_down(XKeyEvent& event, KeySym key)
+    {
+        unsigned code = 0;
+        if (key >= XK_F1 && key <= XK_F24) code = UI_KEY_F1 + unsigned(key - XK_F1);
+        else if (key >= XK_a && key <= XK_z) code = unsigned(key - XK_a) + 'A';
+        else if (key >= 32 && key <= 126) code = unsigned(key);
+        else switch (key) {
+        case XK_Tab: case XK_ISO_Left_Tab: code = UI_KEY_TAB; break;
+        case XK_Return: case XK_KP_Enter: code = UI_KEY_ENTER; break;
+        case XK_Escape: code = UI_KEY_ESCAPE; break;
+        case XK_BackSpace: code = UI_KEY_BACKSPACE; break;
+        case XK_Delete: code = UI_KEY_DELETE; break;
+        case XK_Insert: code = UI_KEY_INSERT; break;
+        case XK_Page_Up: code = UI_KEY_PAGE_UP; break;
+        case XK_Page_Down: code = UI_KEY_PAGE_DOWN; break;
+        case XK_Left: code = UI_KEY_LEFT; break;
+        case XK_Right: code = UI_KEY_RIGHT; break;
+        case XK_Up: code = UI_KEY_UP; break;
+        case XK_Down: code = UI_KEY_DOWN; break;
+        case XK_Home: code = UI_KEY_HOME; break;
+        case XK_End: code = UI_KEY_END; break;
+        }
+        const unsigned modifiers = (event.state & ShiftMask ? UI_KEY_SHIFT : 0) |
+            (event.state & ControlMask ? UI_KEY_CTRL : 0) | (event.state & Mod1Mask ? UI_KEY_ALT : 0);
+        const bool handled = native_key_down(code, modifiers, false);
+        if (event.keycode < 256) consumed_keys.set(event.keycode, handled);
+        return handled;
+    }
+
     void edit_x11(XKeyEvent& event)
     {
         if (!focus || !is_editor(focus->kind) || !focus->is_enabled() || !in_scope(focus,modal_scope()) ||
             std::find(interactive.begin(), interactive.end(), focus) == interactive.end()) {
+            if (event.keycode) x11_key_down(event, XLookupKeysym(&event, 0));
             return;
         }
         auto& node = *focus;
@@ -1972,6 +2319,7 @@ struct ui_app : ui_window_context, ui_window_session {
         const bool commit = first >= ' ' && first != 127 &&
             (lookup == XLookupChars || (lookup == XLookupBoth &&
                 (!event.keycode || first >= 0x80 || size > 1)));
+        if (!commit && x11_key_down(event, key)) return;
         const bool enter = key == XK_Return || key == XK_KP_Enter;
         if (enter) editor_return = true;
         if (key == XK_Escape && (commit || node.grid_cell_editor)) editor_escape = true;
@@ -1991,7 +2339,7 @@ struct ui_app : ui_window_context, ui_window_session {
         try {
             if (!commit && event.state & ControlMask) {
                 if (key == XK_a) {
-                    node.select_all = true;
+                    node.set_text_selection(0, node.text.size());
                     reset_caret();
                 } else if (key == XK_Return) {
                     invoke(node, 0);
@@ -2012,7 +2360,9 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             if (!commit && key == XK_BackSpace) {
                 if (erase_selection(node)) {} else if (node.caret) {
-                    node.text.erase(--node.caret, 1);
+                    const auto previous = previous_character(node, node.caret);
+                    node.text.erase(previous, node.caret - previous);
+                    node.caret = previous;
                 }
             } else {
                 std::wstring text;
@@ -2064,6 +2414,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 const double next = std::clamp(offset + delta, 0.0, limit);
                 if (next != offset) {
                     offset = next;
+                    if (node.scroll_state) node.scroll_state->origin |= UI_SCROLL_USER;
                     dirty = true;
                     return;
                 }
@@ -2150,10 +2501,44 @@ struct ui_app : ui_window_context, ui_window_session {
         const auto next = caption_part(x, y);
         if (chrome_hover != next) { chrome_hover = next; dirty = true; }
     }
+    void request_close(ui_close_reason reason)
+    {
+        if (closing) return;
+        if (dock_window) {
+            // Floating Dock hosts use their own per-item closing contract.
+            if (!workspace || docking::close_window(*workspace, dock_window)) closing = true;
+            if (closing) release_pointer(true);
+            return;
+        }
+        auto& target = *active_session;
+        if (target.pending_close) return;
+        if (target.closing_handler) {
+            // Publish before calling user code so even a nested WM_CLOSE or a
+            // recursive RequestClose cannot begin a second confirmation.
+            if (!++next_close_request) ++next_close_request;
+            target.pending_close = next_close_request;
+            target.deciding_close = true;
+            ++window_callback_depth;
+            auto decision = UI_CLOSE_CANCEL;
+            try {
+                decision = target.closing_handler(&target, reason, target.pending_close, target.closing_context);
+            } catch (...) {
+                // Do not let a callback exception escape a native event loop.
+                binding_app_error(this, UI_ERROR_INVALID_STATE);
+            }
+            --window_callback_depth;
+            target.deciding_close = false;
+            if (decision == UI_CLOSE_DEFER) return;
+            target.pending_close = 0;
+            if (decision != UI_CLOSE_ALLOW) return;
+        }
+        closing = true;
+        release_pointer(true);
+    }
     void caption_action(ui_dock_part part)
     {
         if (part == UI_DOCK_PART_WINDOW_CLOSE) {
-            if (!dock_window || !workspace || docking::close_window(*workspace, dock_window)) { closing = true; }
+            request_close(UI_CLOSE_CAPTION);
         }
 #ifdef _WIN32
         else if (part == UI_DOCK_PART_WINDOW_MINIMIZE) { ShowWindow(window, SW_MINIMIZE); }
@@ -2404,7 +2789,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #ifdef _WIN32
                 // This walk includes the contents of the current floating
                 // window, even when they moved since the previous frame.
-                drop_requested |= node.allow_text_drop || node.drop_handler != nullptr;
+                drop_requested |= node.allow_text_drop || node.drop_handler != nullptr || node.drag_feedback != nullptr;
 #endif
                 update_item_states(node);
                 if (node.items_presenter) node.items_presenter->spacing = node.spacing;
@@ -2623,6 +3008,8 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void close_window()
     {
+        release_pointer(true);
+        if (drop_active) leave_drop(*this,*this);
         gpu.reset();
 #ifdef _WIN32
         if (window) {
@@ -2700,6 +3087,26 @@ ui_window_context& main_window(ui_app& app)
     return app.current == app.main_state.get() ? static_cast<ui_window_context&>(app) : *app.main_state;
 }
 
+void cancel_window_capture(ui_app& app, ui_window_context& context)
+{
+    if (!context.captured_control) return;
+    WindowScope window(app, &context == &app ? app.current : &context);
+    app.release_pointer(true);
+}
+
+template<class Retired>
+void cancel_retired_capture(ui_app& app, Retired retired)
+{
+    const auto clear = [&](ui_window_context& context) {
+        if (context.captured_control && retired(context.captured_control)) cancel_window_capture(app, context);
+    };
+    clear(main_window(app));
+    for (auto& [id, window] : app.dock_windows) {
+        (void)id;
+        clear(window.get() == app.current ? static_cast<ui_window_context&>(app) : *window);
+    }
+}
+
 #ifdef SUNFLECK_MACOS
 bool macos_event(void* user, const macos::Event& event, std::string* output)
 {
@@ -2724,10 +3131,10 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             app.dirty = true;
             return true;
         case Event::close:
-            app.caption_action(UI_DOCK_PART_WINDOW_CLOSE);
+            app.request_close(UI_CLOSE_SYSTEM);
             return true;
         case Event::focus:
-            app.focused = event.value != 0;
+            app.set_window_focus(event.value != 0);
             if (!app.focused) app.dismiss_commands(-1,-1);
             if (!app.focused && app.host_pointer_down) {
                 app.cancel_pointer(app.pointer_x, app.pointer_y);
@@ -2745,6 +3152,10 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             return false;
         }
         const auto x = event.x, y = event.y;
+        if (event.kind == Event::drag) {
+            return deliver_drag(app,static_cast<ui_drag_action>(event.value),x,y,event.drag_kinds,
+                                UI_DROP_EFFECT_COPY,event.payload,event.chosen) == UI_DROP_EFFECT_COPY;
+        }
         if (event.kind == Event::pointer) {
             app.hover(x, y);
             if (event.value == UI_POINTER_DOWN) {
@@ -2756,7 +3167,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
                 if (!app.pointer_handled(UI_POINTER_MOVE, x, y) && app.dragged_control) {
                     app.update_drag_value(*app.dragged_control, x, y);
                 }
-            } else if (std::exchange(app.host_pointer_down, false)) {
+            } else if (std::exchange(app.host_pointer_down, false) || app.captured_control) {
                 auto* pressed = std::exchange(app.pressed_control, nullptr);
                 app.dirty = true;
                 if (!app.end_pointer_event(x, y)) {
@@ -2800,13 +3211,13 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
         const auto key = event.value;
         if (event.kind == Event::key) {
             const auto gesture = key >= 'a' && key <= 'z' ? key - 'a' + 'A' : key;
-            if (fleck::valid_gesture(gesture, event.modifiers) && app.key_gesture(gesture, event.modifiers)) {
+            if (app.native_key_down(gesture == 127 ? UI_KEY_BACKSPACE : gesture, event.modifiers, event.repeat)) {
                 return true;
             }
             const bool shift = (event.modifiers & UI_KEY_SHIFT) != 0;
             const bool control = (event.modifiers & UI_KEY_CTRL) != 0;
             if (editor && gesture == 'A' && control) {
-                editor->select_all = true;
+                editor->set_text_selection(0, editor->text.size());
                 app.reset_caret();
                 return true;
             }
@@ -3275,6 +3686,11 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         throw std::range_error("Invalid initial value for component");
     }
     node->text = decode_ui_text(element.text.c_str());
+    if (element.properties.contains(".NumericBox")) {
+        ui_numeric_options options{};
+        if (!numeric_box::configure(element.properties, options) || ui_numeric_box_configure(node.get(), &options) != UI_OK)
+            throw std::range_error("Invalid NumericBox settings or initial value");
+    }
     node->caret = node->text.size();
     node->value = element.has_value ? element.value : node->kind == UI_SPLIT_VIEW || node->kind == UI_DOCK_SPLIT ? 50 : 0;
     if (node->kind == UI_SLIDER) {
@@ -3379,6 +3795,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             if (auto it = element.properties.find(".ColumnWidthResource"+suffix); it != element.properties.end()) column.width_resource = it->second;
             column.write_width = element.properties.contains(".ColumnWriteWidth"+suffix);
             column.one_time = element.properties.contains(".ColumnOneTime"+suffix);
+            column.explicit_update = element.properties.contains(".ColumnExplicit"+suffix);
             column.editable = !column.one_time && !element.properties.contains(".ColumnReadOnly"+suffix);
             node->table->columns.push_back(std::move(column));
         }
@@ -3449,6 +3866,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             continue;
         }
         if (name==".CurrencySync") { node->sync_currency=text=="true"; continue; }
+        if (name==".NumericBox" || name.starts_with(".Numeric.")) continue;
         if (name==".BindingGroup") { node->binding_group=text; continue; }
         if (name.starts_with(".Priority.")) { node->binding_priorities.emplace(name.substr(10),text); continue; }
         if (name.starts_with(".Conversion.")) {
@@ -3772,33 +4190,141 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     return result;
 }
 
-#if defined(_WIN32) || defined(SUNFLECK_X11)
-static bool deliver_drop(ui_app& app, int x, int y, ui_drop_kind kind, const ui_drop_data* data)
+constexpr uint32_t drop_formats = UI_DROP_TEXT | UI_DROP_FILES | UI_DROP_OBJECT;
+constexpr uint32_t drop_effects = UI_DROP_EFFECT_COPY | UI_DROP_EFFECT_MOVE | UI_DROP_EFFECT_LINK;
+
+struct DropDispatch {
+    ui_app& app;
+    bool previous;
+    explicit DropDispatch(ui_app& owner) : app(owner), previous(std::exchange(app.dispatching,true)) {
+        app.notifying_drop = true;
+    }
+    ~DropDispatch() { app.notifying_drop = false; app.dispatching = previous; }
+};
+
+// A virtualized row can be retired and its memory reused between two messages.
+// Keep only its stable node ID in the window, never a borrowed callback or payload.
+ui_node* drag_node(ui_app& app, uint64_t id)
 {
-    if (app.closing || app.drawing || (data && kind==UI_DROP_OBJECT && data->owner!=&app)) return false;
-    const auto& candidates=app.track_drop_targets ? app.debug_paint_order : app.interactive;
-    for(auto it=candidates.rbegin();it!=candidates.rend();++it) {
-        auto* hit=*it;
-        if (!app.hit_allowed(hit,x,y) || !app.contains(hit->visible,x,y)) continue;
-        for(auto* n=hit;n;n=n->inheritance_parent()) {
-            if (kind==UI_DROP_TEXT && n->allow_text_drop && !n->drop_handler) {
-                if(data) {
-                    app.replace_node_text(*n,utf8_text::decode(data->text));
-                    app.publish_editor_text(*n);
+    if (id) for (const auto& node : app.nodes) if (node->debug_id == id) return node.get();
+    return nullptr;
+}
+
+void leave_drop(ui_app& app, ui_window_context& view, bool end)
+{
+    if (end) view.drop_active = false;
+    if (app.notifying_drop) return;
+    const auto last = std::exchange(view.drop_hover,{});
+    if (!last.target) return;
+    auto* node = drag_node(app,last.target);
+    if (!node || !(node->feedback_kinds & last.kind)) return;
+    DropDispatch guard(app);
+    try {
+        node->drag_feedback(node,UI_DRAG_LEAVE,last.kind,last.x,last.y,last.allowed,nullptr,node->feedback_context);
+    } catch (...) { binding_app_error(&app, UI_ERROR_INVALID_STATE); }
+}
+
+ui_node* drop_hit(ui_app& app, int x, int y, uint32_t kinds, ui_drop_kind& chosen)
+{
+    const auto& candidates = app.track_drop_targets ? app.debug_paint_order : app.interactive;
+    for (auto it = candidates.rbegin(); it != candidates.rend(); ++it) {
+        auto* hit = *it;
+        if (!app.hit_allowed(hit,x,y) || !app.contains(hit->visible,x,y) || !app.owns_input(hit)) continue;
+        // Negotiate the format once. Probing multiple native clipboard formats
+        // must not emit an enter/leave pair for every format on every move.
+        for (auto kind : {UI_DROP_OBJECT,UI_DROP_FILES,UI_DROP_TEXT}) {
+            if (!(kinds & kind)) continue;
+            for (auto* node = hit; node; node = node->inheritance_parent()) {
+                if ((node->feedback_kinds & kind) || (node->drop_kinds & kind) ||
+                    (kind == UI_DROP_TEXT && node->allow_text_drop && !node->drop_handler)) {
+                    chosen = kind;
+                    return node;
                 }
-                return true;
-            }
-            if (n->drop_handler && (n->drop_kinds & kind)) {
-                if (!data) return true;
-                struct Restore {bool& flag; bool previous; ~Restore(){flag=previous;}} restore{app.dispatching,std::exchange(app.dispatching,true)};
-                return n->drop_handler(n,data,n->drop_context)!=0;
             }
         }
         break;
     }
-    return false;
+    return nullptr;
 }
-#endif
+
+ui_drop_effect deliver_drag(ui_app& app, ui_drag_action action, int x, int y, uint32_t kinds,
+                            uint32_t allowed, const ui_drop_data* data, ui_drop_kind* chosen)
+{
+    if (chosen) *chosen = {};
+    if (app.notifying_drop) return UI_DROP_EFFECT_NONE;
+    if (action == UI_DRAG_LEAVE || app.closing || app.drawing ||
+        (data && data->kind == UI_DROP_OBJECT && data->owner != &app)) {
+        leave_drop(app,app);
+        return UI_DROP_EFFECT_NONE;
+    }
+    if (action == UI_DRAG_ENTER) {
+        leave_drop(app,app);
+        app.drop_active = true;
+    }
+    if (!app.drop_active) return UI_DROP_EFFECT_NONE;
+    const bool final = action == UI_DRAG_DROP;
+    ui_drop_kind kind{};
+    auto* node = drop_hit(app,x,y,kinds,kind);
+    if (!node) {
+        leave_drop(app,app,final);
+        return UI_DROP_EFFECT_NONE;
+    }
+    const auto id = node->debug_id;
+    auto& hover = app.drop_hover;
+    const bool entered = hover.target != id || hover.kind != kind;
+    if (entered && hover.target) {
+        leave_drop(app,app,false);
+        node = drag_node(app,id);
+        if (!node || !app.drop_active || !node->accepts_input() || !app.owns_input(node)) {
+            if (final) leave_drop(app,app);
+            return UI_DROP_EFFECT_NONE;
+        }
+    }
+    if (chosen) *chosen = kind;
+    allowed &= drop_effects;
+    const bool feedback = (node->feedback_kinds & kind) != 0;
+    const bool paste = kind == UI_DROP_TEXT && node->allow_text_drop && !node->drop_handler;
+    if (!feedback || paste) allowed &= UI_DROP_EFFECT_COPY;
+    auto notify = [&](ui_drag_action stage, const ui_drop_data* payload) {
+        if (!feedback) return allowed ? UI_DROP_EFFECT_COPY : UI_DROP_EFFECT_NONE;
+        DropDispatch guard(app);
+        auto result = node->drag_feedback(node,stage,kind,x,y,allowed,payload,node->feedback_context);
+        if (result != UI_DROP_EFFECT_COPY && result != UI_DROP_EFFECT_MOVE && result != UI_DROP_EFFECT_LINK)
+            return UI_DROP_EFFECT_NONE;
+        return (allowed & result) ? result : UI_DROP_EFFECT_NONE;
+    };
+    if (!final || entered || hover.x != x || hover.y != y || hover.allowed != allowed) {
+        hover = {id,kind,x,y,allowed};
+        const auto effect = notify(entered ? UI_DRAG_ENTER : UI_DRAG_MOVE,nullptr);
+        if (feedback) node = drag_node(app,id);
+        if (!app.drop_active || app.closing || !node || !node->accepts_input() || !app.owns_input(node)) {
+            leave_drop(app,app,final || app.closing);
+            return UI_DROP_EFFECT_NONE;
+        }
+        hover.effect = effect;
+    }
+    if (!final) return hover.effect;
+    if (!data || data->kind != kind || !hover.effect) {
+        leave_drop(app,app);
+        return UI_DROP_EFFECT_NONE;
+    }
+    // DROP and LEAVE are mutually exclusive terminal events.
+    app.drop_active = false;
+    hover = {};
+    const bool legacy = (node->drop_kinds & kind) != 0;
+    const auto effect = notify(UI_DRAG_DROP,data);
+    if (!effect || (!legacy && !paste)) return effect;
+    if (feedback) node = drag_node(app,id);
+    if (!node || !node->accepts_input() || !app.owns_input(node)) return UI_DROP_EFFECT_NONE;
+    if (node->drop_kinds & kind) {
+        DropDispatch guard(app);
+        if (!node->drop_handler(node,data,node->drop_context)) return UI_DROP_EFFECT_NONE;
+    } else if (paste) {
+        app.replace_node_text(*node,utf8_text::decode(data->text));
+        app.publish_editor_text(*node);
+    }
+    return effect;
+}
 
 #ifdef SUNFLECK_ATSPI
 static bool x11_accessible_action(void* raw, uint64_t id, x11_accessibility::Action action)
@@ -3881,12 +4407,13 @@ static void update_x11_accessibility(ui_app& app)
 #endif
 
 #ifdef _WIN32
-static bool receive_drop(void* owner, POINT p, ui_drop_kind kind, const ui_drop_data* data)
+static ui_drop_effect receive_drop(void* owner, POINT p, ui_drag_action action, uint32_t kinds,
+                                   uint32_t allowed, const ui_drop_data* data, ui_drop_kind* chosen)
 {
     auto* context = static_cast<ui_window_context*>(owner);
     auto& app = *context->application;
     WindowScope scope(app, context);
-    return deliver_drop(app, p.x, p.y, kind, data);
+    return deliver_drag(app, action, p.x, p.y, kinds, allowed, data, chosen);
 }
 
 // OLE registration is per HWND. Most windows never accept drops. Avoid
@@ -3906,7 +4433,7 @@ static void register_drop_targets(ui_app& app)
     // Only committed nodes in this window count. An aborted Fleck refresh
     // or a handler in another window must not initialize OLE here.
     for (const auto& node : app.nodes) {
-        if ((node->allow_text_drop || node->drop_handler) && app.owns_input(node.get())) {
+        if ((node->allow_text_drop || node->drop_handler || node->drag_feedback) && app.owns_input(node.get())) {
             ensure_drop_registration(app);
             return;
         }
@@ -4039,6 +4566,46 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     return S_OK;
 }
 
+// TranslateMessage normally enqueues a WM_CHAR before dispatch. For our own
+// windows wait for the key route so a consumed character cannot edit the box.
+struct KeyTranslation {
+    HWND window;
+    WPARAM key;
+    bool consumed = false;
+};
+static thread_local KeyTranslation* pending_translation = nullptr;
+
+static unsigned windows_key_code(unsigned vk)
+{
+    if (vk >= VK_F1 && vk <= VK_F24) return UI_KEY_F1 + vk - VK_F1;
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return '0' + vk - VK_NUMPAD0;
+    switch (vk) {
+    case VK_LEFT: return UI_KEY_LEFT;
+    case VK_RIGHT: return UI_KEY_RIGHT;
+    case VK_UP: return UI_KEY_UP;
+    case VK_DOWN: return UI_KEY_DOWN;
+    case VK_HOME: return UI_KEY_HOME;
+    case VK_END: return UI_KEY_END;
+    case VK_DELETE: return UI_KEY_DELETE;
+    case VK_INSERT: return UI_KEY_INSERT;
+    case VK_PRIOR: return UI_KEY_PAGE_UP;
+    case VK_NEXT: return UI_KEY_PAGE_DOWN;
+    case VK_BACK: case VK_TAB: case VK_RETURN: case VK_ESCAPE: case VK_SPACE: return vk;
+    default:
+        if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return vk;
+        const auto ch = MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR);
+        return ch >= 32 && ch <= 126 ? ch : 0;
+    }
+}
+
+// The API and WM_GETMINMAXINFO share one client-to-frame conversion.
+SIZE window_extent(bool custom, int width, int height, unsigned dpi)
+{
+    RECT bounds{0, 0, width, height};
+    if (!custom) AdjustWindowRectExForDpi(&bounds, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    return {bounds.right - bounds.left, bounds.bottom - bounds.top};
+}
+
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
     if (message == WM_NCCREATE) {
@@ -4051,6 +4618,18 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     }
     auto* app = context->application;
     WindowScope scope(*app, context);
+    // A peer's message pump may still dispatch our queued input between
+    // ALLOW and DestroyWindow. Keep system, COM and teardown messages flowing.
+    // DEFER intentionally leaves the window editable.
+    if (app->closing || main_window(*app).closing) {
+        if ((message >= WM_KEYFIRST && message <= WM_KEYLAST) ||
+            (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
+            message == WM_IME_STARTCOMPOSITION || message == WM_IME_COMPOSITION ||
+            message == WM_IME_ENDCOMPOSITION || message == WM_IME_CHAR ||
+            message == WM_IME_KEYDOWN || message == WM_IME_KEYUP ||
+            message == WM_CONTEXTMENU || message == WM_PASTE || message == WM_CUT ||
+            message == WM_CLEAR || message == WM_UNDO) return 0;
+    }
     if (app->debug_picking) {
         const int x = static_cast<short>(LOWORD(lparam)), y = static_cast<short>(HIWORD(lparam));
         switch (message) {
@@ -4131,18 +4710,27 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             return app->caption_part(point.x, point.y) == UI_DOCK_PART_WINDOW_TITLE ? HTCAPTION : HTCLIENT;
         }
         return DefWindowProcW(window, message, wparam, lparam);
-    case WM_GETMINMAXINFO:
+    case WM_GETMINMAXINFO: {
+        auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
         if (app->workspace) {
-            auto* limits = reinterpret_cast<MINMAXINFO*>(lparam);
             MONITORINFO monitor{sizeof(monitor)};
             if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor)) {
                 limits->ptMaxPosition = {monitor.rcWork.left - monitor.rcMonitor.left, monitor.rcWork.top - monitor.rcMonitor.top};
                 limits->ptMaxSize = {monitor.rcWork.right - monitor.rcWork.left, monitor.rcWork.bottom - monitor.rcWork.top};
             }
             limits->ptMinTrackSize = {MulDiv(200, app->dpi, 96), MulDiv(120, app->dpi, 96)};
-            return 0;
+        } else {
+            DefWindowProcW(window, message, wparam, lparam);
         }
-        return DefWindowProcW(window, message, wparam, lparam);
+        if (app->minimum_width) {
+            const auto dpi = GetDpiForWindow(window);
+            const auto minimum = window_extent(app->workspace != nullptr,
+                MulDiv(app->minimum_width, dpi, 96), MulDiv(app->minimum_height, dpi, 96), dpi);
+            limits->ptMinTrackSize.x = std::max(limits->ptMinTrackSize.x, minimum.cx);
+            limits->ptMinTrackSize.y = std::max(limits->ptMinTrackSize.y, minimum.cy);
+        }
+        return 0;
+    }
     case WM_NCLBUTTONDOWN:
         if (wparam == HTCAPTION && app->dock_window && app->workspace) {
             POINT point{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
@@ -4165,7 +4753,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         return DefWindowProcW(window, message, wparam, lparam);
     case WM_CLOSE:
-        if (!app->dock_window || !app->workspace || docking::close_window(*app->workspace, app->dock_window)) { app->closing = true; }
+        app->request_close(UI_CLOSE_SYSTEM);
         return 0;
     case WM_SIZE:
         app->maximized = wparam == SIZE_MAXIMIZED;
@@ -4198,6 +4786,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_LBUTTONDOWN: {
         const int x = static_cast<short>(LOWORD(lparam));
         const int y = static_cast<short>(HIWORD(lparam));
+        if (app->captured_control) { app->begin_drag(x, y); return 0; }
         const auto part = app->caption_part(x, y);
         if (part >= UI_DOCK_PART_WINDOW_MINIMIZE && part <= UI_DOCK_PART_WINDOW_CLOSE) {
             app->chrome_pressed = part; app->caption_hover(x, y); app->dirty = true; SetCapture(window); return 0;
@@ -4219,6 +4808,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_MOUSEMOVE: {
         const int x = static_cast<short>(LOWORD(lparam));
         const int y = static_cast<short>(HIWORD(lparam));
+        if (app->captured_control) { app->pointer_handled(UI_POINTER_MOVE, x, y); return 0; }
         if (app->native_dock_move && app->workspace) {
             POINT point{x, y}; ClientToScreen(window, &point);
             SetWindowPos(window, nullptr, point.x - app->native_grab.x, point.y - app->native_grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -4268,6 +4858,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         return 0;
     case WM_CAPTURECHANGED:
+        if (app->changing_capture) return 0;
         app->chrome_pressed = UI_DOCK_PART_COUNT;
         if (app->native_dock_move) {
             app->native_dock_move = false;
@@ -4314,51 +4905,59 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         return 0;
     }
+    case WM_ACTIVATE:
+        if (LOWORD(wparam) == WA_INACTIVE) app->release_pointer(true);
+        return DefWindowProcW(window, message, wparam, lparam);
     case WM_SETFOCUS:
-        app->focused = true;
+        app->set_window_focus(true);
         app->reset_caret();
         return 0;
     case WM_KILLFOCUS:
         app->dismiss_commands(-1,-1);
         app->ime_composing = false;
         app->editor_return = app->editor_escape = false;
-        app->focused = false;
+        app->set_window_focus(false);
         app->dirty = true;
         app->place_ime();
         return 0;
     case WM_SYSKEYDOWN:
     case WM_KEYDOWN:
-        if (app->focused) {
+        if (app->focused && wparam < 256) {
             const unsigned modifiers = (GetKeyState(VK_CONTROL)<0 ? UI_KEY_CTRL : 0) |
                 (GetKeyState(VK_SHIFT)<0 ? UI_KEY_SHIFT : 0) | (GetKeyState(VK_MENU)<0 ? UI_KEY_ALT : 0);
-            unsigned key = unsigned(wparam);
-            if (key >= VK_F1 && key <= VK_F24) key = UI_KEY_F1 + key - VK_F1;
-            else if (!((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9'))) key = 0;
-            if (fleck::valid_gesture(key, modifiers) && app->key_gesture(key,modifiers)) return 0;
-        }
-        if (message == WM_SYSKEYDOWN) return DefWindowProcW(window,message,wparam,lparam);
-        switch (wparam) {
-        case VK_RETURN: case VK_ESCAPE:
-            if (wparam == VK_RETURN && !(lparam & (1L << 30))) {
-                app->editor_return = app->focus && is_editor(app->focus->kind);
+            const bool repeat = (lparam & (1L << 30)) != 0;
+            if (!repeat) app->consumed_keys.reset(wparam);
+            if (app->composing_text() || wparam == VK_PROCESSKEY) {
+                // A candidate may commit before key-up. Keep its release out
+                // of default activation, navigation and overlay dismissal.
+                app->consumed_keys.set(wparam);
+                if (wparam == VK_PROCESSKEY) {
+                    const auto original = ImmGetVirtualKey(window);
+                    if (original < 256) app->consumed_keys.set(original);
+                }
+                return DefWindowProcW(window, message, wparam, lparam);
             }
-            if (app->focus && app->focus->grid_cell_editor && app->in_scope(app->focus,app->modal_scope())) {
-                (wparam == VK_RETURN ? app->editor_return : app->editor_escape) = true;
-                if (app->ime_composing) return DefWindowProcW(window,message,wparam,lparam);
-                binding_app_error(app,ui_data_grid_finish_edit(app->focus,wparam==VK_RETURN));
+            if (app->native_key_down(windows_key_code(static_cast<unsigned>(wparam)), modifiers, repeat)) {
+                app->consumed_keys.set(wparam);
+                if (pending_translation && pending_translation->window == window && pending_translation->key == wparam)
+                    pending_translation->consumed = true;
                 return 0;
             }
-            break;
-        case VK_LEFT: if (app->editor_key(ui_app::EditKey::left,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_CONTROL)<0)) { return 0; } break;
-        case VK_RIGHT: if (app->editor_key(ui_app::EditKey::right,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_CONTROL)<0)) { return 0; } break;
-        case VK_UP: if (app->editor_key(ui_app::EditKey::up,GetKeyState(VK_SHIFT)<0)) { return 0; } break;
-        case VK_DOWN: if (app->editor_key(ui_app::EditKey::down,GetKeyState(VK_SHIFT)<0)) { return 0; } break;
-        case VK_HOME: if (app->editor_key(ui_app::EditKey::home,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_CONTROL)<0)) { return 0; } break;
-        case VK_END: if (app->editor_key(ui_app::EditKey::end,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_CONTROL)<0)) { return 0; } break;
-        case VK_DELETE: if (app->editor_key(ui_app::EditKey::remove,GetKeyState(VK_SHIFT)<0,GetKeyState(VK_CONTROL)<0)) { return 0; } break;
+            if (wparam == VK_RETURN && !repeat) app->editor_return = app->focus && is_editor(app->focus->kind);
+        }
+        return DefWindowProcW(window, message, wparam, lparam);
+    case WM_SYSKEYUP:
+        if (wparam < 256 && app->consumed_keys.test(wparam)) {
+            app->consumed_keys.reset(wparam);
+            return 0;
         }
         return DefWindowProcW(window, message, wparam, lparam);
     case WM_KEYUP:
+        if (wparam < 256 && app->consumed_keys.test(wparam)) {
+            app->consumed_keys.reset(wparam);
+            if (wparam == VK_RETURN) app->editor_return = false;
+            return 0;
+        }
         if (app->focused) {
             if ((wparam == VK_RETURN && std::exchange(app->editor_return,false)) ||
                 (wparam == VK_ESCAPE && std::exchange(app->editor_escape,false))) return 0;
@@ -4382,6 +4981,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         return 0;
     case WM_CHAR:
+        if (wparam == '\r' && app->consumed_keys.test(VK_RETURN)) return 0;
         if (app->focus && is_editor(app->focus->kind)) {
             app->edit(window, static_cast<wchar_t>(wparam));
             return 0;
@@ -4949,7 +5549,15 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                     next.action = existing.action;
                     next.context = existing.context;
                     next.activation_handlers = existing.activation_handlers;
+                    if (existing.input_handlers)
+                        next.input_handlers = std::make_unique<ui_node::InputHandlers>(*existing.input_handlers);
                     next.pointer_handlers = existing.pointer_handlers;
+                    next.drop_handler = existing.drop_handler;
+                    next.drop_context = existing.drop_context;
+                    next.drop_kinds = existing.drop_kinds;
+                    next.drag_feedback = existing.drag_feedback;
+                    next.feedback_context = existing.feedback_context;
+                    next.feedback_kinds = existing.feedback_kinds;
                     next.command_bindings = existing.command_bindings;
                     for (const auto& [gesture, binding] : existing.input_bindings)
                         if (binding.local) next.input_bindings.insert_or_assign(gesture, binding);
@@ -4985,6 +5593,12 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 }
             }
             static_assert(std::is_nothrow_move_assignable_v<ui_node>);
+            if (app->drop_active) leave_drop(*app,*app);
+            for (auto& [id, window] : app->dock_windows) {
+                (void)id;
+                if (window->drop_active) leave_drop(*app,*window);
+            }
+            cancel_retired_capture(*app, retired);
             for (auto& node : app->nodes) {
                 if (retired(node->anchor)) { node->anchor = nullptr; }
             }
@@ -5368,6 +5982,7 @@ ui_result ui_app_discard_fleck_page(ui_app* app, ui_node* root)
     if (page->exported_model) {
         if (const auto status = ui_model_destroy(page->exported_model); status != UI_OK) { return status; }
     }
+    cancel_retired_capture(*app, owns);
     page->workspace.reset();
     for (auto& node : app->nodes) {
         if (owns(node->anchor)) { node->anchor = nullptr; }
@@ -5431,7 +6046,60 @@ ui_result ui_app_set_window_options(ui_app* app, const char* title, uint32_t wid
     }
 }
 
-ui_result ui_app_open_window(ui_app* app)
+#ifdef _WIN32
+namespace {
+struct PhysicalWindowCoordinates {
+    DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    ~PhysicalWindowCoordinates() { if (previous) SetThreadDpiAwarenessContext(previous); }
+};
+
+ui_result read_window_state(HWND hwnd, ui_window_state& state)
+{
+    PhysicalWindowCoordinates physical;
+    RECT bounds{}, client{};
+    if (!GetWindowRect(hwnd, &bounds) || !GetClientRect(hwnd, &client)) return UI_ERROR_PLATFORM;
+    state = {sizeof(state), 1, bounds.left, bounds.top,
+        static_cast<uint32_t>(client.right), static_cast<uint32_t>(client.bottom),
+        GetDpiForWindow(hwnd), IsWindowVisible(hwnd) ? 1u : 0u, GetActiveWindow() == hwnd ? 1u : 0u,
+        IsIconic(hwnd) ? UI_WINDOW_MINIMIZED : IsZoomed(hwnd) ? UI_WINDOW_MAXIMIZED : UI_WINDOW_NORMAL};
+    return UI_OK;
+}
+
+// Deliver consistent snapshots outside Win32 callbacks. One OS operation can
+// send WM_MOVE, WM_SIZE and WM_DPICHANGED recursively, in varying orders.
+void notify_window_state(ui_app& app, uint32_t changes = 0)
+{
+    if (app.dock_window || app.headless || app.notifying_state) return;
+    auto& prior = app.last_state;
+    ui_window_state next{};
+    if (changes == UI_WINDOW_CLOSED) {
+        next = prior;
+        next.visible = next.active = 0;
+    } else {
+        if (!app.window || app.closing || read_window_state(app.window, next) != UI_OK) return;
+        if (next.visible && !std::exchange(app.first_show, true)) changes |= UI_WINDOW_FIRST_SHOWN;
+        if (prior.version) {
+            if (prior.x != next.x || prior.y != next.y) changes |= UI_WINDOW_MOVED;
+            if (prior.client_width != next.client_width || prior.client_height != next.client_height) changes |= UI_WINDOW_RESIZED;
+            if (prior.dpi != next.dpi) changes |= UI_WINDOW_DPI_CHANGED;
+            if (prior.visible != next.visible) changes |= UI_WINDOW_VISIBILITY_CHANGED;
+            if (prior.active != next.active) changes |= UI_WINDOW_ACTIVATION_CHANGED;
+            if (prior.display != next.display) changes |= UI_WINDOW_DISPLAY_CHANGED;
+        }
+    }
+    prior = next;
+    if (!changes || !app.state_handler) return;
+    app.notifying_state = true;
+    ++app.window_callback_depth;
+    try { app.state_handler(app.active_session, changes, &next, app.state_context); }
+    catch (...) { binding_app_error(&app, UI_ERROR_INVALID_STATE); }
+    --app.window_callback_depth;
+    app.notifying_state = false;
+}
+}
+#endif
+
+static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
 {
     if (const auto status = check(app); status != UI_OK) {
         return status;
@@ -5452,14 +6120,22 @@ ui_result ui_app_open_window(ui_app* app)
         }
         const auto previous_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         RECT bounds{0, 0, 480, 320};
+        const auto dpi = GetDpiForSystem();
         if (app->configured_window) {
-            const auto dpi = GetDpiForSystem();
             bounds.right = MulDiv(app->width, dpi, 96);
             bounds.bottom = MulDiv(app->height, dpi, 96);
             if (!app->workspace) { AdjustWindowRectExForDpi(&bounds, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi); }
         }
+        auto width = bounds.right - bounds.left;
+        auto height = bounds.bottom - bounds.top;
+        if (app->minimum_width) {
+            const auto minimum = window_extent(app->workspace != nullptr,
+                MulDiv(app->minimum_width, dpi, 96), MulDiv(app->minimum_height, dpi, 96), dpi);
+            width = std::max(width, minimum.cx);
+            height = std::max(height, minimum.cy);
+        }
         app->window = CreateWindowExW(0, window_class.lpszClassName, app->window_title.c_str(),
-            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top,
+            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, width, height,
             nullptr, nullptr, instance, app->current);
         if (previous_dpi) {
             SetThreadDpiAwarenessContext(previous_dpi);
@@ -5470,7 +6146,11 @@ ui_result ui_app_open_window(ui_app* app)
         register_drop_targets(*app);
         app->dpi = GetDpiForWindow(app->window);
         app->sync_window_frame();
-        ShowWindow(app->window, SW_SHOW);
+        RECT client{};
+        if (GetClientRect(app->window, &client)) {
+            app->width = client.right;
+            app->height = client.bottom;
+        }
 #elif defined(SUNFLECK_X11)
         app->display = XOpenDisplay(nullptr);
         if (!app->display) {
@@ -5637,11 +6317,270 @@ ui_result ui_app_open_window(ui_app* app)
         }
     }
     app->opened = true;
+#ifdef _WIN32
+    if (app->window) {
+        notify_window_state(*app, UI_WINDOW_CREATED);
+        if (show && !app->closing) {
+            ShowWindow(app->window, SW_SHOW);
+            notify_window_state(*app);
+        }
+    }
+#endif
 #ifdef SUNFLECK_MACOS
     if (app->window) {
         app->window->show();
     }
 #endif
+    return UI_OK;
+}
+
+ui_result ui_app_open_window(ui_app* app)
+{
+    return open_window(app, true);
+}
+
+namespace {
+ui_result native_window_access(ui_window* window)
+{
+    if (!window) return UI_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check(window->owner); status != UI_OK) return status;
+#ifdef _WIN32
+    return window->owner->headless ? UI_ERROR_UNSUPPORTED : UI_OK;
+#else
+    return UI_ERROR_UNSUPPORTED;
+#endif
+}
+
+#ifdef _WIN32
+ui_window_context& native_window_context(ui_window& window)
+{
+    return window.owner->active_session == &window ? main_window(*window.owner) : *window.main_state;
+}
+
+ui_result size_native_client(ui_app& app, uint32_t width, uint32_t height)
+{
+    const auto dpi = GetDpiForWindow(app.window);
+    width = std::max(width, static_cast<uint32_t>(MulDiv(app.minimum_width, dpi, 96)));
+    height = std::max(height, static_cast<uint32_t>(MulDiv(app.minimum_height, dpi, 96)));
+    if (!resource_limits::dimensions(width, height)) return UI_ERROR_INVALID_ARGUMENT;
+    const auto size = window_extent(app.workspace != nullptr, width, height, dpi);
+    return SetWindowPos(app.window, nullptr, 0, 0, size.cx, size.cy, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE)
+        ? UI_OK : UI_ERROR_PLATFORM;
+}
+#endif
+
+enum class WindowOperation { create, show, move, resize, minimum, activate, display };
+ui_result change_native_window(ui_window* window, [[maybe_unused]] WindowOperation action,
+                               [[maybe_unused]] int64_t first = 0, [[maybe_unused]] int64_t second = 0)
+{
+    if (auto status = native_window_access(window); status != UI_OK) return status;
+#ifdef _WIN32
+    auto& app = *window->owner;
+    if (app.active_session != window && (app.window_callback_depth || (app.dispatching && !app.in_post)))
+        return UI_ERROR_INVALID_STATE;
+    SessionScope session(app, window);
+    WindowScope view(app, app.main_state.get());
+    if (app.closing || app.ended || app.notifying_state) return UI_ERROR_INVALID_STATE;
+    if (!app.opened && action != WindowOperation::create && action != WindowOperation::minimum)
+        return UI_ERROR_INVALID_STATE;
+    struct NativeCall {
+        ui_app& app;
+        ~NativeCall() { --app.window_callback_depth; }
+    } guard{app};
+    ++app.window_callback_depth;
+    PhysicalWindowCoordinates physical;
+    switch (action) {
+    case WindowOperation::create:
+        return open_window(&app, false);
+    case WindowOperation::minimum: {
+        const auto width = static_cast<uint32_t>(first), height = static_cast<uint32_t>(second);
+        if ((width || height) && !resource_limits::dimensions(width, height)) return UI_ERROR_INVALID_ARGUMENT;
+        const auto old_width = std::exchange(app.minimum_width, width);
+        const auto old_height = std::exchange(app.minimum_height, height);
+        if (!width || !app.opened || IsZoomed(app.window) || IsIconic(app.window)) return UI_OK;
+        if (auto status = size_native_client(app, app.width, app.height); status != UI_OK) {
+            app.minimum_width = old_width;
+            app.minimum_height = old_height;
+            return status;
+        }
+        break;
+    }
+    case WindowOperation::show:
+        if (!IsWindowVisible(app.window)) ShowWindow(app.window, SW_SHOW);
+        break;
+    case WindowOperation::move:
+        if (IsZoomed(app.window) || IsIconic(app.window)) return UI_ERROR_INVALID_STATE;
+        if (!SetWindowPos(app.window, nullptr, static_cast<int>(first), static_cast<int>(second), 0, 0,
+                          SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER)) return UI_ERROR_PLATFORM;
+        break;
+    case WindowOperation::resize: {
+        if (IsZoomed(app.window) || IsIconic(app.window)) return UI_ERROR_INVALID_STATE;
+        const auto width = static_cast<uint32_t>(first), height = static_cast<uint32_t>(second);
+        if (!resource_limits::dimensions(width, height)) return UI_ERROR_INVALID_ARGUMENT;
+        if (auto status = size_native_client(app, width, height); status != UI_OK) return status;
+        break;
+    }
+    case WindowOperation::activate:
+        if (!IsWindowVisible(app.window)) return UI_ERROR_INVALID_STATE;
+        if (IsIconic(app.window)) ShowWindow(app.window, SW_RESTORE);
+        SetActiveWindow(app.window);
+        if (GetActiveWindow() != app.window) return UI_ERROR_PLATFORM;
+        break;
+    case WindowOperation::display:
+        if (first < UI_WINDOW_NORMAL || first > UI_WINDOW_MINIMIZED) return UI_ERROR_INVALID_ARGUMENT;
+        if (!IsWindowVisible(app.window)) return UI_ERROR_INVALID_STATE;
+        ShowWindow(app.window, first == UI_WINDOW_MAXIMIZED ? SW_MAXIMIZE :
+                              first == UI_WINDOW_MINIMIZED ? SW_MINIMIZE : SW_RESTORE);
+        break;
+    }
+    notify_window_state(app);
+    return UI_OK;
+#else
+    return UI_ERROR_UNSUPPORTED;
+#endif
+}
+}
+
+ui_result ui_window_get_native_handle(ui_window* window, void** handle)
+{
+    if (!handle) return UI_ERROR_INVALID_ARGUMENT;
+    *handle = nullptr;
+    const auto status = native_window_access(window);
+#ifdef _WIN32
+    if (status != UI_OK) return status;
+    auto& target = native_window_context(*window);
+    if (!target.opened || target.closing || !target.window) return UI_ERROR_INVALID_STATE;
+    *handle = target.window;
+#endif
+    return status;
+}
+
+ui_result ui_window_get_state(ui_window* window, ui_window_state* state)
+{
+    if (!state || state->struct_size < sizeof(ui_window_state) || state->version != 1) return UI_ERROR_INVALID_ARGUMENT;
+    void* handle = nullptr;
+    const auto status = ui_window_get_native_handle(window, &handle);
+#ifdef _WIN32
+    if (status == UI_OK) return read_window_state(static_cast<HWND>(handle), *state);
+#endif
+    return status;
+}
+
+ui_result ui_window_set_state_handler(ui_window* window, [[maybe_unused]] ui_window_state_handler handler,
+                                      [[maybe_unused]] void* context)
+{
+    const auto status = native_window_access(window);
+#ifdef _WIN32
+    if (status != UI_OK) return status;
+    auto& target = native_window_context(*window);
+    if (target.notifying_state || target.closing) return UI_ERROR_INVALID_STATE;
+    if (handler && target.opened) {
+        if (auto result = read_window_state(target.window, target.last_state); result != UI_OK) return result;
+    }
+    target.state_handler = handler;
+    target.state_context = handler ? context : nullptr;
+#endif
+    return status;
+}
+
+ui_result ui_window_create_hidden(ui_window* window) { return change_native_window(window, WindowOperation::create); }
+ui_result ui_window_show(ui_window* window) { return change_native_window(window, WindowOperation::show); }
+ui_result ui_window_set_position(ui_window* window, int32_t x, int32_t y)
+{
+    return change_native_window(window, WindowOperation::move, x, y);
+}
+ui_result ui_window_set_client_size(ui_window* window, uint32_t width, uint32_t height)
+{
+    return change_native_window(window, WindowOperation::resize, width, height);
+}
+ui_result ui_window_set_minimum_size(ui_window* window, uint32_t width, uint32_t height)
+{
+    return change_native_window(window, WindowOperation::minimum, width, height);
+}
+ui_result ui_window_activate(ui_window* window) { return change_native_window(window, WindowOperation::activate); }
+ui_result ui_window_set_display_state(ui_window* window, ui_window_display_state display)
+{
+    return change_native_window(window, WindowOperation::display, display);
+}
+
+// A view can switch its backing collection while keeping its own model ID.
+// Equal numeric identities from two unrelated collections must not alias.
+static uint64_t item_domain(const ui_model* source)
+{
+    while (source && source->collection->source) source = source->collection->source;
+    return source ? source->debug_id : 0;
+}
+
+// The platform may have arranged a window in its paint callback. Finish here,
+// outside drawing, because entering a cell editor may replace realized nodes.
+static ui_result finish_scroll_layout(ui_app& app)
+{
+    std::vector<uint64_t> pending;
+    for (auto* host : app.scrollable) {
+        if (!host->scroll_state) continue;
+        auto& state = *host->scroll_state;
+        const auto origin = std::exchange(state.origin, 0u);
+        const auto& next = state.metrics;
+        const auto old = std::exchange(state.reported, next);
+        if (state.handler) {
+            const auto changed = [](double a, double b) { return std::abs(a-b) > 1.e-7; };
+            uint32_t flags = 0;
+            if (changed(old.left,next.left) || changed(old.top,next.top)) flags |= UI_SCROLL_OFFSET_CHANGED | origin;
+            if (changed(old.viewport_width,next.viewport_width) || changed(old.viewport_height,next.viewport_height))
+                flags |= UI_SCROLL_VIEWPORT_CHANGED;
+            if (changed(old.extent_width,next.extent_width) || changed(old.extent_height,next.extent_height) ||
+                (!(flags & UI_SCROLL_VIEWPORT_CHANGED) && (changed(old.max_left,next.max_left) || changed(old.max_top,next.max_top))))
+                flags |= UI_SCROLL_EXTENT_CHANGED;
+            if (flags) {
+                const bool previous = std::exchange(app.reading_cell, true);
+                try { state.handler(state.context, host, flags, &next); }
+                catch (...) { binding_app_error(&app, UI_ERROR_INVALID_STATE); }
+                app.reading_cell = previous;
+            }
+        }
+        if (state.status == UI_REVEAL_PENDING && state.arranged_revision >= 0) pending.push_back(host->debug_id);
+    }
+    for (auto id : pending) {
+        ui_node* host = nullptr;
+        if (ui_app_find_debug_node(&app,id,&host) != UI_OK || !host->scroll_state) continue;
+        auto& state = *host->scroll_state;
+        if (state.status != UI_REVEAL_PENDING || state.arranged_revision < 0) continue;
+        if (!host->items_source || state.source != item_domain(host->items_source) || !app.owns_input(host)) {
+            state.status = UI_REVEAL_UNAVAILABLE;
+            continue;
+        }
+        if (host->items_refresh_pending || state.arranged_revision != host->items_source->collection->revision) {
+            state.arranged_revision = -1;
+            binding_app_dirty(&app);
+            continue;
+        }
+        ui_node* target = nullptr;
+        if (ui_node_get_realized_item(host,state.identity,state.column,&target) != UI_OK || !target ||
+            target->visible.left >= target->visible.right || target->visible.top >= target->visible.bottom) {
+            state.status = UI_REVEAL_UNAVAILABLE;
+            continue;
+        }
+        state.status = UI_REVEAL_COMPLETED;
+        if (state.mode == UI_REVEAL_ONLY) continue;
+        if (!ui_app::in_scope(target,app.modal_scope()) || !target->is_enabled()) {
+            state.status = UI_REVEAL_NOT_FOCUSABLE;
+            continue;
+        }
+        ui_result result = UI_ERROR_INVALID_STATE;
+        if (state.mode == UI_REVEAL_EDIT && !target->grid_cell_editor) {
+            ui_node* row = nullptr;
+            ui_node* editor = nullptr;
+            if (ui_node_get_realized_item(host,state.identity,UINT32_MAX,&row) == UI_OK && row) {
+                if (row->cell_edit && row->cell_edit->column == state.column && row->cell_edit->input)
+                    result = ui_node_focus(row->cell_edit->input);
+                else result = ui_data_grid_begin_edit(row,state.column,&editor);
+            }
+        } else {
+            result = ui_node_focus(target);
+        }
+        if (result != UI_OK && state.status == UI_REVEAL_COMPLETED) state.status = UI_REVEAL_NOT_FOCUSABLE;
+        if (result != UI_OK && result != UI_ERROR_UNSUPPORTED && result != UI_ERROR_INVALID_STATE) return result;
+    }
     return UI_OK;
 }
 
@@ -5678,8 +6617,19 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                 app->closing = true;
                 break;
             }
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+            if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||
+                 msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP) && msg.hwnd &&
+                GetClassLongPtrW(msg.hwnd, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(window_proc)) {
+                KeyTranslation key{msg.hwnd, msg.wParam};
+                auto* previous = std::exchange(pending_translation, &key);
+                DispatchMessageW(&msg);
+                pending_translation = previous;
+                if (!key.consumed && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN))
+                    TranslateMessage(&msg);
+            } else {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
             handled = true;
             if (++events >= 256 || (events >= 32 && app->dragged_control && app->dirty)) {
                 break;
@@ -5716,9 +6666,12 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
             XNextEvent(d, &event);
             handled = true;
             if (x11_drop::event(app->drop_target, d, app->window, event,
-                [](void* context, int x, int y, ui_drop_kind kind, const ui_drop_data* data) {
-                    return deliver_drop(*static_cast<ui_app*>(context), x, y, kind, data);
+                [](void* context, int x, int y, ui_drag_action action, uint32_t kinds, const ui_drop_data* data) {
+                    ui_drop_kind chosen{};
+                    const auto effect = deliver_drag(*static_cast<ui_app*>(context),action,x,y,kinds,UI_DROP_EFFECT_COPY,data,&chosen);
+                    return effect == UI_DROP_EFFECT_COPY ? chosen : ui_drop_kind{};
                 }, app)) {
+                if (!app->drop_target.source && app->drop_active) leave_drop(*app,*app);
                 if (++events >= 256) { break; }
                 continue;
             }
@@ -5781,7 +6734,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                     event.xfocus.detail == NotifyInferior) {
                     break;
                 }
-                app->focused = true;
+                app->set_window_focus(true);
                 app->reset_caret();
                 app->sync_xim_focus();
                 break;
@@ -5791,7 +6744,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                     break;
                 }
                 app->dismiss_commands(-1,-1);
-                app->focused = false;
+                app->set_window_focus(false);
                 app->editor_return = app->editor_escape = false;
                 app->dirty = true;
                 app->sync_xim_focus();
@@ -5807,6 +6760,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                 break;
             case ButtonPress:
                 if (event.xbutton.button == Button1) {
+                    if (app->captured_control) { app->begin_drag(event.xbutton.x, event.xbutton.y); break; }
                     if (app->begin_frame_drag(event.xbutton.x, event.xbutton.y, event.xbutton.time)) { break; }
                     const auto part = app->caption_part(event.xbutton.x, event.xbutton.y);
                     if (part >= UI_DOCK_PART_WINDOW_MINIMIZE && part <= UI_DOCK_PART_WINDOW_CLOSE) {
@@ -5820,6 +6774,10 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                 }
                 break;
             case MotionNotify:
+                if (app->captured_control) {
+                    app->pointer_handled(UI_POINTER_MOVE, event.xmotion.x, event.xmotion.y);
+                    break;
+                }
                 if (app->chrome_manual) { app->move_frame(event.xmotion.x, event.xmotion.y); break; }
                 app->caption_hover(event.xmotion.x, event.xmotion.y);
                 if (app->chrome_hover != UI_DOCK_PART_COUNT || app->chrome_pressed != UI_DOCK_PART_COUNT) { break; }
@@ -5865,6 +6823,10 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                 break;
             }
             case KeyRelease: {
+                if (event.xkey.keycode < 256 && app->consumed_keys.test(event.xkey.keycode)) {
+                    app->consumed_keys.reset(event.xkey.keycode);
+                    break;
+                }
                 const auto key = XLookupKeysym(&event.xkey, 0);
                 const bool enter = key == XK_Return || key == XK_KP_Enter;
                 if ((enter && std::exchange(app->editor_return,false)) ||
@@ -5887,7 +6849,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
             case ClientMessage:
                 if (event.xclient.message_type == app->wm_protocols && event.xclient.format == 32 &&
                     static_cast<Atom>(event.xclient.data.l[0]) == app->wm_delete) {
-                    if (!app->dock_window || !app->workspace || docking::close_window(*app->workspace, app->dock_window)) { app->closing = true; }
+                    app->request_close(UI_CLOSE_SYSTEM);
                 }
                 break;
             case DestroyNotify:
@@ -5901,6 +6863,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
         }
         if (app->window) {
             x11_drop::expire(app->drop_target, d, app->window);
+            if (!app->drop_target.source && app->drop_active) leave_drop(*app,*app);
         }
         if (!app->closing && app->window && app->dock_window) {
             Window root = 0, child = 0; int sx = 0, sy = 0, x = 0, y = 0; unsigned mask = 0;
@@ -6024,6 +6987,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
     if (app->window && !app->closing && app->drop_requested && !app->drop_attempted)
         ensure_drop_registration(*app);
 #endif
+    if (auto status = finish_scroll_layout(*app); status != UI_OK) return status;
     if (redraw) return UI_OK;
     if (app->headless && timeout_ms) {
         std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
@@ -6063,6 +7027,13 @@ ui_result sync_dock_windows(ui_app& app)
         return UINT32_MAX;
     };
     const auto inspect = [&](ui_window_context& context) {
+        if (context.drop_hover.target) {
+            const auto owner = destination(drag_node(app,context.drop_hover.target));
+            if (owner != UINT32_MAX && owner != context.dock_window) leave_drop(app,context,false);
+        }
+        const auto captured = destination(context.captured_control);
+        if (captured != UINT32_MAX && captured != context.dock_window)
+            cancel_window_capture(app, context);
         const auto target = destination(context.focus);
         if (target != UINT32_MAX && target != context.dock_window) {
             if (target != UINT32_MAX - 1) { pending_focus.push_back({context.focus, target, context.keyboard_focus, context.focused}); }
@@ -6731,6 +7702,9 @@ ui_result ui_app_poll(ui_app* app, uint32_t timeout_ms)
             opened = true;
             if (app->ended) { return; }
             const auto status = poll_session(app, waited ? 0 : std::min(timeout_ms, 16u));
+#ifdef _WIN32
+            if (app->state_handler) notify_window_state(*app, status == UI_EXITED ? UI_WINDOW_CLOSED : 0);
+#endif
             waited = true;
             if (status == UI_EXITED) { app->ended = true; return; }
             alive = true;
@@ -7039,8 +8013,16 @@ ui_result ui_scroll_set_policies(ui_node* node, ui_scroll_policy horizontal, ui_
     return UI_OK;
 }
 
+static bool item_view(const ui_node* node) {
+    return node && (node->kind == UI_LIST_VIEW || node->kind == UI_DATA_GRID);
+}
+
+static bool scroll_viewport(const ui_node* node) {
+    return item_view(node) || (node && (node->kind == UI_SCROLL_VIEW || node->kind == UI_TREE_VIEW));
+}
+
 ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
-    if (!node || node->kind != UI_SCROLL_VIEW || !left || !top) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (!scroll_viewport(node) || !left || !top) { return UI_ERROR_INVALID_ARGUMENT; }
     if (auto status = check(node->owner); status != UI_OK) { return status; }
     // A resize can precede the next layout, and a docked view may use its own DPI.
     const double scale = (node->scroll_dpi ? node->scroll_dpi : node->owner->dpi) / 96.;
@@ -7050,13 +8032,88 @@ ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
 }
 
 ui_result ui_scroll_to(ui_node* node, double left, double top) {
-    if (!node || node->kind != UI_SCROLL_VIEW || !std::isfinite(left) || !std::isfinite(top)) return UI_ERROR_INVALID_ARGUMENT;
+    if (!scroll_viewport(node) || !std::isfinite(left) || !std::isfinite(top)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
-    node->scroll_dpi = node->owner->dpi;
+    if (!node->scroll_dpi) node->scroll_dpi = node->owner->dpi;
     const double scale = node->scroll_dpi/96.;
-    node->horizontal_offset = std::max(0.,left*scale);
+    if (node->scroll_state) node->scroll_state->origin |= UI_SCROLL_PROGRAMMATIC;
+    node->horizontal_offset = node->kind == UI_SCROLL_VIEW || node->table ? std::max(0.,left*scale) : 0.;
     node->offset = std::max(0.,top*scale);
     binding_app_dirty(node->owner);
+    return UI_OK;
+}
+
+ui_result ui_scroll_get_metrics(const ui_node* node, ui_scroll_metrics* metrics)
+{
+    if (!scroll_viewport(node) || !metrics) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    *metrics = node->scroll_state ? node->scroll_state->metrics : ui_scroll_metrics{};
+    return UI_OK;
+}
+
+ui_result ui_scroll_set_changed_handler(ui_node* node, ui_scroll_changed_handler handler, void* context)
+{
+    if (!scroll_viewport(node)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        auto& state = node->scrolling();
+        state.reported = state.metrics;
+        state.handler = handler;
+        state.context = handler ? context : nullptr;
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_reveal_item(ui_node* node, uint64_t identity, uint32_t column, ui_reveal_mode mode)
+{
+    if (!item_view(node) || !identity || mode < UI_REVEAL_ONLY || mode > UI_REVEAL_EDIT ||
+        (column == UINT32_MAX ? mode == UI_REVEAL_EDIT : node->kind != UI_DATA_GRID)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    if (!node->items_source) return UI_ERROR_INVALID_STATE;
+    if (column != UINT32_MAX && (!node->table || column >= node->table->columns.size())) return UI_ERROR_INVALID_ARGUMENT;
+    try {
+        auto& state = node->scrolling();
+        state.source = item_domain(node->items_source);
+        state.identity = identity;
+        state.column = column;
+        state.mode = mode;
+        state.status = UI_REVEAL_PENDING;
+        state.arranged_revision = -1;
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_get_reveal_status(const ui_node* node, ui_reveal_status* status)
+{
+    if (!item_view(node) || !status) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto result = check(node->owner); result != UI_OK) return result;
+    *status = node->scroll_state ? node->scroll_state->status : UI_REVEAL_NONE;
+    return UI_OK;
+}
+
+ui_result ui_node_get_realized_item(ui_node* node, uint64_t identity, uint32_t column, ui_node** target)
+{
+    if (!item_view(node) || !identity || !target || (column != UINT32_MAX && node->kind != UI_DATA_GRID))
+        return UI_ERROR_INVALID_ARGUMENT;
+    *target = nullptr;
+    if (auto result = check(node->owner); result != UI_OK) return result;
+    if (!node->items_source || node->items_refresh_pending || node->realized_source_id != node->items_source->debug_id ||
+        node->realized_items_revision != node->items_source->collection->revision) return UI_OK;
+    for (auto* row : node->item_panel().children) {
+        if (row->collection_item_id != identity) continue;
+        if (column == UINT32_MAX) { *target = row; break; }
+        if (!node->table || row->children.empty()) break;
+        const auto& table = *node->table;
+        if (column < table.first || column-table.first >= table.visible ||
+            column >= table.columns.size() || table.columns[column].hidden()) break;
+        auto* cells = row->children.front();
+        if (node->item_template)
+            cells = table.presenter < cells->children.size() ? cells->children[table.presenter] : nullptr;
+        const auto local = column-table.first;
+        if (cells && local < cells->children.size()) *target = cells->children[local];
+        break;
+    }
     return UI_OK;
 }
 
@@ -7090,6 +8147,7 @@ ui_result ui_node_bring_into_view(ui_node* node) {
         const double y = std::clamp(parent->offset+adjust(target.top,target.bottom,viewport.top,viewport.bottom),0.,parent->scroll_limit);
         int dx = int(std::round(x-parent->horizontal_offset)), dy = int(std::round(y-parent->offset));
         parent->horizontal_offset = x; parent->offset = y;
+        if ((dx || dy) && parent->scroll_state) parent->scroll_state->origin |= UI_SCROLL_PROGRAMMATIC;
         target.left -= dx; target.right -= dx; target.top -= dy; target.bottom -= dy;
     }
     binding_app_dirty(app);
@@ -7197,7 +8255,9 @@ ui_result ui_app_set_root(ui_app* app, ui_node* root)
         }
 #endif
     }
+    if (app->root != root) app->release_pointer(true);
     app->root = root;
+    if (app->drop_active) leave_drop(*app,*app);
     app->hovered_control = nullptr;
     app->pressed_control = nullptr;
     app->focus = nullptr;
@@ -7226,12 +8286,26 @@ static bool valid_node_text(const ui_node& node, const std::wstring& text)
         text.find_first_of(L"\r\n") == std::wstring::npos;
 }
 
+void numeric_box::replace(ui_node& node, const std::wstring& text)
+{
+    SessionScope scope(*node.owner, node.window_owner);
+    node.owner->replace_node_text(node, text);
+}
+
+bool numeric_box::composing(ui_node& node)
+{
+    SessionScope scope(*node.owner, node.window_owner);
+    return node.owner->focus == &node && node.owner->composing_text();
+}
+
 ui_result binding_apply_text(ui_node& node, const std::wstring& text)
 {
     if (!valid_node_text(node, text)) return UI_ERROR_INVALID_ARGUMENT;
     SessionScope scope(*node.owner, node.window_owner);
     try {
-        node.owner->replace_node_text(node, text);
+        if (node.numeric) {
+            if (auto result = numeric_box::assign(node, text); result != UI_OK) return result;
+        } else node.owner->replace_node_text(node, text);
         if (node.content_template) queue_items_refresh(node);
         binding_detach(node, UI_PROPERTY_TEXT);
         properties::written(node, UI_PROPERTY_TEXT);
@@ -7299,9 +8373,73 @@ ui_result ui_node_get_text(ui_node* node, char* utf8, uint32_t* size)
 #endif
 }
 
+ui_result ui_node_get_text_selection(ui_node* node, ui_text_selection* selection)
+{
+    if (!node || !is_editor(node->kind) || !selection) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        const auto [first, last] = node->selection();
+        *selection = {hosted_text::utf16_offset(node->text, first), hosted_text::utf16_offset(node->text, last),
+                      uint32_t(first != last && node->caret == first)};
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward)
+{
+    if (!node || !is_editor(node->kind) || start > end || backward > 1) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *node->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    SessionScope session(app, node->window_owner);
+    // Editing a background window must not disturb the current window's IME
+    // or reset its caret blink. A detached editor can be prepared before focus.
+    auto* target = app.current;
+    if (app.focus != node) {
+        if (app.main_state.get() != app.current && app.main_state->focus == node) target = app.main_state.get();
+        for (auto& [id, window] : app.dock_windows) {
+            if (window.get() != app.current && window->focus == node) target = window.get();
+        }
+    }
+    WindowScope context(app, target);
+    if (app.focus == node && (app.ime_composing || node->hosted_editor.composing)) return UI_ERROR_INVALID_STATE;
+    try {
+        const auto first = hosted_text::native_offset(node->text, start);
+        const auto last = start == end ? first : hosted_text::native_offset(node->text, end);
+#ifdef _WIN32
+        const auto font = text_format::effective(*node);
+        TextFormatScope font_scope(font);
+#endif
+        if (!editor_boundary(node->text, first) || (first != last && !editor_boundary(node->text, last)))
+            return UI_ERROR_INVALID_ARGUMENT;
+        node->set_text_selection(first, last, backward && first != last);
+        if (app.focus == node) {
+            if (app.hosted_input && app.host_text.node_id == node->debug_id) app.host_text.observe(node);
+            app.reset_caret();
+        } else {
+            binding_app_dirty(&app);
+        }
+        return UI_OK;
+    } catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
+      catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+ui_result ui_node_select_all(ui_node* node)
+{
+    if (!node || !is_editor(node->kind)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        return ui_node_set_text_selection(node, 0, hosted_text::utf16_offset(node->text, node->text.size()), 0);
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
 static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_window_session::FleckPageSession* page, std::vector<std::unique_ptr<ui_node>>* pool = nullptr)
 {
     auto clear_window = [&](ui_window_context& window) {
+        if (window.drop_hover.target && old.contains(drag_node(*app,window.drop_hover.target)))
+            leave_drop(*app,window,false);
         if (old.contains(window.focus)) {
             window.focus = nullptr;
             window.keyboard_focus = false;
@@ -7723,6 +8861,7 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
     uint32_t levels = 0;
     std::set<uint64_t> branches;
     std::vector<BindingValue> keys(rows.items.size());
+    std::vector<bool> missing(rows.items.size(), true);
     std::set<uint64_t> models;
     std::vector<uint32_t> order;
     order.reserve(rows.items.size());
@@ -7741,10 +8880,15 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
         if (row.model && row.model->properties.contains(table.sort_path)) {
             models.insert(row.model->debug_id);
             if (auto status=binding_read_value(*row.model,table.sort_path,keys[index]);status!=UI_OK) return status;
+            const auto& property = row.model->properties.at(table.sort_path);
+            missing[index] = property.is_null || property.unresolved;
         }
     }
     auto less = [&](uint32_t a,uint32_t b){
+        if (missing[a] || missing[b]) return missing[a] && !missing[b];
         auto& left=keys[a]; auto& right=keys[b];
+        if (left.value.kind==UI_VALUE_DECIMAL && right.value.kind==UI_VALUE_DECIMAL)
+            return property_values::compare_decimal(left.value, right.value) < 0;
         if (left.value.kind!=right.value.kind) return left.value.kind<right.value.kind;
         if (left.value.kind==UI_VALUE_STRING) return left.text<right.text;
         if (left.value.kind==UI_VALUE_DOUBLE) return left.value.number<right.value.number;
@@ -8042,6 +9186,7 @@ static ui_result refresh_content(ui_node& host)
     app->nodes.reserve(app->nodes.size()+staged.size());
     if (page) page->nodes.reserve(page->nodes.size()+staged.size());
     destination.layout_children.clear();
+    cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
     for (auto* node : retired) components::shutdown(*node);
     if (!retired.empty()) retire_visual_nodes(app,retired,page);
     destination.children.swap(children);
@@ -8081,7 +9226,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 auto row = std::find_if(source->collection->items.begin(),source->collection->items.end(),[](const auto& item){return item.model!=nullptr;});
                 if (row!=source->collection->items.end()) {
                     for (const auto& [path,property] : row->model->properties) {
-                        if (property.kind>UI_VALUE_DOUBLE) continue;
+                        if (property.kind>UI_VALUE_DOUBLE && property.kind!=UI_VALUE_DECIMAL) continue;
                         table.columns.push_back({path,utf8_text::decode(path),120,property.set!=nullptr});
                     }
                 }
@@ -8154,7 +9299,13 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             const auto source_index = [&](uint32_t position) {
                 return host.table && !host.table->order.empty() ? host.table->order[position] : position;
             };
-            if (update_selection && same_source && host.selected_identity && total &&
+            // An explicit grid selection may precede the first realization.
+            // Resolve it by identity even when a sort was queued in the same frame.
+            const bool selected_before_layout = host.table && !host.table->multiple &&
+                host.table->selection_source == source->debug_id &&
+                host.table->selection_revision == source->collection->revision &&
+                host.table->selected_rows.contains(host.selected_identity);
+            if (update_selection && (same_source || selected_before_layout) && host.selected_identity && total &&
                 items[source_index(index)].identity != host.selected_identity) {
                 for (uint32_t position = 0; position < total; ++position) {
                     if (items[source_index(position)].identity == host.selected_identity) {
@@ -8403,11 +9554,11 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                         auto field=model->properties.find(col.path);
                         if (field==model->properties.end()) { cell.bindings.clear(); continue; }
                         if (col.one_time) cell.bindings.front().mode=UI_BIND_ONE_TIME;
-                        if (col.editable && (field->second.kind<=UI_VALUE_DOUBLE ||
+                        if (col.editable && (field->second.kind<=UI_VALUE_DOUBLE || field->second.kind==UI_VALUE_DECIMAL ||
                             (field->second.managed && field->second.kind==UI_VALUE_ENUM)) && field->second.set) {
                             cell.kind=UI_TEXT_BOX;
                             cell.bindings.front().mode=UI_BIND_TWO_WAY;
-                            cell.bindings.front().trigger=UI_UPDATE_LOST_FOCUS;
+                            cell.bindings.front().trigger=col.explicit_update ? UI_UPDATE_EXPLICIT : UI_UPDATE_LOST_FOCUS;
                         }
                     }
                     visual=std::move(editable);
@@ -8548,6 +9699,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         if (page) page->nodes.reserve(page->nodes.size()+additions.size()+descendant_count);
         app->nodes.reserve(app->nodes.size()+additions.size()+descendant_count);
         panel.layout_children.clear();
+        cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
         for (auto* n : retired) components::shutdown(*n);
         if (!retired.empty()) retire_visual_nodes(app,retired,page,&pool);
         // Commit only after every replacement subtree has been staged successfully.
@@ -8619,6 +9771,9 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             host.selected_identity = !cleared && !host.selection_cleared && source && !source->collection->items.empty()
                 ? source->collection->items[position].identity : 0;
         }
+        if (host.scroll_state && host.scroll_state->status == UI_REVEAL_PENDING &&
+            (host.items_source != source || host.scroll_state->source != item_domain(source)))
+            host.scroll_state->status = UI_REVEAL_UNAVAILABLE;
         host.realized_source_id = source ? source->debug_id : 0;
         host.realized_items_revision = source ? source->collection->revision : -1;
         host.items_source = source;
@@ -9250,6 +10405,28 @@ ui_result ui_node_set_drop_handler(ui_node* node,uint32_t kinds,ui_drop_handler 
     return UI_OK;
 }
 
+ui_result ui_node_set_drag_feedback_handler(ui_node* node, uint32_t kinds, ui_drag_feedback_handler handler, void* context)
+{
+    if (!node || (kinds & ~drop_formats) || (handler && !kinds)) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *node->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    if (app.notifying_drop) return UI_ERROR_INVALID_STATE;
+    // End the old subscription while its callback context is still valid.
+    SessionScope scope(app,node->window_owner);
+    const auto detach = [&](ui_window_context& view) {
+        if (view.drop_hover.target == node->debug_id) leave_drop(app,view,false);
+    };
+    detach(app);
+    detach(*app.main_state);
+    for (const auto& [id,window] : app.dock_windows) { (void)id; detach(*window); }
+    node->drag_feedback = handler;
+    node->feedback_context = handler ? context : nullptr;
+    node->feedback_kinds = handler ? kinds : 0;
+    if (handler) app.track_drop_targets = true;
+    binding_app_dirty(&app);
+    return UI_OK;
+}
+
 ui_result ui_node_start_drag(ui_node* node,const ui_drop_data* data)
 {
     if(!node || !data) return UI_ERROR_INVALID_ARGUMENT;
@@ -9268,9 +10445,62 @@ ui_result ui_node_start_drag(ui_node* node,const ui_drop_data* data)
 #endif
 }
 
+namespace {
+enum class CaptureRequest { acquire, release, query };
+
+ui_result pointer_capture_request(ui_node* node, CaptureRequest request, int* captured = nullptr)
+{
+    if (!node) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *node->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    SessionScope session(app, node->window_owner);
+    // Input can live in a detached Dock window of this session. In particular
+    // a query or release must still find a node that is being removed.
+    const auto visit = [&]() -> std::optional<ui_result> {
+        if (request == CaptureRequest::acquire) {
+            if (!app.owns_input(node)) return {};
+            return app.capture_pointer(node);
+        }
+        if (app.captured_control != node) return {};
+        if (request == CaptureRequest::release) app.release_pointer(false);
+        else *captured = 1;
+        return UI_OK;
+    };
+    if (auto status = visit()) return *status;
+    if (app.current != app.main_state.get()) {
+        WindowScope view(app, app.main_state.get());
+        if (auto status = visit()) return *status;
+    }
+    for (auto& [id, window] : app.dock_windows) {
+        (void)id;
+        if (window.get() == app.current) continue;
+        WindowScope view(app, window.get());
+        if (auto status = visit()) return *status;
+    }
+    return request == CaptureRequest::acquire ? UI_ERROR_INVALID_STATE : UI_OK;
+}
+}
+
+ui_result ui_node_capture_pointer(ui_node* node)
+{
+    return pointer_capture_request(node, CaptureRequest::acquire);
+}
+
+ui_result ui_node_release_pointer(ui_node* node)
+{
+    return pointer_capture_request(node, CaptureRequest::release);
+}
+
+ui_result ui_node_has_pointer_capture(ui_node* node, int* captured)
+{
+    if (!captured) return UI_ERROR_INVALID_ARGUMENT;
+    *captured = 0;
+    return pointer_capture_request(node, CaptureRequest::query, captured);
+}
+
 ui_result ui_node_set_pointer_handler(ui_node* node, ui_pointer_action action, ui_event_phase phase, ui_pointer_handler handler, void* context)
 {
-    if (!node || action < UI_POINTER_DOWN || action > UI_POINTER_CANCEL || phase < UI_EVENT_PREVIEW || phase > UI_EVENT_BUBBLE)
+    if (!node || action < UI_POINTER_DOWN || action > UI_POINTER_CAPTURE_LOST || phase < UI_EVENT_PREVIEW || phase > UI_EVENT_BUBBLE)
         return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
     try {
@@ -9278,6 +10508,38 @@ ui_result ui_node_set_pointer_handler(ui_node* node, ui_pointer_action action, u
         else node->pointer_handlers.erase({action,phase});
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_set_key_handler(ui_node* node, ui_event_phase phase, ui_key_handler handler, void* context)
+{
+    if (!node || phase < UI_EVENT_PREVIEW || phase > UI_EVENT_BUBBLE) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        if (handler && !node->input_handlers) node->input_handlers = std::make_unique<ui_node::InputHandlers>();
+        if (node->input_handlers) node->input_handlers->keys[phase] = {handler, context};
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_set_focus_handler(ui_node* node, ui_focus_action action, ui_event_phase phase,
+                                    ui_focus_handler handler, void* context)
+{
+    if (!node || action < UI_FOCUS_GAINED || action > UI_FOCUS_LOST ||
+        phase < UI_EVENT_PREVIEW || phase > UI_EVENT_BUBBLE) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    try {
+        if (handler && !node->input_handlers) node->input_handlers = std::make_unique<ui_node::InputHandlers>();
+        if (node->input_handlers) node->input_handlers->focus[action][phase] = {handler, context};
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_node_has_focus(const ui_node* node, uint32_t* focused)
+{
+    if (!node || !focused) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    *focused = binding_node_focused(node);
+    return UI_OK;
 }
 
 ui_result ui_node_set_activation_handler(ui_node* node, ui_event_phase phase, ui_activation_handler handler, void* context)
@@ -9848,7 +11110,43 @@ ui_result ui_window_invoke(ui_window* window, ui_window_callback callback, void*
 
 ui_result ui_window_request_close(ui_window* window)
 {
+    if (!window) return UI_ERROR_INVALID_ARGUMENT;
+    auto* app = window->owner;
+    if (const auto status = check(app); status != UI_OK) return status;
+    if (app->active_session == window || (app->in_post && !app->window_callback_depth)) {
+        SessionScope scope(*app, window);
+        return ui_app_request_close(app);
+    }
     return ui_window_invoke(window, [](ui_app* app, void*) { return ui_app_request_close(app); }, nullptr);
+}
+
+ui_result ui_window_set_closing_handler(ui_window* window, ui_window_closing_handler handler, void* context)
+{
+    if (!window) return UI_ERROR_INVALID_ARGUMENT;
+    if (const auto status = check(window->owner); status != UI_OK) return status;
+    if (window->deciding_close) return UI_ERROR_INVALID_STATE;
+    window->pending_close = 0;
+    window->closing_handler = handler;
+    window->closing_context = handler ? context : nullptr;
+    return UI_OK;
+}
+
+ui_result ui_window_complete_close(ui_window* window, uint64_t request, ui_close_decision decision)
+{
+    if (!window || !request || (decision != UI_CLOSE_ALLOW && decision != UI_CLOSE_CANCEL)) return UI_ERROR_INVALID_ARGUMENT;
+    auto* app = window->owner;
+    if (const auto status = check(app); status != UI_OK) return status;
+    if (window->deciding_close || window->pending_close != request) return UI_ERROR_INVALID_STATE;
+    // Completion from a posted action can target an inactive window. Only
+    // change its main context, without switching the caller's active page.
+    auto& target = app->active_session == window ? main_window(*app) : *window->main_state;
+    if (!target.opened || target.closing) return UI_ERROR_INVALID_STATE;
+    window->pending_close = 0;
+    if (decision == UI_CLOSE_ALLOW) {
+        target.closing = true;
+        cancel_window_capture(*app, target);
+    }
+    return UI_OK;
 }
 
 ui_result ui_window_get_id(ui_window* window, uint32_t* id)
@@ -9864,10 +11162,11 @@ ui_result ui_app_request_close(ui_app* app)
     if (const auto status = check(app); status != UI_OK) {
         return status;
     }
+    WindowScope scope(*app, app->main_state.get());
     if (!app->opened) {
         return UI_ERROR_INVALID_STATE;
     }
-    app->closing = true;
+    app->request_close(UI_CLOSE_PROGRAMMATIC);
     return UI_OK;
 }
 
@@ -10042,6 +11341,18 @@ ui_result template_states::refresh(ui_node& node, ui_node::ItemStateBinding& bin
 }
 
 ui_result binding_app_check(ui_app* app) { return check(app); }
+bool editable_choice::composing(const ui_node& editor)
+{
+    auto& app = *editor.owner;
+    SessionScope session(app, editor.window_owner);
+    const auto composing = [&](const ui_window_context& context) {
+        return context.focus == &editor && (context.ime_composing || editor.hosted_editor.composing);
+    };
+    if (composing(app) || composing(main_window(app))) return true;
+    for (const auto& [id, window] : app.dock_windows)
+        if (window.get() != app.current && composing(*window)) return true;
+    return false;
+}
 windows_text::FontResources windows_text::app_fonts(const ui_app* app) { return app ? app->font_resources : FontResources{}; }
 
 ui_result ui_app_register_font(ui_app* app,const void* bytes,size_t size,ui_font_id* id) {
@@ -10779,8 +12090,16 @@ void reconcile_input_state(ui_node& changed)
     const auto unavailable = [](const ui_node* node) { return node && (!node->is_visible() || !node->is_enabled()); };
     const auto pointer_unavailable = [](const ui_node* node) { return node && !node->accepts_input(); };
     const auto clear = [&](ui_window_context& window) {
+        if (auto* captured = window.captured_control;
+            captured && (pointer_unavailable(captured) || !ui_app::in_scope(captured, nullptr) ||
+                         (&window == app && !ui_app::in_scope(captured, app->modal_scope()))))
+            cancel_window_capture(*app, window);
+        if (window.drop_hover.target && pointer_unavailable(drag_node(*app,window.drop_hover.target)))
+            leave_drop(*app,window,false);
         if (unavailable(window.focus)) {
-            window.focus = nullptr; window.keyboard_focus = false; window.ime_composing = false;
+            if (&window == app) app->assign_focus(nullptr);
+            else window.focus = nullptr;
+            window.keyboard_focus = false; window.ime_composing = false;
             window.host_text.observe(nullptr);
 #ifdef _WIN32
             if (window.window) {
@@ -10869,7 +12188,7 @@ ui_result ui_node_focus(ui_node* node)
     return UI_ERROR_INVALID_STATE;
 }
 
-bool binding_node_focused(ui_node* node)
+bool binding_node_focused(const ui_node* node)
 {
     auto* app = node->owner;
     if (!node->is_enabled() || !node->is_visible()) { return false; }
@@ -11070,7 +12389,7 @@ ui_result ui_host_semantic_action(ui_app* app, uint64_t id, uint32_t action)
         if (found == app->interactive.end() || !(*found)->is_enabled() || !app->in_scope(*found,app->modal_scope())) { return UI_ERROR_INVALID_STATE; }
         auto* node = *found;
         if (node->visible.right <= node->visible.left || node->visible.bottom <= node->visible.top) { return UI_ERROR_INVALID_STATE; }
-        app->assign_focus(node); app->focused = true; app->keyboard_focus = true; app->dirty = true;
+        app->assign_focus(node); app->set_window_focus(true); app->keyboard_focus = true; app->dirty = true;
         if (action) { app->key(false, false, 0); }
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -11269,7 +12588,7 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
             return UI_OK;
         }
         if (app->dirty && !app->render(false)) { return UI_ERROR_PLATFORM; }
-        if (app->workspace && app->dock_window) {
+        if (!app->captured_control && app->workspace && app->dock_window) {
             auto& windows = app->workspace->layout.floating;
             auto floating = std::find_if(windows.begin(), windows.end(), [&](const auto& w) { return w.id == app->dock_window; });
             if (floating != windows.end()) {
@@ -11313,11 +12632,11 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
                 }
             }
         }
-        app->hover(x, y);
+        if (!app->captured_control) app->hover(x, y);
         if (action == UI_POINTER_DOWN) {
             if (app->host_pointer_down) { return UI_ERROR_INVALID_STATE; }
             app->host_pointer_down = true;
-            app->focused = true;
+            app->set_window_focus(true);
             if (app->focus && app->focus->text_selectable) { app->assign_focus(nullptr); }
             app->pressed_control = app->hovered_control;
             app->begin_drag(x, y);
@@ -11325,7 +12644,7 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
         } else if (action == UI_POINTER_MOVE) {
             if (app->pointer_handled(action,x,y)) return UI_OK;
             if (app->dragged_control) { app->update_drag_value(*app->dragged_control, x, y); }
-        } else if (std::exchange(app->host_pointer_down, false)) {
+        } else if (std::exchange(app->host_pointer_down, false) || app->captured_control) {
             if (app->end_pointer_event(x,y)) return UI_OK;
             auto* pressed = std::exchange(app->pressed_control, nullptr);
             app->dirty = true;
@@ -11372,6 +12691,52 @@ ui_result ui_host_selected_text(ui_app* app, char* output, size_t* size)
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
+ui_result ui_host_drag(ui_app* app, ui_drag_action action, int32_t x, int32_t y,
+                       ui_drop_kind kind, uint32_t allowed, const ui_drop_data* data, ui_drop_effect* effect)
+{
+    if (!effect) return UI_ERROR_INVALID_ARGUMENT;
+    *effect = UI_DROP_EFFECT_NONE;
+    if (auto status = check(app); status != UI_OK) return status;
+    HostedViewScope view(app);
+    if (!view.valid) return UI_ERROR_INVALID_STATE;
+    if (auto status = check_host(app); status != UI_OK) return status;
+    if (action < UI_DRAG_ENTER || action > UI_DRAG_DROP ||
+        (action != UI_DRAG_LEAVE && kind != UI_DROP_TEXT && kind != UI_DROP_FILES && kind != UI_DROP_OBJECT) ||
+        (allowed & ~drop_effects) || (action != UI_DRAG_DROP && data)) {
+        if (action == UI_DRAG_DROP) leave_drop(*app,*app);
+        return UI_ERROR_INVALID_ARGUMENT;
+    }
+    if ((action == UI_DRAG_MOVE || action == UI_DRAG_DROP) && !app->drop_active) return UI_ERROR_INVALID_STATE;
+    try {
+        if (action == UI_DRAG_DROP) {
+            const auto valid = [&] {
+                if (!data || data->kind != kind) return false;
+                if (kind == UI_DROP_OBJECT) return data->owner == app;
+                if (kind == UI_DROP_TEXT) {
+                    if (!data->text) return false;
+                    (void)utf8_text::decode(data->text);
+                } else {
+                    if (!data->paths || !data->count) return false;
+                    for (uint32_t i = 0; i < data->count; ++i) {
+                        if (!data->paths[i] || !*data->paths[i]) return false;
+                        (void)utf8_text::decode(data->paths[i]);
+                    }
+                }
+                return true;
+            };
+            if (!valid()) { leave_drop(*app,*app); return UI_ERROR_INVALID_ARGUMENT; }
+        }
+        if (action != UI_DRAG_LEAVE && app->dirty && !app->render(false)) {
+            leave_drop(*app,*app);
+            return UI_ERROR_PLATFORM;
+        }
+        *effect = deliver_drag(*app,action,x,y,kind,allowed,data);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { leave_drop(*app,*app); return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::range_error&) { leave_drop(*app,*app); return UI_ERROR_INVALID_ARGUMENT; }
+      catch (...) { leave_drop(*app,*app); return UI_ERROR_INVALID_STATE; }
+}
+
 ui_result ui_host_scroll(ui_app* app, int32_t x, int32_t y, int32_t dy)
 {
     HostedViewScope view(app);
@@ -11386,15 +12751,46 @@ ui_result ui_host_scroll(ui_app* app, int32_t x, int32_t y, int32_t dy)
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
-ui_result ui_host_key_gesture(ui_app* app,unsigned key,unsigned modifiers,uint32_t* handled)
+ui_result ui_host_key_down(ui_app* app, unsigned key, unsigned modifiers, uint32_t repeat, uint32_t* handled)
 {
-    if (!handled || !fleck::valid_gesture(key,modifiers)) return UI_ERROR_INVALID_ARGUMENT;
-    *handled = 0;
+    if (!app || !handled || repeat > 1 || modifiers >= 8 ||
+        !(key == UI_KEY_BACKSPACE || key == UI_KEY_TAB || key == UI_KEY_ENTER || key == UI_KEY_ESCAPE ||
+          (key >= 32 && key <= 126) || (key >= UI_KEY_LEFT && key <= UI_KEY_PAGE_DOWN) ||
+          (key >= UI_KEY_F1 && key <= UI_KEY_F24))) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
     HostedViewScope view(app);
     if (!view.valid) return UI_ERROR_INVALID_STATE;
     if (auto status = check_host(app); status != UI_OK) return status;
-    *handled = app->key_gesture(key,modifiers);
-    return UI_OK;
+    *handled = 0;
+    try {
+        if (app->dirty && !app->render(false)) return UI_ERROR_PLATFORM;
+        if (key >= 'a' && key <= 'z') key -= 'a' - 'A';
+        ui_result result = UI_OK;
+        if (app->route_key(key, modifiers, repeat != 0, result)) {
+            *handled = 1;
+            return result;
+        }
+        if (key == UI_KEY_TAB) app->key(true, (modifiers & UI_KEY_SHIFT) != 0, 0);
+        else if (key == UI_KEY_LEFT || key == UI_KEY_RIGHT || key == UI_KEY_DOWN || key == UI_KEY_UP)
+            app->key(false, false, key == UI_KEY_LEFT || key == UI_KEY_UP ? -5 : 5, true, key >= UI_KEY_UP);
+        else if ((key == UI_KEY_SPACE || key == UI_KEY_ENTER) && app->focus && !is_editor(app->focus->kind))
+            app->key(false, false, 0);
+        else if ((key == UI_KEY_HOME || key == UI_KEY_END) && ui_app::command_bar_of(app->focus))
+            app->command_edge(key == UI_KEY_END);
+        else if (key == UI_KEY_ESCAPE && (app->host_pointer_down || app->dragged_control)) {
+            *handled = 1;
+            return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0);
+        } else return UI_OK;
+        *handled = 1;
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+ui_result ui_host_key_gesture(ui_app* app,unsigned key,unsigned modifiers,uint32_t* handled)
+{
+    if (!handled || !fleck::valid_gesture(key,modifiers)) return UI_ERROR_INVALID_ARGUMENT;
+    return ui_host_key_down(app, key, modifiers, 0, handled);
 }
 
 ui_result ui_host_key_event(ui_app* app, ui_host_key key, uint32_t shift)
@@ -11405,17 +12801,12 @@ ui_result ui_host_key_event(ui_app* app, ui_host_key key, uint32_t shift)
     if (key < UI_HOST_TAB || key > UI_HOST_END || shift > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     try {
         if (app->dirty && !app->render(false)) { return UI_ERROR_PLATFORM; }
-        if (app->focus && app->focus->grid_cell_editor && (key == UI_HOST_ESCAPE || key == UI_HOST_ACTIVATE))
-            return ui_data_grid_finish_edit(app->focus, key == UI_HOST_ACTIVATE);
+        constexpr unsigned keys[] = {UI_KEY_TAB, UI_KEY_ENTER, UI_KEY_LEFT, UI_KEY_RIGHT, UI_KEY_ESCAPE,
+                                    UI_KEY_LEFT, UI_KEY_RIGHT, UI_KEY_UP, UI_KEY_DOWN, UI_KEY_HOME, UI_KEY_END};
+        ui_result result = UI_OK;
+        if (app->route_key(keys[key], shift ? UI_KEY_SHIFT : 0, false, result)) return result;
         if (key == UI_HOST_ESCAPE) {
-            app->dismiss_overlay();
             return ui_host_pointer(app, UI_POINTER_CANCEL, 0, 0);
-        }
-        if (key == UI_HOST_ACTIVATE && app->focused && app->focus && app->focus->kind == UI_TEXT_BOX &&
-            !app->focus->accepts_return && !app->focus->hosted_editor.composing && app->focus->is_enabled() &&
-            std::find(app->interactive.begin(), app->interactive.end(), app->focus) != app->interactive.end()) {
-            app->invoke(*app->focus, 0);
-            return UI_OK;
         }
         if (key == UI_HOST_HOME || key == UI_HOST_END) {
             app->command_edge(key == UI_HOST_END);
@@ -11435,7 +12826,7 @@ ui_result ui_host_focus(ui_app* app, uint32_t focused)
     if (!view.valid) { return UI_ERROR_INVALID_STATE; }
     if (const auto status = check_host(app); status != UI_OK) { return status; }
     if (focused > 1) { return UI_ERROR_INVALID_ARGUMENT; }
-    app->focused = focused != 0;
+    app->set_window_focus(focused != 0);
     app->dirty = true;
     if (focused && app->dock_window && app->workspace) {
         auto& floating = app->workspace->layout.floating;
@@ -11516,14 +12907,12 @@ ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
 #ifdef _WIN32
         const auto font = text_format::effective(node);
         TextFormatScope font_scope(font);
-        if (!editor_boundary(text, start) || (start != end && !editor_boundary(text, end))) return UI_ERROR_INVALID_ARGUMENT;
 #endif
+        if (!editor_boundary(text, start) || (start != end && !editor_boundary(text, end))) return UI_ERROR_INVALID_ARGUMENT;
         HostedDispatch dispatch(*app);
         const bool changed = node.text != text;
-        node.text = std::move(text); node.caret = backward ? start : end;
-        node.select_all = first != last && start == 0 && end == node.text.size();
-        node.selection_anchor=backward?end:start; node.anchor_trailing=backward; node.caret_trailing=!backward; node.caret_column.reset();
-        node.pending_surrogate = 0;
+        node.text = std::move(text);
+        node.set_text_selection(start, end, backward != 0);
         if (changed) { node.text_stops.clear(); app->publish_editor_text(node); }
         app->host_text.accept(node, first, last, backward);
         app->reset_caret();
@@ -11556,9 +12945,9 @@ ui_result ui_host_text_preview(ui_app* app, uint32_t session, uint32_t revision,
 #ifdef _WIN32
         const auto font = text_format::effective(*app->focus);
         TextFormatScope font_scope(font);
+#endif
         for (auto offset : {start, end, cs, ce})
             if (!editor_boundary(text, offset)) return UI_ERROR_INVALID_ARGUMENT;
-#endif
         auto& view = app->focus->hosted_editor;
         view.draft = std::move(text); view.active = true; view.composing = true; view.reveal = true;
         view.first = start; view.last = end; view.caret = backward ? start : end;
@@ -11911,6 +13300,7 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             for (auto* child : new_presenter->children) child->parent = new_presenter;
         }
         host->items_presenter = new_presenter;
+        cancel_retired_capture(*app, [&](ui_node* node) { return old.contains(node); });
         for (auto* node : old) { components::shutdown(*node); }
         retire_visual_nodes(app, old, page);
         for (auto& node : staged) { node->source = host->source; if (page) { page->nodes.push_back(node.get()); } app->nodes.push_back(std::move(node)); }

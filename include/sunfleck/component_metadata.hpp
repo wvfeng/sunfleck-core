@@ -70,8 +70,8 @@ inline void write(std::ostream &out, std::span<const Type> types) {
             const auto &p = t.properties[i];
             if (i) { out << ','; }
             out << "{\"name\":"; string(out, p.name);
-            static constexpr const char *kinds[] = {"string", "bool", "int", "double", "command", "model", "color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum"};
-            if (p.default_value.kind < UI_VALUE_STRING || p.default_value.kind > UI_VALUE_ENUM) { throw std::invalid_argument("Unknown property type"); }
+            static constexpr const char *kinds[] = {"string", "bool", "int", "double", "command", "model", "color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum", "decimal"};
+            if (p.default_value.kind < UI_VALUE_STRING || p.default_value.kind > UI_VALUE_DECIMAL) { throw std::invalid_argument("Unknown property type"); }
             out << ",\"type\":"; string(out, kinds[p.default_value.kind]);
             out << ",\"mode\":"; string(out, p.default_mode == UI_BIND_TWO_WAY ? "TwoWay" : p.default_mode == UI_BIND_ONE_TIME ? "OneTime" : "OneWay");
             out << ",\"readOnly\":" << p.read_only;
@@ -84,6 +84,13 @@ inline void write(std::ostream &out, std::span<const Type> types) {
             switch (p.default_value.kind) {
                 case UI_VALUE_STRING: out << ",\"default\":"; string(out, p.default_value.string); break;
                 case UI_VALUE_BOOL: case UI_VALUE_INT: out << ",\"default\":" << p.default_value.integer; break;
+                case UI_VALUE_DECIMAL: {
+                    const auto value = ui_value_as_decimal(p.default_value);
+                    char literal[UI_DECIMAL_TEXT_CAPACITY];
+                    if (ui_decimal_format(&value, literal, sizeof(literal), nullptr) != UI_OK)
+                        throw std::invalid_argument("Invalid decimal default");
+                    out << ",\"default\":"; string(out, literal); break;
+                }
                 case UI_VALUE_DOUBLE:
                     if (!std::isfinite(p.default_value.number)) { throw std::invalid_argument("Non-finite property default"); }
                     out << ",\"default\":\"" << std::setprecision(17) << p.default_value.number << '"'; break;

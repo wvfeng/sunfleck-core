@@ -14,12 +14,12 @@ struct Target {
     unsigned version = 0;
     Atom offered_text = 0, offered_files = 0, requested = 0;
     int x = 0, y = 0;
-    bool pending = false, incremental = false;
+    bool pending = false, incremental = false, positioned = false;
     std::string payload;
     std::chrono::steady_clock::time_point deadline;
 };
 
-using Receive = bool (*)(void*, int, int, ui_drop_kind, const ui_drop_data*);
+using Receive = ui_drop_kind (*)(void*, int, int, ui_drag_action, uint32_t, const ui_drop_data*);
 void attach(Target& target, Display* display, Window window);
 void cancel(Target& target, Display* display, Window window);
 bool event(Target& target, Display* display, Window window, const XEvent& event, Receive receive, void* context);

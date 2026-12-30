@@ -117,8 +117,8 @@ const char* control_name(ui_node_kind kind)
 }
 const char* value_type(ui_value_kind kind)
 {
-    constexpr const char* types[] = {"string", "bool", "integer", "number", "command", "model", "color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum"};
-    return kind >= UI_VALUE_STRING && kind <= UI_VALUE_ENUM ? types[kind] : "unknown";
+    constexpr const char* types[] = {"string", "bool", "integer", "number", "command", "model", "color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum", "decimal"};
+    return kind >= UI_VALUE_STRING && kind <= UI_VALUE_DECIMAL ? types[kind] : "unknown";
 }
 bool text_target(ui_node_kind kind)
 {
@@ -215,6 +215,11 @@ static std::string value_json(const BindingValue& property) {
     case UI_VALUE_STRING: return quote(property.text);
     case UI_VALUE_BOOL: return value.integer ? "true" : "false";
     case UI_VALUE_INT: case UI_VALUE_ENUM: case UI_VALUE_COLOR: return std::to_string(value.integer);
+    case UI_VALUE_DECIMAL: {
+        const auto number = ui_value_as_decimal(value);
+        char buffer[UI_DECIMAL_TEXT_CAPACITY];
+        return ui_decimal_format(&number, buffer, sizeof(buffer), nullptr) == UI_OK ? quote(buffer) : "null";
+    }
     case UI_VALUE_DOUBLE: return std::isfinite(value.number) ? std::to_string(value.number) : "null";
     case UI_VALUE_COMMAND: return value.command ? quote("Attached") : "null";
     case UI_VALUE_MODEL: return value.model ? quote("Attached") : "null";

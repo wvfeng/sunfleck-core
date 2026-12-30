@@ -1,6 +1,9 @@
-<Window xmlns="urn:sunfleck:v1" Model="Demo.Editor" Width="540" Height="510">
+<Window xmlns="urn:sunfleck:v1" Model="Demo.Editor" Width="540" Height="640">
   <StackPanel>
     <TextBox Id="price" Text="{Binding Config.Invoice.Price, Mode=TwoWay}"/>
+    <TextBlock Id="formatted" Text="{Binding Config.Invoice.Price, StringFormat='{0:N2}'}"/>
+    <TextBox Id="deferred" Text="{Binding Config.Invoice.Optional, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+    <TextBox Id="explicit" Text="{Binding Config.Invoice.Optional, Mode=TwoWay, UpdateSourceTrigger=Explicit}"/>
     <TextBox Id="count" Text="{Binding Config.Count, Mode=TwoWay}"/>
     <TextBox Id="id" Text="{Binding Config.Invoice.Id, Mode=TwoWay}"/>
     <TextBox Id="created" Text="{Binding Config.Invoice.Created, Mode=TwoWay}"/>

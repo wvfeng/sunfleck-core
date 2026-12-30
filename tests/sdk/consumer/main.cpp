@@ -1,4 +1,8 @@
 #include <sunfleck/property_model.hpp>
+#include <sunfleck/decimal.hpp>
+#include <sunfleck/numeric_box.hpp>
+#include <sunfleck/choice.hpp>
+#include <sunfleck/date_picker.hpp>
 #include <sunfleck/elements.hpp>
 #include <fstream>
 #include <stdexcept>
@@ -8,12 +12,79 @@ public:
     void Increment() { ++Count; }
 };
 #include "counter.hpp"
+#include "edit_text.h"
+
+static bool decimal_binding()
+{
+    sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::decimal reading = sunfleck::decimal("0.1") + sunfleck::decimal("0.2");
+    sunfleck::PropertyModel measurement(app);
+    measurement.property("Reading", [&] { return reading; }, [&](sunfleck::decimal v) { reading = v; });
+    auto input = app.createNode(UI_TEXT_BOX);
+    measurement.bind(input, UI_PROPERTY_TEXT, "Reading", UI_BIND_TWO_WAY);
+    return input.text() == "0.3" && edit_text(app.nativeHandle(), input.nativeHandle(), "1.25") &&
+        reading == sunfleck::decimal("1.25");
+}
+
+static bool input_and_close()
+{
+    uint64_t request = 0;
+    sunfleck::App app(UI_SOFTWARE, true);
+    auto field = app.createNode(UI_TEXT_BOX);
+    field.setText("Draft");
+    app.setRoot(field);
+    auto window = app.currentWindow();
+    window.setClosingHandler([](ui_window*, ui_close_reason, uint64_t id, void* context) {
+        *static_cast<uint64_t*>(context) = id;
+        return UI_CLOSE_DEFER;
+    }, &request);
+    app.openWindow();
+    if (ui_host_focus(app.nativeHandle(), 1) != UI_OK) return false;
+    app.poll(0);
+    field.focus();
+    if (!app.hostKeyDown('A', UI_KEY_CTRL) || field.textSelection().end != 5) return false;
+    field.setTextSelection(1, 3, true);
+    window.requestClose();
+    if (!request) return false;
+    window.completeClose(request, UI_CLOSE_CANCEL);
+    return field.hasFocus() && field.caretIndex() == 1 && field.textSelection().end == 3;
+}
+
+static bool calendar_and_input()
+{
+    using namespace std::chrono;
+    sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::Calendar calendar(app, {.value = year(2000)/February/29});
+    calendar.navigate(12);
+    if (calendar.cursor() != year(2001)/February/28 || !calendar.tryCommit() ||
+        calendar.value() != year(2001)/February/28) return false;
+    auto button = app.createNode(UI_BUTTON);
+    button.setDragFeedbackHandler(UI_DROP_FILES, [](ui_node*, ui_drag_action, ui_drop_kind,
+        int32_t, int32_t, uint32_t, const ui_drop_data*, void*) { return UI_DROP_EFFECT_COPY; });
+    app.setRoot(button);
+    app.openWindow();
+    if (ui_host_focus(app.nativeHandle(), 1) != UI_OK) return false;
+    app.poll(0);
+    button.capturePointer();
+    if (!button.hasPointerCapture()) return false;
+    button.releasePointer();
+    return !button.hasPointerCapture() &&
+        app.hostDrag(UI_DRAG_ENTER, 40, 40, UI_DROP_FILES) == UI_DROP_EFFECT_COPY &&
+        app.hostDrag(UI_DRAG_LEAVE, 40, 40, UI_DROP_FILES) == UI_DROP_EFFECT_NONE;
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2) return 1;
+    if (!decimal_binding()) return 21;
+    if (!input_and_close()) return 22;
+    if (!calendar_and_input()) return 25;
     std::ifstream file(argv[1]);
     std::string xml{std::istreambuf_iterator<char>(file), {}};
     sunfleck::App app(UI_SOFTWARE, true);
+    sunfleck::NumericBox number(app, {.step = sunfleck::decimal("0.1"), .displayDigits = 2});
+    for (int i = 0; i < 10; ++i) number.step(1);
+    if (!number.tryCommit() || number.value() != sunfleck::decimal(1) || number.editor().text() != "1.00") return 23;
     sunfleck::elements::CheckBox choice(app);
     sunfleck::elements::ToggleButton& toggle = choice;
     toggle.setChecked(true);
@@ -43,6 +114,11 @@ int main(int argc, char** argv)
     auto second = rows.item(1);
     rows.moveItems(1, 1, 0);
     if (rows.itemCount() != 2 || rows.item(0) != second) return 1;
+    sunfleck::EditableChoice search(app, rows);
+    search.select(second.first);
+    search.query("fi");
+    search.cancel();
+    if (search.text() != "second" || search.selectedIdentity() != second.first) return 24;
     sunfleck::PropertyModel grouped(app);
     grouped.setCollectionView(rows);
     grouped.setGroupByLabel(true);

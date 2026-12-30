@@ -2,6 +2,8 @@
 
 以下命令均从仓库根目录执行。工程要求 C11/C++20 工具链和 CMake 3.25+。`debug` 与 `release` 预设使用 Ninja，分别输出到 `out/debug` 和 `out/release`。未显式指定的选项会沿用 CMake 缓存。需要恢复默认值时使用独立构建目录或 `cmake --fresh --preset debug`。
 
+原生构建通过 CMake FetchContent 获取 Boost.Decimal `boost-1.91.0`，下载归档的 SHA-256 固定为 `c5cf5ebc222c5f8929065a72d96316765a6b808a47f4823d3f82da3eb5e08fd6`。离线构建时，将同一归档解压到本地，在配置命令后添加 `-DFETCHCONTENT_SOURCE_DIR_BOOST_DECIMAL=<源码绝对路径>`，该目录下须有 `include/boost/decimal` 和 `LICENSE`。仅编译 Sunfleck 本身需要这些头文件。安装版应用可直接使用 SDK，详见 [Decimal 接口](sdk.md#decimal)。
+
 ## Windows
 
 准备 Visual Studio 的 C++ 桌面开发组件和带 `icu.h` / `icu.lib` 的 Windows SDK（当前验证 10.0.26100.0），在 x64 开发者终端执行。DirectWrite 文字后端与系统 ICU 需要 Windows 10 1903 或更新版本；最低版本实机验证待补，详见 [字体](../../docs/guides/fonts.md)。
@@ -138,6 +140,8 @@ ctest --test-dir out/devtools -LE interactive --output-on-failure
 共享服务输出到 `out/devtools/tools/development`。C/C++ 元数据由测试目标生成，C# 元数据由托管 Fleck 示例生成；它们是隔离 VS Code 宿主脚本的前置输入。服务 CLI、两端扩展打包／配置及应用接口见 [开发工具接入](../../docs/guides/devtools.md)。此配置的非交互检查不验证 GPU 或实际桌面；包与运行库哈希必须对应本次构建。
 
 ## 测试与输出
+
+十进制专项回归可运行 `ctest --test-dir out/release -R decimal --output-on-failure`。如已构建共享库，还可用 Python 3 标准库做独立精度对照，检查规范文本、比较、运算结果和失败时的目标值。Windows 示例为 `python tests/decimal_differential.py out/release/sunfleck_native.dll`，可追加其他共享库路径。
 
 先构建再运行测试；测试数量取决于平台、后端、.NET 选项和已发现的测试依赖。查看当前配置注册的用例：
 

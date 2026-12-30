@@ -22,6 +22,26 @@ M1～M8 Windows 阶段已验收。阶段记录对应各自的源码和二进制�
 - 2026-11-21 的候选复验通过 16/16 项定向检查和 7/7 项人工复核，覆盖讲述人、普通与对比度主题的键盘焦点、100%／150%／200% DPI，以及 OLE 文本、文件和应用对象拖放。外部 UI Automation 验证控件操作与密码保护。[UI Automation 客户端](../tests/windows_accessibility.ps1)和 [桌面复核脚本](../tests/windows-interaction-review.ps1)
 - 安装 SDK 的 100／1000 节点性能对照在同机交替测量三轮，每轮 28 个统计量均在 15% 门限内。原始结果位于 `out/m8-acceptance/performance`。[性能比较](performance.md#比较与验收)
 
+### 双屏、中文输入与资源管理器拖入
+
+[Windows 专项程序](../tests/win32_platform.cpp)需要真实桌面。程序只移动自己的窗口，不改变系统缩放和输入法。调试期间让测试窗口获得焦点。双屏测试会验证系统 DPI、窗口状态回调、逻辑尺寸、34 位文本、选区和候选窗锚点。需要人工操作的检查单独启动，不纳入无人值守 CTest。
+
+以下命令从 Core 仓库根目录执行，`$build` 指向含测试的 Release 构建树。多配置生成器的程序通常位于 `Release` 子目录。
+
+```powershell
+cmake --build $build --config Release --target windows_platform_fixture
+$fixture = Join-Path $build 'windows_platform_fixture.exe'
+& $fixture --move
+& $fixture --mixed
+& $fixture --ime
+& $fixture --files $folder
+```
+
+- `--move` 在两个或更多屏幕之间往返。相同缩放下不应产生 DPI 变化事件。`--mixed` 要求屏幕间缩放不同，必须收到至少两次真实 DPI 变化。临时修改显示设置后恢复原值。
+- `--ime` 使用系统中文拼音输入法，先键入 `ni`，检查候选列表在编辑位置附近，按 Esc 后文本框应为空。再输入 `nihao`，选择“你好”。程序验证系统组字、候选窗锚点与最终文本。候选列表的实际显示和取消效果还需目视核对。
+- `--files` 的 `$folder` 为专用测试目录，预先创建两个文件 `01 sunfleck.txt`、`02 中文.txt`。程序打开资源管理器并选中两项，将两项一起拖到测试窗口中的按钮。程序核对两个完整路径和投放次数，只接收路径，不修改文件。
+- 最后两项各等待最多四分钟。返回码 0 表示程序断言通过。关闭窗口、超时或环境条件不满足时记录失败原因，不能作为通过依据。
+
 ### Windows 后续复验
 
 2026-11-21 的复验基于 `f9e57cd` 及当时的 M9 工作区源码，在 Windows build 26300 x64 Release、RTX 2080 Ti（驱动 `32.0.16.1088`）上串行执行。M3、M4、M5、M8 定向结果和身份清单位于 `out/stage-acceptance-20261121-135849/`，其中 `candidate/interaction-result.json` 对应人工复核。

@@ -40,6 +40,7 @@ Sunfleck 自有源码采用 [MIT](../LICENSE)。MIT 不替代外部依赖、操�
 | 组件 | 用途与是否打包 | 许可／交付处理 |
 | --- | --- | --- |
 | Sunfleck 原生库、头文件、工具、C# 绑定 | SDK 内包含 | MIT，附 LICENSE |
+| Boost.Decimal 1.91.0 | 仅在原生实现中编译使用，应用无需安装 Boost | Boost Software License 1.0，随 SDK 附 `share/sunfleck/licenses/Boost.Decimal-LICENSE` |
 | Microsoft Fluent System Icons | 编入桌面与 Web 库的 [@fluentui/svg-icons 1.1.348 轮廓子集](../tools/development/fluent-icons/README.md) | MIT，分发时一并附上 `share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE` |
 | Windows 系统 DLL（user32、gdi32、imm32、dwmapi、advapi32、D3D11 等） | 系统提供，不复制 | Microsoft Windows 许可；按实际 PE 导入表记录 |
 | MSVC / Universal CRT | Windows 的 /MD 库、C# 原生依赖和 fleckc 需要动态 CRT。/MT 库静态链接 CRT，不单独分发 CRT DLL | 使用 Microsoft 官方 Visual C++ Redistributable；依赖扫描记录实际 DLL，不能以 SDK 的 MIT 覆盖 |

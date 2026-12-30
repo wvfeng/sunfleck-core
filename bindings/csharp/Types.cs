@@ -20,7 +20,8 @@ public enum BuiltinTheme
 
 public enum Result
 {
-    Ok, InvalidArgument, OutOfMemory, PlatformError, Unsupported, WrongThread, InvalidState, Timeout, Exited, Cancelled, VersionMismatch
+    Ok, InvalidArgument, OutOfMemory, PlatformError, Unsupported, WrongThread, InvalidState, Timeout, Exited, Cancelled, VersionMismatch,
+    DecimalOverflow, DecimalUnderflow, DecimalInexact, DivideByZero, BufferTooSmall
 }
 
 public enum Renderer { Auto, Gles3, Software, D3D11, Metal, Angle }

@@ -284,13 +284,15 @@ void bindings()
 void deferred_paths()
 {
     App app(UI_SOFTWARE, true);
-    PropertyModel root(app), branch(app), detail(app), replacement(app);
     ui_model *current = nullptr, *child = nullptr;
-    root.property("Current", [&] { return current; });
-    branch.property("Child", [&] { return child; });
     std::string name = "first";
     int count = 7;
     bool active = true;
+    // Detaching a context can evaluate surviving bindings. Keep each getter's
+    // backing data and any model it returns alive until its owner is gone.
+    PropertyModel detail(app), replacement(app), branch(app), root(app);
+    root.property("Current", [&] { return current; });
+    branch.property("Child", [&] { return child; });
     for (auto* model : {&detail, &replacement}) {
         model->property("Name", [&] { return name; }, [&](std::string value) { name = std::move(value); });
         model->property("Count", [&] { return count; }, [&](int value) { count = value; });

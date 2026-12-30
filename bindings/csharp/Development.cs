@@ -346,9 +346,30 @@ public sealed partial class App
                 dropHandlers.Remove(entry.Key);
             }
         }
+        foreach (var entry in dragFeedbackHandlers.ToArray())
+        {
+            if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key)
+            {
+                dragFeedbackHandlers.Remove(entry.Key);
+            }
+        }
         foreach (var entry in pointerHandlers.ToArray()) {
             if (Native.FindDebugNode(app,entry.Value.Id,out var current) != Result.Ok || current != entry.Key.Node)
                 { pointerHandlers.Remove(entry.Key); }
+        }
+        foreach (var entry in keyHandlers.ToArray())
+        {
+            if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key.Node)
+            {
+                keyHandlers.Remove(entry.Key);
+            }
+        }
+        foreach (var entry in focusHandlers.ToArray())
+        {
+            if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key.Node)
+            {
+                focusHandlers.Remove(entry.Key);
+            }
         }
         foreach (var entry in activationHandlers.ToArray()) {
             if (Native.FindDebugNode(app,entry.Value.Id,out var current) != Result.Ok || current != entry.Key.Node)

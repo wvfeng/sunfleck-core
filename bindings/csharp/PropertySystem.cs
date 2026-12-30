@@ -10,7 +10,7 @@ public enum PropertyEffects
 }
 public enum PropertyValueSource { Default, Local, Binding, Inherited, Theme, Style, Trigger, Template, Animation }
 public enum ValuePrecedence { Inherited, Theme, Style, Trigger, Template, Local, Animation }
-public enum PropertyValueType { String, Bool, Int, Double, Command, Model, Color, Thickness, CornerRadius, Point, Size, Matrix, Length, Enum }
+public enum PropertyValueType { String, Bool, Int, Double, Command, Model, Color, Thickness, CornerRadius, Point, Size, Matrix, Length, Enum, Decimal }
 
 /// <summary>Native metadata for an existing built-in mutable property.</summary>
 public sealed record BuiltInPropertyDescriptor(PropertyTarget Property, string Name,

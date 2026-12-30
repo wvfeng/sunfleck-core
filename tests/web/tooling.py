@@ -13,6 +13,19 @@ import release
 from serve import Handler, PreviewServer, package
 
 class Packaging(unittest.TestCase):
+    def test_browser_matrix_requires_both_external_drop_cases(self):
+        matrix = json.loads((ROOT / 'tests/web/matrix.json').read_text(encoding='utf-8'))
+        cases = [dict(host=h, test=t, dpr=d, result='passed')
+                 for h in ('cpp', 'dotnet') for t, ds in matrix for d in ds]
+        expected = release.verify_suite(dict(result='passed', cases=cases))
+        self.assertEqual(len(expected), 22)
+        for host in ('cpp', 'dotnet'):
+            self.assertIn((host, 'external-drop', 1), expected)
+        old = [case for case in cases if case['test'] != 'external-drop']
+        for rejected in (old, old + old[:2], cases + cases[:1], cases[:-1] + [dict(cases[-1], result='failed')]):
+            with self.assertRaisesRegex(ValueError, '22-case'):
+                release.verify_suite(dict(result='passed', cases=rejected))
+
     def test_framework_asset_connection_burst(self):
         # Simulate a busy server not yet scheduled to accept the connections.
         with PreviewServer(('127.0.0.1', 0), Handler) as server:

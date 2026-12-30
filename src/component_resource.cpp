@@ -1,4 +1,5 @@
 #include "components.h"
+#include "numeric_box.h"
 #include "resource_limits.h"
 #include "dock_json.h"
 #include "ui_tree.h"
@@ -370,6 +371,10 @@ struct Reader {
                  }
                  if (property.first==".CurrencySync")
                      return (!is_selector(n.kind) && n.kind!=UI_DATA_GRID) || (property.second!="true" && property.second!="false");
+                 if (property.first==".NumericBox") return n.kind!=UI_TEXT_BOX || property.second!="true";
+                 if (property.first.starts_with(".Numeric."))
+                     return n.kind!=UI_TEXT_BOX || !n.properties.contains(".NumericBox") ||
+                            !numeric_box::attribute(std::string_view(property.first).substr(9));
                  if (property.first==".BindingGroup")
                      return !property.second.empty() && (!binding_path(property.second) || property.second.find_first_of(".[/")!=std::string::npos);
                  if (property.first.starts_with(".Priority.")) {
@@ -419,7 +424,7 @@ struct Reader {
                                 n.properties.contains(base+"Path."+std::string(index));
                      }
                      if (name==".ColumnHeader") return false;
-                     if (name==".ColumnReadOnly" || name==".ColumnOneTime") return property.second!="true";
+                     if (name==".ColumnReadOnly" || name==".ColumnOneTime" || name==".ColumnExplicit") return property.second!="true";
                      if (name==".ColumnWriteWidth") return property.second!="true" || !n.properties.contains(".ColumnWidthPath."+std::string(index));
                      grid_layout::Track size;
                      return name!=".ColumnWidth" || !grid_column_size(property.second,size);

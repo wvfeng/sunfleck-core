@@ -56,6 +56,9 @@ internal static unsafe partial class Native
     internal static extern Result GetItemIdentity(nint node, out ulong identity);
     [DllImport(Library, EntryPoint="ui_collection_set_view", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SetCollectionView(nint view,nint source,CollectionSort sort,[MarshalAs(UnmanagedType.LPUTF8Str)] string filter);
+    [DllImport(Library, EntryPoint="ui_collection_set_decimal_view", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result SetDecimalView(nint view, nint source, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        CollectionSort sort, [MarshalAs(UnmanagedType.LPUTF8Str)] string filter);
     [DllImport(Library, EntryPoint="ui_collection_set_group_by_label", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SetGroupByLabel(nint view, uint enabled);
     [DllImport(Library, EntryPoint="ui_collection_group_count", CallingConvention=CallingConvention.Cdecl)]
@@ -161,6 +164,16 @@ public sealed partial class PropertyModel
         if (textSource is not null || observedRows is not null) { throw new InvalidOperationException("The model already observes a collection."); }
         App.CheckOwner(source.App);
         App.CheckBindingResult(Native.SetCollectionView(Handle,source.Handle,sort,Sunfleck.App.Utf8(filter)));
+    }
+
+    public void SetDecimalView(PropertyModel source, string path, CollectionSort sort = CollectionSort.Ascending, string filter = "")
+    {
+        if (textSource is not null || observedRows is not null)
+        {
+            throw new InvalidOperationException("The model already observes a collection.");
+        }
+        App.CheckOwner(source.App);
+        App.CheckBindingResult(Native.SetDecimalView(Handle, source.Handle, Sunfleck.App.Utf8(path), sort, Sunfleck.App.Utf8(filter)));
     }
 
     public uint ItemCount {

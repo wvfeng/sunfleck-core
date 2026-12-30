@@ -94,7 +94,7 @@ $env:SUNFLECK_BROWSER_TEST_MODULES = "$PWD/out/web-test"
 4. 清除测试筛选后对冻结站点运行双宿主浏览器回归。各场景保存 `result.json`、日志和截图，并汇总到 `suite-result.json`。
 5. 核对源码未变、快照内容、完整测试集合、全部静态资源及 gzip 内容、字体身份和包体上限。只有全部通过才写入 `automated-validation-passed`，生成两个 zip 和 SHA256SUMS.json。
 
-目前浏览器默认矩阵已加入双宿主外部拖放，共 22 组，而候选封包校验仍要求原有 20 组，会拒绝新报告。失败目录保留用于诊断。`candidate.json` 明确保留 `manualAcceptance: skipped-by-user` 和仅本地验证的分发状态；自动通过不能冒充人工体验或跨环境验收。
+浏览器回归和候选封包共用[测试矩阵](../tests/web/matrix.json)，双宿主共 22 组，包含外部拖放。工作区场景还会让两个宿主以字符串传递 34 位十进制值，检查往返精度、格式和越界拒绝。缺项、重复或失败的报告会被拒绝，失败目录保留用于诊断。自动测试结果仅说明本地验证范围，真实输入法和读屏仍需单独复核。
 
 ## 交付和许可边界
 

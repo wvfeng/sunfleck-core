@@ -3,6 +3,13 @@
 import { attachTextInput } from './text-input.js';
 import { createRenderer } from './renderer.js';
 
+// Both ?verify hosts send decimal text to Wasm without converting through Number.
+export const decimalInputs = [
+  '9007199254740993', '1234567890123456789012345678901234', '1234567890123456789012345678901235',
+  '79228162514264337593543950336', '1e-6176', '9.999999999999999999999999999999999e6144',
+  '-0.000', '-00123.4500', '12345678901234567890123456789012345', '1e-6177', '1e6145', 'NaN',
+];
+
 // Explicitly enabled, bounded, local-only traces for native Windows focus/IME
 // failures that synthetic browser input does not reproduce. Never record text.
 function traceInput(canvas) {

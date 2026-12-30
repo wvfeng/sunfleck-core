@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "utf8_text.h"
 
@@ -20,27 +21,59 @@ class Target final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runtime
     void* owner;
     Receiver receive;
     ComPtr<IDataObject> offered;
-    DWORD effect(POINTL point, DWORD allowed, bool deliver) {
-        if (!(allowed&DROPEFFECT_COPY) || !offered) return DROPEFFECT_NONE;
+    ui_drop_kind chosen{};
+    DWORD accepted = 0, previous_allowed = 0;
+    POINT previous{};
+    bool active = false;
+    void leave() noexcept {
+        offered.Reset();
+        if (std::exchange(active,false)) {
+            try { receive(owner,previous,UI_DRAG_LEAVE,0,0,nullptr,nullptr); } catch (...) {}
+        }
+        accepted = 0;
+        chosen = {};
+    }
+    static FORMATETC descriptor(ui_drop_kind kind) {
+        return format(kind == UI_DROP_TEXT ? CF_UNICODETEXT : kind == UI_DROP_FILES ? CF_HDROP : object_format());
+    }
+    DWORD effect(POINTL point, DWORD allowed, ui_drag_action action) {
+        if (!offered) { leave(); return DROPEFFECT_NONE; }
+        allowed &= DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
         POINT pos{point.x,point.y};
-        if (!ScreenToClient(hwnd,&pos)) return DROPEFFECT_NONE;
-        for (auto kind : {UI_DROP_OBJECT,UI_DROP_FILES,UI_DROP_TEXT}) {
-            auto fmt=format(kind==UI_DROP_TEXT ? CF_UNICODETEXT : kind==UI_DROP_FILES ? CF_HDROP : object_format());
-            if (kind==UI_DROP_OBJECT && offered.Get()!=local_drag) continue;
-            if (offered->QueryGetData(&fmt)!=S_OK || !receive(owner,pos,kind,nullptr)) continue;
-            if (!deliver) return DROPEFFECT_COPY;
-            if (kind==UI_DROP_OBJECT) return receive(owner,pos,kind,&local_data) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        if (!ScreenToClient(hwnd,&pos)) { leave(); return DROPEFFECT_NONE; }
+        if (action != UI_DRAG_DROP || pos.x != previous.x || pos.y != previous.y || allowed != previous_allowed) {
+            uint32_t kinds = 0;
+            for (auto kind : {UI_DROP_OBJECT,UI_DROP_FILES,UI_DROP_TEXT}) {
+                auto fmt = descriptor(kind);
+                if (kind==UI_DROP_OBJECT && offered.Get()!=local_drag) continue;
+                if (offered->QueryGetData(&fmt)==S_OK) kinds |= kind;
+            }
+            previous = pos;
+            previous_allowed = allowed;
+            active = true;
+            accepted = receive(owner,pos,action == UI_DRAG_ENTER ? UI_DRAG_ENTER : UI_DRAG_MOVE,
+                               kinds,allowed,nullptr,&chosen) & allowed;
+        }
+        if (action != UI_DRAG_DROP || !accepted || !chosen) return accepted;
+        const auto kind = chosen;
+        auto deliver = [&](const ui_drop_data* data) -> DWORD {
+            active = false;
+            return receive(owner,pos,UI_DRAG_DROP,kind,allowed,data,nullptr) & allowed;
+        };
+        if (kind == UI_DROP_OBJECT) return offered.Get()==local_drag ? deliver(&local_data) : DROPEFFECT_NONE;
+        {
+            auto fmt = descriptor(kind);
             STGMEDIUM medium{};
-            if (FAILED(offered->GetData(&fmt,&medium))) continue;
+            if (FAILED(offered->GetData(&fmt,&medium))) return DROPEFFECT_NONE;
             struct Release { STGMEDIUM& m; ~Release(){ReleaseStgMedium(&m);} } release{medium};
-            if (medium.tymed!=TYMED_HGLOBAL || !medium.hGlobal) continue;
+            if (medium.tymed!=TYMED_HGLOBAL || !medium.hGlobal) return DROPEFFECT_NONE;
             ui_drop_data payload{}; payload.kind=kind;
             std::vector<std::string> strings;
             std::vector<const char*> paths;
             if (kind==UI_DROP_FILES) {
                 auto drop=static_cast<HDROP>(medium.hGlobal);
                 UINT count=DragQueryFileW(drop,0xffffffff,nullptr,0);
-                if (!count) continue;
+                if (!count) return DROPEFFECT_NONE;
                 for(UINT i=0;i<count;++i) {
                     UINT size=DragQueryFileW(drop,i,nullptr,0);
                     std::wstring path(size+1,L'\0');
@@ -52,36 +85,44 @@ class Target final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runtime
             } else {
                 const auto capacity=GlobalSize(medium.hGlobal)/sizeof(wchar_t);
                 auto* text=static_cast<const wchar_t*>(GlobalLock(medium.hGlobal));
-                if (!text) continue;
+                if (!text) return DROPEFFECT_NONE;
                 struct Unlock { HGLOBAL h; ~Unlock(){ GlobalUnlock(h); } } unlock{medium.hGlobal};
                 auto length=wcsnlen(text,capacity);
-                if(length==capacity) continue;
+                if(length==capacity) return DROPEFFECT_NONE;
                 strings.push_back(utf8_text::encode({text,length}));
                 payload.text=strings.front().c_str();
             }
-            return receive(owner,pos,kind,&payload) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+            return deliver(&payload);
         }
-        return DROPEFFECT_NONE;
     }
-    HRESULT update(POINTL p,DWORD* allowed,bool deliver) noexcept {
-        try {*allowed=effect(p,*allowed,deliver);return S_OK;}
-        catch (...) {*allowed=DROPEFFECT_NONE;return E_FAIL;}
+    HRESULT update(POINTL p,DWORD* allowed,ui_drag_action action) noexcept {
+        if (!allowed) { leave(); return E_POINTER; }
+        try {*allowed=effect(p,*allowed,action);return S_OK;}
+        catch (...) {leave();*allowed=DROPEFFECT_NONE;return E_FAIL;}
     }
 public:
     Target(HWND h,void* o,Receiver r):hwnd(h),owner(o),receive(r){}
-    IFACEMETHODIMP DragEnter(IDataObject* data,DWORD,POINTL p,DWORD* allowed) override {offered=data;return update(p,allowed,false);}
-    IFACEMETHODIMP DragOver(DWORD,POINTL p,DWORD* allowed) override {return update(p,allowed,false);}
-    IFACEMETHODIMP DragLeave() override {offered.Reset();return S_OK;}
+    IFACEMETHODIMP DragEnter(IDataObject* data,DWORD,POINTL p,DWORD* allowed) override {leave();offered=data;return update(p,allowed,UI_DRAG_ENTER);}
+    IFACEMETHODIMP DragOver(DWORD,POINTL p,DWORD* allowed) override {return update(p,allowed,UI_DRAG_MOVE);}
+    IFACEMETHODIMP DragLeave() override {leave();return S_OK;}
     IFACEMETHODIMP Drop(IDataObject* data,DWORD,POINTL p,DWORD* allowed) override {
-        offered=data;auto hr=update(p,allowed,true);offered.Reset();return hr;
+        offered=data;auto hr=update(p,allowed,UI_DRAG_DROP);leave();return hr;
     }
 };
+
+HRESULT make_target(HWND window,void* owner,Receiver receiver,IDropTarget** result) {
+    if (!result || !receiver) return E_INVALIDARG;
+    auto target=Microsoft::WRL::Make<Target>(window,owner,receiver);
+    *result=target.Detach();
+    return *result ? S_OK : E_OUTOFMEMORY;
+}
 
 HRESULT attach(HWND window,void* owner,Receiver receiver) {
     auto init=OleInitialize(nullptr);
     if(FAILED(init)) return init;
-    auto target=Microsoft::WRL::Make<Target>(window,owner,receiver);
-    auto hr=target ? RegisterDragDrop(window,target.Get()) : E_OUTOFMEMORY;
+    ComPtr<IDropTarget> target;
+    auto hr=make_target(window,owner,receiver,&target);
+    if (SUCCEEDED(hr)) hr=RegisterDragDrop(window,target.Get());
     if(FAILED(hr)) OleUninitialize();
     return hr;
 }

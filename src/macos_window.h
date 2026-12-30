@@ -1,16 +1,21 @@
 #pragma once
 
 #include "gpu_surface.h"
+#include <sunfleck/ui.h>
 #include <memory>
 #include <string>
 #include <string_view>
 
 namespace macos {
 struct Event {
-    enum Kind { resize, focus, close, pointer, context_menu, scroll, key, text, copy, cut } kind;
+    enum Kind { resize, focus, close, pointer, context_menu, scroll, key, text, copy, cut, drag } kind;
     int x = 0, y = 0, value = 0;
     unsigned modifiers = 0;
     std::string_view characters;
+    bool repeat = false;
+    uint32_t drag_kinds = 0;
+    ui_drop_kind* chosen = nullptr;
+    const ui_drop_data* payload = nullptr;
 };
 
 enum Key {

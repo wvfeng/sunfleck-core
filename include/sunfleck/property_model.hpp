@@ -1,4 +1,5 @@
 #pragma once
+#include <sunfleck/decimal.hpp>
 #include <sunfleck/notifications.hpp>
 #include <exception>
 #include <functional>
@@ -14,6 +15,15 @@
 #include <optional>
 
 namespace sunfleck {
+// Register a custom scalar by specializing TextConverter<T> with
+// static std::string format(const T&) and static T parse(std::string_view).
+// Throw on malformed input. std::optional<T> reserves empty text for null.
+template<class T> struct TextConverter;
+template<class T> concept TextConvertible = requires(const T& value, std::string_view text) {
+    { TextConverter<T>::format(value) } -> std::convertible_to<std::string>;
+    { TextConverter<T>::parse(text) } -> std::same_as<T>;
+};
+
 class PropertyModel {
     template<class T> struct Optional : std::false_type {};
     template<class T> struct Optional<std::optional<T>> : std::true_type {};
@@ -43,6 +53,9 @@ public:
         reading_->revision = revision;
     }
     void setDataType(const char* type) { detail::check(ui_model_set_data_type(model_,type)); }
+    void setDecimalSeparator(const char* path, char separator) {
+        detail::check(ui_model_set_decimal_separator(model_,path,separator));
+    }
     void enableTextCollection() { detail::check(ui_model_enable_text_collection(model_)); }
     void addConverter(const char* name,ui_value_kind output,ui_binding_convert convert,void* context=nullptr) {
         detail::check(ui_model_add_converter(model_,name,output,convert,context));
@@ -53,6 +66,9 @@ public:
     }
     void setCollectionView(PropertyModel& source, ui_collection_sort sort = UI_COLLECTION_SOURCE_ORDER, const char* filter = "") {
         detail::check(ui_collection_set_view(model_,source.nativeHandle(),sort,filter));
+    }
+    void setDecimalView(PropertyModel& source, const char* path, ui_collection_sort sort = UI_COLLECTION_ASCENDING, const char* filter = "") {
+        detail::check(ui_collection_set_decimal_view(model_, source.nativeHandle(), path, sort, filter));
     }
     void setGroupByLabel(bool enabled) { detail::check(ui_collection_set_group_by_label(model_,enabled)); }
     ui_collection_current current() const {
@@ -148,13 +164,25 @@ public:
         value = {};
         value.kind = kind<V>();
         if constexpr (Optional<V>::value) {
-            if (input) encode(*input, value, text);
+            if (input) {
+                encode(*input, value, text);
+                if constexpr (TextConvertible<typename V::value_type>) {
+                    if (text.empty()) throw Error(UI_ERROR_INVALID_ARGUMENT);
+                }
+            }
+            else if constexpr (TextConvertible<typename V::value_type>) { text.clear(); value.string = text.c_str(); }
             else {
                 // Keep the descriptor's kind stable while the read-state flag
                 // distinguishes null from an actual zero or empty string.
                 static const typename V::value_type empty{};
                 encode(empty, value, text);
             }
+        }
+        else if constexpr (std::same_as<V, decimal>) { value = ui_value_from_decimal(input.nativeValue()); }
+        else if constexpr (TextConvertible<V>) {
+            text = TextConverter<V>::format(input);
+            if (text.find('\0') != text.npos) throw Error(UI_ERROR_INVALID_ARGUMENT);
+            value.string = text.c_str();
         }
         else if constexpr (kind<V>() == UI_VALUE_STRING) { text = std::string(input); value.string = text.c_str(); }
         else if constexpr (kind<V>() == UI_VALUE_COMMAND) { value.command = input; }
@@ -168,9 +196,17 @@ public:
     template<class T> static T decode(const ui_binding_value& value) {
         if constexpr (Optional<T>::value) {
             if (value.kind == UI_VALUE_MODEL && !value.model) return std::nullopt;
+            if constexpr (TextConvertible<typename T::value_type> || std::same_as<typename T::value_type, decimal>) {
+                if (value.kind == UI_VALUE_STRING && value.string && !*value.string) return std::nullopt;
+            }
             return T(decode<typename T::value_type>(value));
         }
         else if (value.kind != kind<T>()) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        else if constexpr (std::same_as<T,decimal>) return decimal(ui_value_as_decimal(value));
+        else if constexpr (TextConvertible<T>) {
+            if (!value.string) throw Error(UI_ERROR_INVALID_ARGUMENT);
+            return TextConverter<T>::parse(value.string);
+        }
         else if constexpr (kind<T>() == UI_VALUE_STRING) return T(value.string);
         else if constexpr (kind<T>() == UI_VALUE_COMMAND) return value.command;
         else if constexpr (kind<T>() == UI_VALUE_MODEL) return value.model;
@@ -304,6 +340,8 @@ public:
     template<class T> static constexpr ui_value_kind kind()
     {
         if constexpr (Optional<T>::value) { return kind<typename T::value_type>(); }
+        else if constexpr (std::same_as<T, decimal>) { return UI_VALUE_DECIMAL; }
+        else if constexpr (TextConvertible<T>) { return UI_VALUE_STRING; }
         else if constexpr (std::same_as<T, bool>) { return UI_VALUE_BOOL; }
         else if constexpr (std::integral<T>) { return UI_VALUE_INT; }
         else if constexpr (std::floating_point<T>) { return UI_VALUE_DOUBLE; }
@@ -325,13 +363,24 @@ private:
     {
         if (!path) { throw Error(UI_ERROR_INVALID_ARGUMENT); }
         using T = std::remove_cvref_t<std::invoke_result_t<Read>>;
-        auto entry = std::make_unique<Entry>(Entry{*this, [read = std::move(read), storage = T{}](Entry& item, ui_binding_value& value) mutable {
-            storage = std::invoke(read);
-            if constexpr (Optional<T>::value) {
-                item.reports_state = true;
-                if (!storage) item.flags |= UI_PROPERTY_STATE_NULL;
+        // Text is copied into Entry::text. A custom value returned by the
+        // getter need not be default constructible or assignable.
+        using Storage = std::conditional_t<kind<T>() == UI_VALUE_STRING, std::nullptr_t, T>;
+        auto entry = std::make_unique<Entry>(Entry{*this, [read = std::move(read), storage = Storage{}](Entry& item, ui_binding_value& value) mutable {
+            auto publish = [&](const T& current) {
+                if constexpr (Optional<T>::value) {
+                    item.reports_state = true;
+                    if (!current) item.flags |= UI_PROPERTY_STATE_NULL;
+                }
+                encode(current, value, item.text);
+            };
+            if constexpr (kind<T>() == UI_VALUE_STRING) {
+                (void)storage;
+                publish(std::invoke(read));
+            } else {
+                storage = std::invoke(read);
+                publish(storage);
             }
-            encode(storage, value, item.text);
         }, {}, {}, path});
         if constexpr (!std::same_as<Write, std::nullptr_t>) {
             entry->write = [write = std::move(write)](const ui_binding_value& value) { std::invoke(write, decode<T>(value)); };
@@ -359,6 +408,9 @@ private:
         entries_.reserve(entries_.size() + 1);
         detail::check(ui_model_add_property(model_, &descriptor));
         entries_.push_back(std::move(entry));
+        if constexpr (std::same_as<T, decimal> || std::same_as<T, std::optional<decimal>>) {
+            setDecimalSeparator(path, '.');
+        }
         if constexpr (!std::same_as<Write, std::nullptr_t>) {
             detail::check(ui_model_set_property_validator(model_,path,[](void*,const ui_binding_value* value) noexcept {
                 try { (void)decode<T>(*value); return UI_OK; }

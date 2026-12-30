@@ -8,6 +8,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants Condition="'$(Configuration)' == 'Debug'">$(DefineConstants);SUNFLECK_WEB_DEBUG</DefineConstants>
     <WasmBuildNative>true</WasmBuildNative>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
     <!-- The core and host must use the same exception-handling ABI. -->
     <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
     <WasmEnableThreads>false</WasmEnableThreads>
@@ -15,6 +17,8 @@
     <SunfleckNativeLibrary Condition="'$(SunfleckNativeLibrary)' == ''">../../out/web-dotnet-native/sunfleck_native.a</SunfleckNativeLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <!-- This host registers its CLR bindings explicitly before loading a page. -->
+    <RuntimeHostConfigurationOption Include="Sunfleck.BindingReflectionEnabled" Value="false" Trim="true" />
     <ProjectReference Include="../../bindings/csharp/Sunfleck.csproj" />
     <NativeFileReference Include="$(SunfleckNativeLibrary)" />
     <Content Include="main.js" Link="wwwroot/main.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

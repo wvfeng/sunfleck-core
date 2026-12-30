@@ -179,7 +179,7 @@ void input_states()
                 const auto reference = draw(node, 72, State::normal);
                 node.minimum = 100;
                 node.maximum = 2000000100;
-                node.value = 1000000100;
+                node.set_range_value(1000000100);
                 require(reference == draw(node, 72, State::normal), "Range midpoint uses the full numeric range");
             }
         }

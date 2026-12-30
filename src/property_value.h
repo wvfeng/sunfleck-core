@@ -16,12 +16,20 @@ inline unsigned dimensions(ui_value_kind kind) {
     default: return 0;
     }
 }
+inline int compare_decimal(const ui_binding_value& a, const ui_binding_value& b) {
+    const auto left = ui_value_as_decimal(a), right = ui_value_as_decimal(b);
+    int order = 0;
+    // Values entering snapshots are validated by binding_copy_value.
+    (void)ui_decimal_compare(&left, &right, &order);
+    return order;
+}
 inline bool equal(const ui_binding_value& left, const ui_binding_value& right) {
     if (left.kind != right.kind) return false;
     if (const auto count = dimensions(left.kind))
         return left.geometry && right.geometry && std::equal(left.geometry, left.geometry + count, right.geometry);
     switch (left.kind) {
     case UI_VALUE_STRING: return left.string && right.string && std::strcmp(left.string, right.string) == 0;
+    case UI_VALUE_DECIMAL: return compare_decimal(left, right) == 0;
     case UI_VALUE_DOUBLE: return left.number == right.number;
     case UI_VALUE_LENGTH: return left.integer == right.integer && (left.integer != UI_LENGTH_PIXELS || left.number == right.number);
     case UI_VALUE_COMMAND: case UI_VALUE_MODEL: return left.command == right.command;
@@ -56,6 +64,7 @@ struct BindingValue {
         if (auto count = property_values::dimensions(value.kind)) return std::equal(geometry.begin(), geometry.begin() + count, other.geometry.begin());
         switch (value.kind) {
         case UI_VALUE_STRING: return text == other.text;
+        case UI_VALUE_DECIMAL: return property_values::compare_decimal(value, other.value) == 0;
         case UI_VALUE_DOUBLE: return value.number == other.value.number;
         case UI_VALUE_LENGTH: return value.integer == other.value.integer && (value.integer != UI_LENGTH_PIXELS || value.number == other.value.number);
         case UI_VALUE_COMMAND: case UI_VALUE_MODEL: return value.command == other.value.command;

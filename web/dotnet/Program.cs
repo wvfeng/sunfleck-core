@@ -13,6 +13,7 @@ public static partial class BrowserApp
     private static App? app;
     private static HostedSurface? surface;
     private static TextSource? text;
+    private static (SearchModel Source, PropertyModel Binding)? workspaceSearch;
     private static int count;
 
     [DllImport("sunfleck_native", EntryPoint = "ui_host_set_font", CallingConvention = CallingConvention.Cdecl)]
@@ -34,6 +35,12 @@ public static partial class BrowserApp
         try
         {
             count = 0;
+            if (!string.IsNullOrEmpty(page))
+            {
+                app.BindingMembers<SearchModel>().Member(nameof(SearchModel.Search),
+                    static source => source.Search, static (source, value) => source.Search = value,
+                    file: "workspace.fleck", line: 15);
+            }
             text = app.CreateTextSource("Count: 0");
             var draft = app.CreateTextSource("Edit me");
             var reset = app.CreateCommand(_ => draft.Set("Edit me"));
@@ -80,18 +87,53 @@ public static partial class BrowserApp
                 app.ApplyTheme(BuiltinTheme.SunfleckLite, skin: "web-fallback");
                 app.FindFleckNode("float").SetAction(_ => dock.Find("document").Float(new DockRectangle(150, 80, 400, 320)));
                 app.FindFleckNode("resetDock").SetAction(_ => dock.Reset());
-                var model = app.CreatePropertyModel(new SearchModel());
-                model.Bind(app.FindFleckNode("search"), PropertyTarget.Text, "Search", PropertyBindingMode.TwoWay);
+                var source = new SearchModel();
+                var model = app.CreatePropertyModel(source);
+                model.Bind(app.FindFleckNode("search"), PropertyTarget.Text, nameof(SearchModel.Search), PropertyBindingMode.TwoWay);
+                workspaceSearch = (source, model);
                 dock.Event += (_, _) => { }; // Exercise static reverse P/Invoke events in the browser.
             }
             app.OpenWindow();
             surface = new HostedSurface(app);
         }
-        catch { app.Dispose(); app = null; throw; }
+        catch
+        {
+            Stop();
+            throw;
+        }
     }
 
     private static void Increment() { text!.Set($"Count: {++count}"); }
     [JSExport] public static int Count() => count;
+    [JSExport] public static string? DecimalText(string text)
+    {
+        try
+        {
+            return Decimal128.Parse(text).ToString();
+        }
+        catch (SunfleckException error) when (error.Result is Result.InvalidArgument or
+            Result.DecimalOverflow or Result.DecimalUnderflow or Result.DecimalInexact)
+        {
+            return null;
+        }
+    }
+
+    // Called by the workspace check after the browser editor loses focus.
+    [JSExport]
+    public static void VerifySearchBinding(string expected, string replacement)
+    {
+        if (workspaceSearch is not { } search || app?.GetBindingStatistics() is not { CompiledModels: > 0, ReflectedModels: 0 })
+        {
+            throw new InvalidOperationException("Expected a compiled workspace search binding without reflection.");
+        }
+        if (search.Source.Search != expected)
+        {
+            throw new InvalidOperationException("The editor did not update SearchModel.Search.");
+        }
+        search.Source.Search = replacement;
+        search.Binding.NotifyPropertyChanged(nameof(SearchModel.Search));
+    }
+
     [JSExport] public static void VerifyContracts() {
         var rejected = 0;
         try { app!.Run(); } catch (PlatformNotSupportedException) { ++rejected; }
@@ -154,7 +196,15 @@ public static partial class BrowserApp
     [JSExport] public static string ReadText() => JsonSerializer.Serialize(surface!.ReadText(), WebJson.Default.HostedTextState);
     [JSExport] public static int UpdateText(int session, int revision, string value, int first, int last, int backward)
         => (int)surface!.UpdateText((uint)session, (uint)revision, value, (uint)first, (uint)last, backward != 0);
-    [JSExport] public static void Stop() { app?.Dispose(); app = null; surface = null; text = null; }
+    [JSExport]
+    public static void Stop()
+    {
+        app?.Dispose();
+        app = null;
+        surface = null;
+        text = null;
+        workspaceSearch = null;
+    }
     [JSExport] public static int PreviewText(int session, int revision, string json)
     {
         var draft = JsonSerializer.Deserialize(json, WebJson.Default.CompositionDraft)!;

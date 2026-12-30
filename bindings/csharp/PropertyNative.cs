@@ -41,7 +41,7 @@ internal static unsafe partial class Native
     internal static extern Result SetLayoutValue(nint node, PropertyTarget property, in PropertyValue value);
     [DllImport(Library, EntryPoint = "ui_node_get_layout_value", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result GetLayoutValue(nint node, PropertyTarget property, out PropertyValue value);
-    internal enum ValueKind { String, Bool, Int, Double, Command, Model, Color, Thickness, CornerRadius, Point, Size, Matrix, Length, Enum }
+    internal enum ValueKind { String, Bool, Int, Double, Command, Model, Color, Thickness, CornerRadius, Point, Size, Matrix, Length, Enum, Decimal }
     [StructLayout(LayoutKind.Sequential)]
     internal struct PropertyValue
     {
@@ -49,6 +49,17 @@ internal static unsafe partial class Native
         internal long Integer;
         internal double Number;
         internal nint Text, Command;
+        // These two words are ABI storage. Preserve BID bits without numeric conversion.
+        internal Decimal128 DecimalBits
+        {
+            readonly get => new(BitConverter.DoubleToUInt64Bits(Number), unchecked((ulong)Integer));
+            set
+            {
+                Kind = ValueKind.Decimal;
+                Number = BitConverter.UInt64BitsToDouble(value.High);
+                Integer = unchecked((long)value.Low);
+            }
+        }
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate Result PropertyGet(nint context, out PropertyValue value);

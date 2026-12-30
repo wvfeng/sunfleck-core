@@ -705,7 +705,10 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         binding_app_dirty(node->owner);
         return UI_OK;
     }
-    const bool needsApply = text_format::property(property) || (property >= UI_PROPERTY_X1 && property <= UI_PROPERTY_Y2) || (decoded ? node->display_text() != *decoded : !property_values::equal(current, effective)) ||
+    // A NumericBox can display the same characters for a pending draft, a
+    // committed null, or multiple full-precision values. Sync its state too.
+    const bool needsApply = (node->numeric && property == UI_PROPERTY_TEXT) ||
+        text_format::property(property) || (property >= UI_PROPERTY_X1 && property <= UI_PROPERTY_Y2) || (decoded ? node->display_text() != *decoded : !property_values::equal(current, effective)) ||
         (property == UI_PROPERTY_TEXT && node->text_source && precedence == UI_PRECEDENCE_LOCAL) ||
         (property == UI_PROPERTY_HORIZONTAL_ALIGNMENT && !node->layout.horizontal_set && selected) ||
         // Explicit zero removes the density inset, clearing it restores that inset.
@@ -947,7 +950,8 @@ void properties::capture(ui_node& node, ui_property property) {
         auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& row){return row.identity==node.selected_identity;});
         if (it!=rows.end() && !it->model) value.integer=1+(it-rows.begin());
     }
-    if (canonical(property) == UI_PROPERTY_TEXT && node.text_source) {
+    // The localized editor draft is not an invariant model update.
+    if (canonical(property) == UI_PROPERTY_TEXT && (node.text_source || node.numeric)) {
         try {
             auto& local = node.property_slots.at(UI_PROPERTY_TEXT).values[UI_PRECEDENCE_LOCAL];
             binding_app_error(node.owner, binding_copy_value(value, local, UI_VALUE_STRING));

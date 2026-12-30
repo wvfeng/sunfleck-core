@@ -10,6 +10,11 @@ std::wstring decode(std::string_view utf8);
 std::string encode(std::wstring_view text);
 uint32_t utf16_offset(std::wstring_view text, size_t native_offset);
 size_t native_offset(std::wstring_view text, uint32_t utf16_offset);
+#ifndef _WIN32
+// Native wchar_t offset after UTF-16 validation. Windows also checks
+// DirectWrite shaping clusters in the editor's active font.
+bool selection_boundary(std::wstring_view text, size_t offset);
+#endif
 
 struct Session {
     uint32_t serial = 0, id = 0, revision = 0;

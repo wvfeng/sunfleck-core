@@ -506,7 +506,8 @@ static void collection_bindings() {
         REQUIRE(quantity == -23);
         edit(L"5x");
         REQUIRE(ui_data_grid_finish_edit(cell.nativeHandle(),1) == UI_ERROR_INVALID_ARGUMENT);
-        REQUIRE(quantity == -23 && cell.text() == "-23");
+        REQUIRE(quantity == -23 && cell.text() == "5x");
+        REQUIRE(ui_data_grid_finish_edit(cell.nativeHandle(),1) == UI_ERROR_INVALID_ARGUMENT);
         REQUIRE(cell.validation(UI_PROPERTY_TEXT).code == "invalid_source_value");
         edit(L"12");
         cell.finishCellEdit(true);

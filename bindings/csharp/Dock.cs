@@ -8,7 +8,7 @@ public enum DockKind { Document, Tool }
 public enum DockPosition { Center, Left, Top, Right, Bottom }
 public enum DockState { Docked, Floating, AutoHidden, Hidden, Closed }
 public enum DockEventKind { Closing, Changed, Activated }
-public enum PointerAction { Down, Move, Up, Cancel }
+public enum PointerAction { Down, Move, Up, Cancel, CaptureLost }
 public enum DockPart { Title, Tab, Close, Pin, Float, Splitter, Indicator, Preview, AutoHide, Menu, MenuItem, WindowTitle, WindowMinimize, WindowMaximize, WindowClose }
 [Flags]
 public enum DockCapabilities { None = 0, CanClose = 1, CanFloat = 2, CanAutoHide = 4, Default = 7 }

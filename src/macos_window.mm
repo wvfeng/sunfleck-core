@@ -7,6 +7,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <cmath>
+#include <vector>
 
 using macos::Event;
 
@@ -50,6 +51,7 @@ int key_code(NSString* characters)
     NSTrackingArea* tracking;
     double scrollX;
     double scrollY;
+    ui_drop_kind acceptedDrag;
 }
 - (bool)emit:(const Event&)event output:(std::string*)output;
 @end
@@ -104,6 +106,81 @@ int key_code(NSString* characters)
 - (void)mouseUp:(NSEvent*)event { [self emit:[self pointerEvent:event kind:Event::pointer value:UI_POINTER_UP] output:nullptr]; }
 - (void)mouseMoved:(NSEvent*)event { [self emit:[self pointerEvent:event kind:Event::pointer value:UI_POINTER_MOVE] output:nullptr]; }
 - (void)mouseDragged:(NSEvent*)event { [self mouseMoved:event]; }
+- (Event)dragEvent:(id<NSDraggingInfo>)sender action:(ui_drag_action)action
+{
+    const auto point = [self convertPointToBacking:[self convertPoint:sender.draggingLocation fromView:nil]];
+    return {Event::drag, int(std::floor(point.x)), int(std::floor(point.y)), int(action)};
+}
+
+- (NSDragOperation)previewDrag:(id<NSDraggingInfo>)sender action:(ui_drag_action)action
+{
+    auto event = [self dragEvent:sender action:action];
+    auto* types = sender.draggingPasteboard.types;
+    if (sender.draggingSourceOperationMask & NSDragOperationCopy) {
+        if ([types containsObject:NSPasteboardTypeFileURL]) event.drag_kinds |= UI_DROP_FILES;
+        if ([types containsObject:NSPasteboardTypeString]) event.drag_kinds |= UI_DROP_TEXT;
+    }
+    ui_drop_kind chosen{};
+    event.chosen = &chosen;
+    const bool accepted = [self emit:event output:nullptr];
+    acceptedDrag = accepted ? chosen : ui_drop_kind{};
+    return acceptedDrag ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
+{
+    return [self previewDrag:sender action:UI_DRAG_ENTER];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
+{
+    return [self previewDrag:sender action:UI_DRAG_MOVE];
+}
+
+- (void)endDropFeedback
+{
+    acceptedDrag = {};
+    [self emit:{Event::drag,0,0,UI_DRAG_LEAVE} output:nullptr];
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender { [self endDropFeedback]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)sender { [self endDropFeedback]; }
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender { return acceptedDrag != 0; }
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
+{
+    auto event = [self dragEvent:sender action:UI_DRAG_DROP];
+    auto* board = sender.draggingPasteboard;
+    bool accepted = false;
+    try {
+        ui_drop_data data{acceptedDrag};
+        event.drag_kinds = data.kind;
+        event.payload = &data;
+        if (data.kind == UI_DROP_FILES) {
+            NSArray* urls = [board readObjectsForClasses:@[[NSURL class]]
+                options:@{NSPasteboardURLReadingFileURLsOnlyKey: @(YES)}];
+            std::vector<std::string> strings;
+            for (NSURL* url in urls) {
+                const char* path = url.path.UTF8String;
+                if (!path || !*path) break;
+                strings.emplace_back(path);
+            }
+            if (!strings.empty() && strings.size() == urls.count && strings.size() <= UINT32_MAX) {
+                std::vector<const char*> paths;
+                for (const auto& path : strings) paths.push_back(path.c_str());
+                data.paths = paths.data();
+                data.count = static_cast<uint32_t>(paths.size());
+                accepted = [self emit:event output:nullptr];
+            }
+        } else if (data.kind == UI_DROP_TEXT) {
+            NSString* text = [board stringForType:NSPasteboardTypeString];
+            data.text = text.UTF8String;
+            if (data.text) accepted = [self emit:event output:nullptr];
+        }
+    } catch (...) { accepted = false; }
+    [self endDropFeedback];
+    return accepted;
+}
 - (void)mouseEntered:(NSEvent*)event { [self mouseMoved:event]; }
 - (void)mouseExited:(NSEvent*)event { [self emit:{Event::pointer, -1, -1, UI_POINTER_MOVE} output:nullptr]; }
 - (void)rightMouseDown:(NSEvent*)event { [self emit:[self pointerEvent:event kind:Event::context_menu value:0] output:nullptr]; }
@@ -129,7 +206,7 @@ int key_code(NSString* characters)
 - (bool)handleKey:(NSEvent*)event
 {
     const auto key = key_code(event.charactersIgnoringModifiers);
-    if ([self emit:{Event::key, 0, 0, key, modifiers(event)} output:nullptr]) {
+    if ([self emit:{Event::key, 0, 0, key, modifiers(event), {}, event.isARepeat == YES} output:nullptr]) {
         return true;
     }
     if (!(event.modifierFlags & NSEventModifierFlagCommand)) {
@@ -225,6 +302,7 @@ bool Window::open(const char* title, int width, int height, void* context, Callb
             return false;
         }
         auto* view = [[SunfleckView alloc] initWithFrame:rect];
+        [view registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeString]];
         view.wantsLayer = YES;
         view->callback = callback;
         view->context = context;

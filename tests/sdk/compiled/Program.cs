@@ -48,6 +48,7 @@ public sealed class Badge
 public sealed class Invoice
 {
     public decimal Price { get; set; } = 12345678901234567890.125m;
+    public decimal? Optional { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public DateTimeOffset Created { get; set; } = new(2030, 1, 2, 3, 4, 5, TimeSpan.FromHours(8));
     public DateTime? Deadline { get; set; } = new DateTime(2031, 2, 3);
@@ -71,6 +72,46 @@ public sealed class Editor : INotifyPropertyChanged
 
 internal static class Program
 {
+    private static void VerifyDecimalInterop()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            if (System.Runtime.InteropServices.Marshal.SizeOf<Decimal128>() != 16 ||
+                Decimal128.Parse("1") != new Decimal128(0x3040000000000000, 1) ||
+                Decimal128.FromDecimal(-12.50m).ToString() != "-12.5" ||
+                default(Decimal128).ToDecimal() != 0m)
+            {
+                throw new InvalidOperationException("The decimal128 carrier layout or invariant formatting changed.");
+            }
+            try
+            {
+                Decimal128.Parse("1,25");
+                throw new InvalidOperationException("Localized text was accepted on the invariant decimal128 path.");
+            }
+            catch (SunfleckException error) when (error.Result == Result.InvalidArgument) { }
+            foreach (var value in new[] { decimal.MinValue, decimal.MaxValue, -0.1m, 0m, 1e-28m, 1.2345678901234567890123456789m })
+            {
+                var native = Decimal128.FromDecimal(value);
+                if (new Decimal128(native.High, native.Low).ToDecimal() != value ||
+                    !Decimal128.Parse(native.ToString()).TryToDecimal(out var copy) || copy != value)
+                {
+                    throw new InvalidOperationException($"Native decimal128 did not preserve {value}.");
+                }
+            }
+            foreach (var text in new[] { "1E-29", "79228162514264337593543950336",
+                "1234567890123456789012345678901234", "1.123456789012345678901234567890123" })
+            {
+                if (Decimal128.Parse(text).TryToDecimal(out _))
+                {
+                    throw new InvalidOperationException($"Native decimal128 silently narrowed {text}.");
+                }
+            }
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
     private static void Main()
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -163,10 +204,59 @@ internal static class Program
         }
         Edit("price", "99999999999999999999.875");
         Edit("count", "7");
-        if (invoice.Price != 99999999999999999999.875m || config.Count != 7)
+        if (invoice.Price != 99999999999999999999.875m || config.Count != 7 ||
+            app.FindFleckNode("formatted").Text != invoice.Price.ToString("N2"))
         {
             throw new InvalidOperationException("Generated setters lost the decimal or nullable value.");
         }
+        var delayed = app.FindFleckNode("deferred");
+        var explicitEditor = app.FindFleckNode("explicit");
+        Edit("deferred", "1e-28");
+        if (invoice.Optional is not null)
+        {
+            throw new InvalidOperationException("A decimal draft committed before focus loss.");
+        }
+        explicitEditor.Focus();
+        app.Poll();
+        if (invoice.Optional != 1e-28m)
+        {
+            throw new InvalidOperationException("LostFocus failed to commit an exact decimal.");
+        }
+        Edit("explicit", "1e-29");
+        try
+        {
+            explicitEditor.UpdateSource(PropertyTarget.Text);
+            throw new InvalidOperationException("An inexact compiled decimal was committed.");
+        }
+        catch (SunfleckException error) when (error.Result == Result.InvalidArgument) { }
+        if (invoice.Optional != 1e-28m || explicitEditor.Text != "1e-29" ||
+            explicitEditor.GetValidation(PropertyTarget.Text).Code != "invalid_source_value")
+        {
+            throw new InvalidOperationException("An inexact compiled edit lost the original value or the draft.");
+        }
+        Edit("explicit", "0");
+        explicitEditor.UpdateSource(PropertyTarget.Text);
+        if (invoice.Optional != 0m || delayed.Text != "0")
+        {
+            throw new InvalidOperationException("A corrected nullable decimal failed to update its peer.");
+        }
+        Edit("explicit", "");
+        explicitEditor.UpdateSource(PropertyTarget.Text);
+        if (invoice.Optional is not null || delayed.Text != "")
+        {
+            throw new InvalidOperationException("Empty text did not clear a nullable decimal.");
+        }
+        Edit("explicit", "105");
+        var alternate = new Invoice { Optional = 11.5m };
+        config.SetInvoice(alternate);
+        app.Poll();
+        explicitEditor.UpdateSource(PropertyTarget.Text);
+        if (alternate.Optional != 11.5m || invoice.Optional is not null || explicitEditor.Text != "11.5")
+        {
+            throw new InvalidOperationException("An old decimal draft followed a replaced object.");
+        }
+        config.SetInvoice(invoice);
+        app.Poll();
         Edit("count", "");
         var id = Guid.NewGuid();
         var created = invoice.Created.ToOffset(TimeSpan.FromHours(-4)).AddTicks(12);
@@ -215,6 +305,7 @@ internal static class Program
         {
             throw new InvalidOperationException("Expected compiled root, interface and DTO models.");
         }
+        VerifyDecimalInterop();
         Console.WriteLine("Compiled CLR binding tests passed.");
     }
 }

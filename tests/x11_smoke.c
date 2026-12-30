@@ -339,7 +339,8 @@ static int verify_slider(ui_app* app, Display* display, int dpi)
     }
 
     const int y = (32 * dpi + 48) / 96;
-    if (!frame(app, display, window, attributes.width / 2, y, default_color(UI_THEME_CONTROL))) {
+    // The unfilled rail blends 24% of the divider into the light control face.
+    if (!frame(app, display, window, attributes.width / 2, y, 0xdad1c6)) {
         return 31;
     }
     send_pointer(display, window, ButtonPress, (26 * dpi + 48) / 96, y);
@@ -461,17 +462,22 @@ static int transfer(ui_app* app, Display* d, Window target, Window source,
         fprintf(stderr, "Xdnd target did not request the selection\n");
         return 0;
     }
-    XChangeProperty(d, target, request.property, request.target, 8, PropModeReplace,
-        (const unsigned char*)payload, (int)strlen(payload));
+    if (payload) {
+        XChangeProperty(d, target, request.property, request.target, 8, PropModeReplace,
+            (const unsigned char*)payload, (int)strlen(payload));
+    }
     event = (XEvent){0};
     event.xselection.type = SelectionNotify;
     event.xselection.requestor = target;
     event.xselection.selection = request.selection;
     event.xselection.target = request.target;
-    event.xselection.property = request.property;
+    event.xselection.property = payload ? request.property : None;
     event.xselection.time = request.time;
     XSendEvent(d, target, False, NoEventMask, &event);
+    // A source can disappear after refusing conversion, before XdndFinished.
+    if (!payload) { XDestroyWindow(d, source); }
     XSync(d, False);
+    if (!payload) { return ui_app_poll(app, 50) == UI_OK; }
     for (unsigned attempt = 0; attempt < 50; ++attempt) {
         ui_app_poll(app, 10);
         XSync(d, False);
@@ -507,6 +513,19 @@ static int verify_drop(ui_app* app, Display* d)
     }
     const Atom text = XInternAtom(d, "UTF8_STRING", False);
     const Atom files = XInternAtom(d, "text/uri-list", False);
+    const Window withdrawn = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
+    if (!transfer(app, d, target, withdrawn, text, NULL, x, y, 0) || seen.calls) { return 44; }
+    // Both messages are queued before polling. The external source is
+    // already gone by the time we read XdndTypeList or reply to Position.
+    const long position = (long)(((unsigned)x & 65535u) << 16 | ((unsigned)y & 65535u));
+    for (int list = 0; list < 2; ++list) {
+        const Window gone = XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0);
+        xdnd_message(d, target, gone, "XdndEnter", (5L << 24) | list, (long)text, 0, 0);
+        xdnd_message(d, target, gone, "XdndPosition", 0, position, CurrentTime, (long)XInternAtom(d, "XdndActionCopy", False));
+        XDestroyWindow(d, gone);
+        XSync(d, False);
+        if (ui_app_poll(app, 50) != UI_OK || seen.calls) { return 45; }
+    }
     const int passed = transfer(app, d, target, source, text, "external text", x, y, 1) && seen.calls == 1 &&
         transfer(app, d, target, source, files, "# comment\r\nfile:///tmp/alpha%20beta.txt\r\nfile://localhost/tmp/a%2Bb.txt\r\n", x, y, 1) &&
         seen.calls == 2 && seen.matches &&

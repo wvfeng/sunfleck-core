@@ -178,7 +178,11 @@ public sealed partial class PropertyModel : IDisposable
         ArgumentNullException.ThrowIfNull(convert);
         var type = typeof(T);
         var custom = App.BindingTextConverters.GetValueOrDefault(type);
-        var kind = custom is null ? SourceKind(type, null) : Native.ValueKind.String;
+        // Existing CLR display converters preserve the culture, null marker
+        // and trailing zeros of decimal results. Decimal128 is the explicit
+        // typed result for converters feeding a native decimal property.
+        var kind = custom is null && type != typeof(decimal) && type != typeof(decimal?)
+            ? SourceKind(type, null) : Native.ValueKind.String;
         if ((kind == Native.ValueKind.Model && type != typeof(PropertyModel)) ||
             (kind == Native.ValueKind.Command && type != typeof(Command)))
         {
@@ -418,7 +422,8 @@ public sealed partial class PropertyModel : IDisposable
         {
             throw new ArgumentException($"Duplicate binding path '{path}'.", nameof(path));
         }
-        var kind = converter is null && !App.CompiledScalars.Contains(type) ? SourceKind(type, itemType) : Native.ValueKind.String;
+        var kind = converter is null && (!App.CompiledScalars.Contains(type) || ComponentValues.TypedKind(type) == Native.ValueKind.Decimal)
+            ? SourceKind(type, itemType) : Native.ValueKind.String;
         var typed = converter is null && ComponentValues.TypedKind(type) is not null;
         RegisterTextFormatter();
         RegisterSelectionResolver();
@@ -554,7 +559,7 @@ public sealed partial class PropertyModel : IDisposable
                             converted = converter is null ? BindingValueConversion.Parse(text, target) : converter.Parse!(text);
                             if (Equals(converted, entry!.RawValue) && App.CaptureProposal is null) { return Result.Ok; }
                         }
-                        else if (kind == Native.ValueKind.String && value.Kind is Native.ValueKind.Int or Native.ValueKind.Double)
+                        else if (kind is Native.ValueKind.String or Native.ValueKind.Decimal && value.Kind is Native.ValueKind.Int or Native.ValueKind.Double)
                         {
                             var target = Nullable.GetUnderlyingType(type) ?? (type == typeof(object) ? entry!.RawValue?.GetType() : null) ?? type;
                             converted = value.Kind == Native.ValueKind.Double

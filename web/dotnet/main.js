@@ -1,5 +1,5 @@
 import { dotnet } from './_framework/dotnet.js';
-import { attachHost, loadHostedFont } from './host.js';
+import { attachHost, loadHostedFont, decimalInputs } from './host.js';
 
 try {
   const runtime = await dotnet.create();
@@ -18,7 +18,12 @@ try {
     page = await response.text();
   }
   app.Start(font, page, new URL('.', location.href).href);
-  if (new URL(location.href).searchParams.has('verify')) { app.VerifyContracts(); document.body.dataset.contracts = 'passed'; }
+  if (new URL(location.href).searchParams.has('verify')) {
+    app.VerifyContracts();
+    if (page) window.verifySearchBinding = app.VerifySearchBinding;
+    document.body.dataset.decimals = JSON.stringify(decimalInputs.map(text => app.DecimalText(text)));
+    document.body.dataset.contracts = 'passed';
+  }
   const host = attachHost(document.querySelector('canvas'), {
     inspector: app.DebugSnapshot && {
       snapshot: app.DebugSnapshot, highlight: app.DebugHighlight, pick: app.DebugPick, pointer: app.DebugPointer,

@@ -546,7 +546,7 @@ ui_result ui_app_register_component_type(ui_app *app,
                 !names.insert(p.name).second ||
                 std::string_view(p.name) == "DataContext" || p.read_only > 1 ||
                 p.default_value.kind < UI_VALUE_STRING ||
-                p.default_value.kind > UI_VALUE_ENUM ||
+                p.default_value.kind > UI_VALUE_DECIMAL ||
                 p.default_mode < UI_BIND_ONE_WAY ||
                 p.default_mode > UI_BIND_DEFAULT) {
                 return UI_ERROR_INVALID_ARGUMENT;
@@ -1511,7 +1511,7 @@ ui_result ui_app_register_component_manifest(ui_app *app, const char *json,
                     } else if (kind == "model") {
                         p.default_value.kind = UI_VALUE_MODEL;
                     } else {
-                        constexpr const char* typed_names[] = {"color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum"};
+                        constexpr const char* typed_names[] = {"color", "thickness", "cornerRadius", "point", "size", "matrix", "length", "enum", "decimal"};
                         auto found = std::find(std::begin(typed_names), std::end(typed_names), kind);
                         if (found == std::end(typed_names)) throw std::range_error("Unknown component property type");
                         const auto typed_kind = ui_value_kind(UI_VALUE_COLOR + (found - std::begin(typed_names)));

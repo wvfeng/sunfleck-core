@@ -26,10 +26,12 @@ class CandidateIntegrity(unittest.TestCase):
             temp = Path(directory)
             source, sdk, evidence = temp / 'source', temp / 'sdk', temp / 'evidence'
             evidence.mkdir()
+            decimal_license = 'share/sunfleck/licenses/Boost.Decimal-LICENSE'
             icon_license = 'share/sunfleck/licenses/Microsoft-Fluent-System-Icons-LICENSE'
             for path, data in ((source / 'resources/standard/templates/Action.fleck', '<ControlTemplate/>'),
                                (source / 'tools/development/fluent-icons/LICENSE', 'Microsoft license'),
                                (sdk / icon_license, 'Microsoft license'),
+                               (sdk / decimal_license, 'Boost Software License'),
                                (source / 'global.json', '{}'), (source / 'tools/obj/generated.cs', 'generated'),
                                (sdk / 'share/sunfleck/LICENSE', 'MIT License'),
                                (sdk / 'lib/cmake/Sunfleck/SunfleckConfigVersion.cmake', 'set(PACKAGE_VERSION "1.3.3")')):
@@ -49,6 +51,14 @@ class CandidateIntegrity(unittest.TestCase):
                 sbom = json.loads((output / 'sbom.spdx.json').read_text(encoding='utf-8'))
                 self.assertTrue(any(p['name'] == '@fluentui/svg-icons' and p['licenseDeclared'] == 'MIT'
                                     for p in sbom['packages']))
+                self.assertTrue(any(p['name'] == 'Boost.Decimal' and p['licenseDeclared'] == 'BSL-1.0'
+                                    for p in sbom['packages']))
+                (sdk / decimal_license).unlink()
+                package.write(evidence / 'result.json', dict(status='passed', sdk=str(sdk),
+                              files=package.inventory(sdk), buildInputs=snapshot))
+                with self.assertRaisesRegex(ValueError, 'Boost.Decimal license'):
+                    package.create(evidence, temp / 'missing-decimal-license')
+                (sdk / decimal_license).write_text('Boost Software License')
                 (sdk / icon_license).unlink()
                 package.write(evidence / 'result.json', dict(status='passed', sdk=str(sdk),
                               files=package.inventory(sdk), buildInputs=snapshot))

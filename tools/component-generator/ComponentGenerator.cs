@@ -149,6 +149,7 @@ public sealed class ComponentGenerator : ISourceGenerator
                     string propertyKind = property.Type.SpecialType switch {
                         SpecialType.System_String => "string", SpecialType.System_Boolean => "bool",
                         SpecialType.System_Double or SpecialType.System_Single => "double",
+                        SpecialType.System_Decimal => "decimal",
                         SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Int16 or SpecialType.System_Byte or SpecialType.System_UInt32 => "int",
                         _ => property.Type.TypeKind == TypeKind.Enum ? "enum" : referenceType switch {
                             "Sunfleck.Command" => "command", "Sunfleck.PropertyModel" => "model", "Sunfleck.Color" => "color",
@@ -160,7 +161,7 @@ public sealed class ComponentGenerator : ISourceGenerator
                     if (mode is < 0 or > 3) { Error("Invalid default binding mode for " + property.Name); continue; }
                     if (defaultValue.Value is { } declaredDefault) {
                         bool valid = propertyKind switch {
-                            "string" or "color" or "thickness" or "cornerRadius" or "point" or "size" or "matrix" or "length" => declaredDefault is string,
+                            "string" or "decimal" or "color" or "thickness" or "cornerRadius" or "point" or "size" or "matrix" or "length" => declaredDefault is string,
                             "bool" => declaredDefault is bool,
                             "int" or "enum" => declaredDefault is byte or sbyte or short or ushort or int or uint or long,
                             "double" => declaredDefault is byte or sbyte or short or ushort or int or uint or long or float or double && double.IsFinite(Convert.ToDouble(declaredDefault)),
@@ -168,7 +169,7 @@ public sealed class ComponentGenerator : ISourceGenerator
                         };
                         if (!valid) { Error("Default value does not match Fleck property " + property.Name + " (" + propertyKind + ")."); continue; }
                     }
-                    if (propertyKind is "color" or "thickness" or "cornerRadius" or "point" or "size" or "matrix" or "length" or "enum") {
+                    if (propertyKind is "decimal" or "color" or "thickness" or "cornerRadius" or "point" or "size" or "matrix" or "length" or "enum") {
                         literal = defaultValue.Value is null ? "default(" + property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")" :
                             defaultValue.Value is string ? "global::Sunfleck.PropertyValues.Parse<" + property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + literal + ")" :
                             "(" + property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")" + literal;

@@ -10,7 +10,7 @@ namespace detail {
 template<class T> inline constexpr bool variantRow = false;
 template<class... Ts> inline constexpr bool variantRow<std::variant<Ts...>> = true;
 template<class T> inline constexpr bool scalarRow =
-    std::is_arithmetic_v<T> || std::is_enum_v<T> || std::convertible_to<T,std::string_view>;
+    std::is_arithmetic_v<T> || TextConvertible<T> || std::same_as<T,decimal> || std::is_enum_v<T> || std::convertible_to<T,std::string_view>;
 template<class T> inline constexpr bool scalarRow<std::optional<T>> = scalarRow<T>;
 template<class T> struct NullableRow { using type = std::optional<T>; };
 template<class T> struct NullableRow<std::optional<T>> { using type = std::optional<T>; };

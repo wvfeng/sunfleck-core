@@ -82,6 +82,14 @@ def freeze(output, cpp, dotnet):
         'state': 'frozen-unverified', 'manualAcceptance': 'skipped-by-user',
         'distribution': 'local-validation-only; no font or framework redistribution license inferred'})
 
+def verify_suite(suite):
+    matrix = json.loads((ROOT / 'tests/web/matrix.json').read_text(encoding='utf-8'))
+    expected = {(h, t, d) for h in ('cpp', 'dotnet') for t, ds in matrix for d in ds}
+    actual = {(r['host'], r['test'], r['dpr']) for r in suite['cases'] if r['result'] == 'passed'}
+    if not expected or suite['result'] != 'passed' or actual != expected or len(suite['cases']) != len(expected):
+        raise ValueError(f'Need the exact complete {len(expected)}-case suite')
+    return expected
+
 def seal(output):
     candidate = json.loads((output / 'candidate.json').read_text(encoding='utf-8'))
     if candidate['state'] != 'frozen-unverified':
@@ -93,10 +101,7 @@ def seal(output):
         if set(archive.namelist()) != set(records) or any(digest(archive.read(n)) != h for n, h in records.items()):
             raise ValueError('Source archive mismatch')
     suite = json.loads((output / 'evidence/suite-result.json').read_text(encoding='utf-8'))
-    expected = {(h, t, d) for h in ('cpp', 'dotnet') for t, ds in [('smoke', [1]), ('text-input', [1, 2]), ('workspace', [1, 1.25, 2]), ('window-state', [1]), ('renderer', [1]), ('deployment', [1]), ('performance', [1])] for d in ds}
-    actual = {(r['host'], r['test'], r['dpr']) for r in suite['cases'] if r['result'] == 'passed'}
-    if suite['result'] != 'passed' or actual != expected or len(suite['cases']) != 20:
-        raise ValueError('Need the exact complete 20-case suite')
+    expected = verify_suite(suite)
     browsers = set()
     for host, test, dpr in expected:
         result = json.loads((output / f'evidence/complete-{host}-{test}-{dpr}/result.json').read_text(encoding='utf-8'))
@@ -130,7 +135,7 @@ def seal(output):
     environment = json.loads((output / 'environment.json').read_text(encoding='utf-8-sig'))
     if not all(environment.get(key) for key in ('dotnetSdk', 'emscripten', 'node', 'python', 'cmake', 'nativeCompiler')):
         raise ValueError('Missing toolchain identity')
-    candidate.update(state='automated-validation-passed', browsers=sorted(browsers), cases=20,
+    candidate.update(state='automated-validation-passed', browsers=sorted(browsers), cases=len(expected),
                      nativeTests=25, csharpTests=1, resources=resources,
                      sealedUtc=datetime.datetime.now(datetime.timezone.utc).isoformat())
     write_json(output / 'candidate.json', candidate)

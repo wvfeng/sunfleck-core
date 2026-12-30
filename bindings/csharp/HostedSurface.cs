@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Sunfleck;
 
 /// <summary>A surface driven by an external event loop. Uses a Headless App.</summary>
-public sealed class HostedSurface
+public sealed partial class HostedSurface
 {
     private readonly App app;
     public HostedSurface(App app) => this.app = app ?? throw new ArgumentNullException(nameof(app));
@@ -20,14 +20,28 @@ public sealed class HostedSurface
     public void Resize(uint width, uint height, uint dpi = 96)
         => SunfleckException.Check(Native.HostResize(app.Handle, width, height, dpi));
     public void Pointer(PointerAction action, int x, int y)
-        => SunfleckException.Check(Native.HostPointer(app.Handle, action, x, y));
+        => app.CheckBindingResult(Native.HostPointer(app.Handle, action, x, y));
     /// <summary>Inspects a view at a device-pixel position while debug picking is active.</summary>
     public Result DebugPointer(uint view, PointerAction action, int x, int y)
         => Native.HostDebugPointer(app.Handle, view, action, x, y);
     public void Key(HostedKey key, bool shift = false)
         => SunfleckException.Check(Native.HostKey(app.Handle, key, shift ? 1u : 0u));
+    public bool KeyDown(InputKey key, KeyModifiers modifiers = KeyModifiers.None, bool repeat = false)
+        => SendKey((uint)key, modifiers, repeat);
+    public bool KeyDown(FunctionKey key, KeyModifiers modifiers = KeyModifiers.None, bool repeat = false)
+        => SendKey((uint)key, modifiers, repeat);
+    public bool KeyDown(char key, KeyModifiers modifiers = KeyModifiers.None, bool repeat = false)
+    {
+        if (key < ' ' || key > '~') { throw new ArgumentOutOfRangeException(nameof(key)); }
+        return SendKey(key, modifiers, repeat);
+    }
+    private bool SendKey(uint key, KeyModifiers modifiers, bool repeat)
+    {
+        SunfleckException.Check(Native.HostKeyDown(app.Handle, key, modifiers, repeat ? 1u : 0u, out var handled));
+        return handled != 0;
+    }
     public void Focus(bool focused)
-        => SunfleckException.Check(Native.HostFocus(app.Handle, focused ? 1u : 0u));
+        => app.CheckBindingResult(Native.HostFocus(app.Handle, focused ? 1u : 0u));
     public void Scroll(int x, int y, int dy)
         => SunfleckException.Check(Native.HostScroll(app.Handle, x, y, dy));
     public static HostedCapabilities Capabilities => (HostedCapabilities)Native.HostCapabilities();

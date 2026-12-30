@@ -43,6 +43,7 @@ internal static class BindingValueConversion
             case TimeOnly time: return time.ToString("O", CultureInfo.InvariantCulture);
             case TimeSpan span: return span.ToString("c", CultureInfo.InvariantCulture);
             case Guid id: return id.ToString("D");
+            case Decimal128 number: return number.ToString();
             case IConvertible: return Convert.ToString(value, culture) ?? "";
         }
         if (App.BindingReflectionEnabled)
@@ -60,7 +61,7 @@ internal static class BindingValueConversion
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type.IsEnum || type.IsPrimitive ||
-            type == typeof(string) || type == typeof(object) || type == typeof(decimal) ||
+            type == typeof(string) || type == typeof(object) || type == typeof(decimal) || type == typeof(Decimal128) ||
             type == typeof(Guid) || type == typeof(DateTime) || type == typeof(DateTimeOffset) ||
             type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(TimeSpan) ||
             type == typeof(Uri) || type == typeof(Version))
@@ -68,6 +69,47 @@ internal static class BindingValueConversion
             return true;
         }
         return App.BindingReflectionEnabled && TypeDescriptor.GetConverter(type).CanConvertFrom(typeof(string));
+    }
+
+    // Decimal.Parse may round a syntactically valid input, including nonzero
+    // underflow to zero. Check the position of the last nonzero digit against
+    // the actual scale returned by the CLR (which can be less than 28).
+    internal static decimal ParseDecimal(string text, CultureInfo culture)
+    {
+        var value = decimal.Parse(text, NumberStyles.Number | NumberStyles.AllowExponent, culture);
+        var digits = text.AsSpan();
+        var e = digits.IndexOfAny('E', 'e');
+        var mantissa = e < 0 ? digits : digits[..e];
+        var last = mantissa.LastIndexOfAnyInRange('1', '9');
+        if (last < 0) { return value; }
+
+        var exponent = 0;
+        if (e >= 0)
+        {
+            // NumberStyles.Number permits a trailing sign on the entire value.
+            var suffix = digits[(e + 1)..];
+            var end = suffix.LastIndexOfAnyInRange('0', '9') + 1;
+            exponent = int.Parse(suffix[..end], NumberStyles.Integer, culture);
+        }
+        var separator = culture.NumberFormat.NumberDecimalSeparator;
+        var point = mantissa.IndexOf(separator, StringComparison.Ordinal);
+        var scale = 0;
+        if (point >= 0 && last > point)
+        {
+            scale = last + 1 - point - separator.Length;
+        }
+        else if (exponent < 0)
+        {
+            // Trailing integer zeros can offset a negative exponent. Ignore
+            // grouping separators, as in "1,000e-31" in the invariant culture.
+            var integer = point < 0 ? mantissa : mantissa[..point];
+            scale = -integer[(last + 1)..].Count('0');
+        }
+        if (value == 0 || (long)scale - exponent > value.Scale)
+        {
+            throw new OverflowException("The value cannot be represented exactly by System.Decimal.");
+        }
+        return value;
     }
 
     internal static object? Parse(string text, Type type)
@@ -79,7 +121,20 @@ internal static class BindingValueConversion
             type = underlying;
         }
         var culture = CultureInfo.CurrentCulture;
-        if (type == typeof(decimal)) { return decimal.Parse(text, NumberStyles.Number | NumberStyles.AllowExponent, culture); }
+        if (type == typeof(decimal)) { return ParseDecimal(text, culture); }
+        if (type == typeof(Decimal128))
+        {
+            try
+            {
+                return Decimal128.Parse(text);
+            }
+            catch (SunfleckException error) when (error.Result is Result.InvalidArgument or
+                Result.DecimalOverflow or Result.DecimalUnderflow or Result.DecimalInexact)
+            {
+                // A rejected draft is a validation error, not a setter failure.
+                throw new FormatException("Expected an exact invariant decimal128 value.", error);
+            }
+        }
         if (type == typeof(double) || type == typeof(float))
         {
             // Preserve legacy invariant decimal input without interpreting a

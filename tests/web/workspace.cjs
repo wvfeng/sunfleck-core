@@ -20,6 +20,12 @@ const { chromium } = dependencies('playwright-core');
     await page.waitForFunction(() => document.querySelector('#status').textContent !== 'Loading…', null, { timeout: 60000 });
     assert.equal(await page.locator('#status').textContent(), 'Ready');
     assert.equal(await page.locator('body').getAttribute('data-contracts'), 'passed');
+    const decimals = JSON.parse(await page.locator('body').getAttribute('data-decimals'));
+    assert.deepEqual(decimals, [
+      '9007199254740993', '1234567890123456789012345678901234', '1234567890123456789012345678901235',
+      '79228162514264337593543950336', '1e-6176', '9.999999999999999999999999999999999e6144',
+      '0', '-123.45', null, null, null, null,
+    ], 'UTF-8 decimal128 round-trip, canonicalization and rejection');
     const semantic = name => page.locator(`button[data-node-id][aria-label="${name}"]`);
     // Accessibility activation uses the same core actions as pointer/keyboard.
     const activate = async name => { await semantic(name).evaluate(e => e.click()); await page.waitForTimeout(150); };
@@ -47,6 +53,16 @@ const { chromium } = dependencies('playwright-core');
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-checked') === 'true');
     await activate('search');
     assert.equal(await editor.inputValue(), '中文搜索');
+    let searchBinding;
+    if (process.env.SUNFLECK_TEST_HOST === 'dotnet') {
+      // Verify the source after focus loss, then change it without editing the DOM.
+      await editor.press('Tab');
+      await focusedName('Enable option');
+      await page.evaluate(() => window.verifySearchBinding('中文搜索', '模型更新 😀'));
+      await activate('search');
+      assert.equal(await editor.inputValue(), '模型更新 😀');
+      searchBinding = 'compiled-two-way';
+    }
     await activate('Enable option');
     assert.equal(await semantic('Enable option').getAttribute('aria-checked'), 'false');
     const cdp = await page.context().newCDPSession(page);
@@ -124,7 +140,7 @@ const { chromium } = dependencies('playwright-core');
     assert.equal(await page.locator('canvas[data-view-id]').count(), 0);
     assert.equal(await editor.count(), 0);
     assert.deepEqual(errors, []);
-    const result = { url: url.href, browser: browser.version(), dpr, result: 'passed', performance,
+    const result = { url: url.href, browser: browser.version(), dpr, result: 'passed', performance, decimals, searchBinding,
       lifecycle: 'persisted events and real navigation/back; actual BFCache eligibility is browser-controlled' };
     await fs.writeFile(path.join(evidence, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));

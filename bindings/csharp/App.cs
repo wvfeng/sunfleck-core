@@ -186,8 +186,8 @@ public sealed partial class App : IDisposable
     public void SetWindowOptions(string title, uint width, uint height)
         => SunfleckException.Check(Native.SetWindowOptions(Handle, Utf8(title), width, height));
 
-    public void OpenWindow() => SunfleckException.Check(Native.OpenWindow(Handle));
-    public void RequestClose() => SunfleckException.Check(Native.RequestClose(Handle));
+    public void OpenWindow() => CheckBindingResult(Native.OpenWindow(Handle));
+    public void RequestClose() => CheckBindingResult(Native.RequestClose(Handle));
 
     public void SetStyle(bool dark, bool compact = false)
         => SunfleckException.Check(Native.SetStyle(Handle, dark ? 1u : 0u, compact ? 1u : 0u));
@@ -562,7 +562,10 @@ public sealed partial class App : IDisposable
         gridCallbacks.Clear();
         itemSelectors.Clear();
         activationHandlers.Clear();
+        keyHandlers.Clear();
+        focusHandlers.Clear();
         dropHandlers.Clear();
+        dragFeedbackHandlers.Clear();
         pointerHandlers.Clear();
         commands.Clear();
         componentCommands.Clear();
@@ -585,6 +588,7 @@ public sealed partial class App : IDisposable
         dockSkins.Clear();
         fleckWindows.Clear();
         windows.Clear();
+        primaryWindow = null;
         if (lifetime.IsAllocated) { lifetime.Free(); }
         ThrowCallbackError();
     }
