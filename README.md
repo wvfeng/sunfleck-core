@@ -9,3 +9,9 @@ C11 API、C++20 UI 框架、C# 绑定、Fleck 编译器、五套内置主题与�
 - [架构](docs/architecture.md)
 
 开发时可以用 [Sunfleck 工作区](https://github.com/wvfeng/sunfleck-workspace) 同时打开文档、示例和开发工具。Git 标签 `v*` 触发 SDK 发布。
+
+## 后续支持计划
+
+**统一语言与地区设置** 已列入计划，尚未指定发布版本。计划支持应用级默认设置和控件级覆盖，优先处理 DatePicker 与 Calendar 的星期名称、每周起始日和日期格式，以及 NumericBox 的数字格式。C、C++ 和 C# 将采用一致的设置规则。
+
+1.3.4 仍使用英文星期缩写和 `yyyy-MM-dd` 日期格式。现有的每周起始日和小数分隔符配置保持不变。
