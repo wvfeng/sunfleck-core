@@ -34,7 +34,7 @@ class CandidateIntegrity(unittest.TestCase):
                                (sdk / decimal_license, 'Boost Software License'),
                                (source / 'global.json', '{}'), (source / 'tools/obj/generated.cs', 'generated'),
                                (sdk / 'share/sunfleck/LICENSE', 'MIT License'),
-                               (sdk / 'lib/cmake/Sunfleck/SunfleckConfigVersion.cmake', 'set(PACKAGE_VERSION "1.3.3")')):
+                               (sdk / 'lib/cmake/Sunfleck/SunfleckConfigVersion.cmake', 'set(PACKAGE_VERSION "1.3.4")')):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(data, encoding='utf-8')
             with patch.object(package, 'ROOT', source):
