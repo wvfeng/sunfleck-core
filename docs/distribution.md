@@ -4,12 +4,20 @@ Sunfleck 自有源码采用 [MIT](../LICENSE)。MIT 不替代外部依赖、操�
 
 ## 跨仓库发布顺序
 
-各仓库可以独立发布，重大更新时再统一标签。发布前记录本次涉及的仓库、各自的标签和实际依赖的 Core SDK 标签。只推送计划内的仓库。
+各仓库可以独立发布，重大更新时再统一标签。发布前记录本次涉及的仓库、各自的标签和实际依赖的 Core SDK 标签，并逐仓准备 [GitHub Release 正文](#github-release-正文要求)。只推送计划内的仓库。
 
 1. 如果需要新版 Core，先推送 Core 源码，再推送对应的版本标签。记录标签指向的提交。
 2. **推送 Docs 或 DevTools 的源码和标签前，必须等待所依赖的 Core 构建成功。** 在 [Publish SDK](https://github.com/wvfeng/sunfleck-core/actions/workflows/release-sdk.yml) 中核对标签和提交，确认包括 `publish` 在内的工作流已成功，并在 [Core Releases](https://github.com/wvfeng/sunfleck-core/releases) 核对所需的 SDK 文件已经发布、可以下载。排队、构建中、失败或缺少产物时，暂停下游推送。
 3. Docs 核对站点使用的 Wasm SDK、桌面 `fleckc`、Makers 脚本和下载链接。DevTools 核对发布工作流的 `sdk_tag` 输入或 `SUNFLECK_SDK_TAG` 仓库变量。使用已发布的 Core 时，直接核验该版本的构建和产物，无需重发 Core。
 4. 逐仓推送下游源码，再推送各自的标签。跨仓库链接应使用目标仓库已发布的标签。Samples 当前按自身标签下载同名 Core SDK，单独发布前应先核对该标签是否有可用的 SDK。
+
+## GitHub Release 正文要求
+
+从下次发布起，工作区内每个新建的 GitHub Release 都必须包含简体中文更新说明。已发布的版本无需补写。
+
+1. **推送标签前**，对比该仓库上一个发布版本与本次待发布提交，概括主要新增功能、行为变化和修复，说明对使用者的影响。多个仓库共用版本号时，分别撰写各自的说明。
+2. **涉及升级操作时**，写明兼容性变化、迁移步骤、所需的 Core SDK 版本或受影响的平台和下载包。只列出本次发布涉及的内容。
+3. **发布后**，逐仓打开对应标签的 Release 页面，核对正文与实际发布内容。若工作流只生成了 `Full Changelog` 链接或提交列表，在本次 Release 正文中补上准备好的说明，将对比链接保留在末尾。核对通过后才算发布完成。
 
 ## GitHub Releases
 
