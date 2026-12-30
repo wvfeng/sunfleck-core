@@ -1,11 +1,27 @@
 #include <sunfleck/date_picker.hpp>
 #include <cstdio>
+#include <initializer_list>
 #include <stdexcept>
+#include <string_view>
 
 using namespace sunfleck;
 using std::chrono::year;
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(std::to_string(__LINE__) + ": " #expr); } while (false)
 #define OK(expr) CHECK((expr) == UI_OK)
+
+static void check_weekdays(ui_node* grid, std::initializer_list<const char*> expected)
+{
+    unsigned column = 0;
+    for (const auto* label : expected) {
+        ui_node* header{};
+        OK(ui_node_get_child(grid, UI_VISUAL_TREE, column, &header));
+        char text[8]{};
+        uint32_t size = sizeof(text);
+        OK(ui_node_get_text(header, text, &size));
+        CHECK(std::string_view(text) == label);
+        ++column;
+    }
+}
 
 static void dates()
 {
@@ -39,7 +55,10 @@ static void dates()
     OK(ui_date_picker_create(native, nullptr, &root));
     OK(ui_date_picker_get_state(root, &state));
     CHECK(!state.value.year && !state.is_open && state.button && state.popup);
+    const auto mondayFirst = {"一", "二", "三", "四", "五", "六", "日"};
+    check_weekdays(state.grid, mondayFirst);
     DatePicker picker(app);
+    check_weekdays(picker.grid().nativeHandle(), mondayFirst);
     CHECK(!picker.value() && picker.editor().text().empty());
     picker.edit("2000-02-29");
     CHECK(picker.tryCommit() && picker.value() == year(2000) / 2 / 29);
@@ -63,10 +82,12 @@ static void dates()
     picker.edit("");
     CHECK(picker.tryCommit() && !picker.value());
 
+    Calendar defaultCalendar(app);
+    check_weekdays(defaultCalendar.grid().nativeHandle(), mondayFirst);
     Calendar calendar(app, {.firstDayOfWeek = 0, .minimum = year(2100) / 2 / 2,
                             .maximum = year(2100) / 3 / 2, .value = year(2100) / 2 / 28});
     CHECK(calendar.isOpen() && !calendar.popup() && !calendar.button());
-    CHECK(calendar.grid().child(UI_VISUAL_TREE, 0).text() == "Su");
+    check_weekdays(calendar.grid().nativeHandle(), {"日", "一", "二", "三", "四", "五", "六"});
     CHECK(calendar.grid().child(UI_VISUAL_TREE, 8).text() == "1" && !calendar.grid().child(UI_VISUAL_TREE, 8).enabled());
     CHECK(calendar.grid().child(UI_VISUAL_TREE, 36).text().empty());
     CHECK(calendar.grid().child(UI_VISUAL_TREE, 36).propertyValue(UI_PROPERTY_VISIBILITY).integer == UI_HIDDEN);

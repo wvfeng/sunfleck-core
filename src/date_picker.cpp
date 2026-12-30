@@ -301,7 +301,7 @@ ui_result create(ui_app* app, const ui_date_picker_options* options, ui_node** r
         const ui_grid_track rows[] = {{UI_GRID_PIXELS, 24}, button, button, button, button, button, button};
         const ui_grid_track week[] = {star, star, star, star, star, star, star};
         check_date(ui_grid_set_tracks(p.grid, rows, 7, week, 7));
-        constexpr const char* weekdays[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
+        constexpr const char* weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
         for (unsigned i = 0; i < 7; ++i)
             cell(p.grid, UI_TEXT_BLOCK, 0, i, weekdays[(i + p.first_day) % 7]);
         for (unsigned i = 0; i < p.cells.size(); ++i)

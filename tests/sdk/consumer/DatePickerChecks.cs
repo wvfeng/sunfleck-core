@@ -2,6 +2,17 @@ using Sunfleck;
 
 internal static class DatePickerChecks
 {
+    private static void CheckWeekdays(Node grid, string expected)
+    {
+        for (var column = 0; column < expected.Length; column++)
+        {
+            if (grid.GetChild(TreeKind.Visual, (uint)column).Text != expected[column].ToString())
+            {
+                throw new Exception($"Unexpected weekday in column {column}.");
+            }
+        }
+    }
+
     public static void Run()
     {
         using var app = new App(Renderer.Software, headless: true);
@@ -13,6 +24,7 @@ internal static class DatePickerChecks
         {
             throw new Exception("The nullable popup did not start empty and closed.");
         }
+        CheckWeekdays(date.Grid, "一二三四五六日");
         app.SetRoot(date.Root);
         app.OpenWindow();
         var host = new HostedSurface(app);
@@ -66,6 +78,7 @@ internal static class DatePickerChecks
 
         using var embedded = new App(Renderer.Software, headless: true);
         var calendar = new Calendar(embedded, new DatePickerOptions(first, first, last, false, DayOfWeek.Sunday));
+        CheckWeekdays(calendar.Grid, "日一二三四五六");
         embedded.SetRoot(calendar.Root);
         embedded.OpenWindow();
         embedded.Poll();
