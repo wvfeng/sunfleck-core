@@ -145,6 +145,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /.github/release-notes/
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
           pattern: sdk-*
@@ -157,6 +163,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           assets=(
             release-assets/Sunfleck-SDK-windows-x64.zip
             release-assets/Sunfleck-SDK-linux-x64.tar.gz
@@ -167,15 +174,38 @@ jobs:
             test -s "$asset"
           done
 
+          state=new
           if gh release view --json isDraft,assets -- "$RELEASE_TAG" > release.json; then
+            state=$(jq -r 'if .isDraft then "draft" else "published" end' release.json)
+          fi
+
+          if [[ "$state" != published ]]; then
+            if [[ ! "$RELEASE_TAG" =~ ^[a-zA-Z0-9_.+-]+$ ]]; then
+              echo "Expected a release tag usable as a file name" >&2
+              exit 1
+            fi
+
+            notes=".github/release-notes/$RELEASE_TAG.md"
+            if [[ ! -f "$notes" || -L "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
+              echo "::error::Missing or empty release notes in $RELEASE_TAG. Commit $notes before tagging."
+              exit 1
+            fi
+            {
+              cat "$notes"
+              printf '\n\n'
+              gh api --method POST "repos/$GH_REPO/releases/generate-notes" -f "tag_name=$RELEASE_TAG" --jq .body
+            } > release-body.md
+          fi
+
+          if [[ "$state" == new ]]; then
+            gh release create --verify-tag --notes-file release-body.md --title "$RELEASE_TAG" -- "$RELEASE_TAG" "${assets[@]}"
+          else
             for asset in "${assets[@]}"; do
               if ! jq -e --arg name "${asset##*/}" 'any(.assets[]; .name == $name and .state == "uploaded")' release.json > /dev/null; then
                 gh release upload --clobber -- "$RELEASE_TAG" "$asset"
               fi
             done
-            if jq -e '.isDraft' release.json > /dev/null; then
-              gh release edit --draft=false -- "$RELEASE_TAG"
+            if [[ "$state" == draft ]]; then
+              gh release edit --draft=false --notes-file release-body.md -- "$RELEASE_TAG"
             fi
-          else
-            gh release create --verify-tag --generate-notes -- "$RELEASE_TAG" "${assets[@]}"
           fi
