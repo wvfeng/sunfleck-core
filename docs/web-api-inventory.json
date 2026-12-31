@@ -4455,6 +4455,16 @@
       ]
     },
     {
+      "c": "ui_window_begin_dialog",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
+      ]
+    },
+    {
       "c": "ui_window_complete_close",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -4475,6 +4485,26 @@
       ]
     },
     {
+      "c": "ui_window_end_dialog",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
+      ]
+    },
+    {
+      "c": "ui_window_get_dialog_result",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
+      ]
+    },
+    {
       "c": "ui_window_get_id",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -4492,6 +4522,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_get_owner",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
       ]
     },
     {
@@ -4565,6 +4605,16 @@
       ]
     },
     {
+      "c": "ui_window_set_owner",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
+      ]
+    },
+    {
       "c": "ui_window_set_position",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -4592,6 +4642,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/WindowState.cs"
+      ]
+    },
+    {
+      "c": "ui_window_show_dialog",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ModalWindow.cs"
       ]
     }
   ]

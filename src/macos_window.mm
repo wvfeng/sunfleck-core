@@ -321,6 +321,11 @@ bool Window::open(const char* title, int width, int height, void* context, Callb
     }
 }
 
+void Window::set_owner(Window& owner)
+{
+    [owner.state_->window addChildWindow:state_->window ordered:NSWindowAbove];
+}
+
 void Window::show()
 {
     @autoreleasepool {

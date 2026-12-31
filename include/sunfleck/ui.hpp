@@ -903,6 +903,28 @@ public:
         detail::check(result);
     }
     void open() const { detail::check(ui_window_invoke(window_, [](ui_app* app, void*) { return ui_app_open_window(app); }, nullptr)); }
+    void setOwner(Window owner) const { detail::check(ui_window_set_owner(window_,owner.window_)); }
+    void clearOwner() const { detail::check(ui_window_set_owner(window_,nullptr)); }
+    std::optional<Window> owner() const {
+        ui_window* value = nullptr;
+        detail::check(ui_window_get_owner(window_,&value));
+        return value ? std::optional<Window>{Window(value)} : std::nullopt;
+    }
+    void beginDialog(Window owner) const { detail::check(ui_window_begin_dialog(window_,owner.window_)); }
+    bool showDialog(Window owner) const {
+        ui_dialog_result value{};
+        detail::check(ui_window_show_dialog(window_,owner.window_,&value));
+        return value == UI_DIALOG_ACCEPTED;
+    }
+    void endDialog(bool accepted) const {
+        detail::check(ui_window_end_dialog(window_,accepted ? UI_DIALOG_ACCEPTED : UI_DIALOG_CANCELLED));
+    }
+    std::optional<bool> dialogResult() const {
+        ui_dialog_result value{};
+        detail::check(ui_window_get_dialog_result(window_,&value));
+        if (value == UI_DIALOG_PENDING) return {};
+        return value == UI_DIALOG_ACCEPTED;
+    }
     void createHidden() const { detail::check(ui_window_create_hidden(window_)); }
     void show() const { detail::check(ui_window_show(window_)); }
     void* nativeWindowHandle() const

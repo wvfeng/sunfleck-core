@@ -30,6 +30,7 @@ public:
     ~Window();
     bool open(const char* title, int width, int height, void* context, Callback callback);
     void show();
+    void set_owner(Window& owner);
     void title(const char* title);
     bool visible() const;
     void move(int x, int y);

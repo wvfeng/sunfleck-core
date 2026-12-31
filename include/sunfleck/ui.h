@@ -79,6 +79,18 @@ ui_result ui_app_get_current_window(ui_app* app, ui_window** out_window);
 ui_result ui_window_invoke(ui_window* window, ui_window_callback callback, void* context);
 ui_result ui_window_request_close(ui_window* window);
 ui_result ui_window_get_id(ui_window* window, uint32_t* id);
+/* Assign an owner before opening. Begin uses the normal application pump.
+   Show also pumps until the dialog exits and cannot run inside a callback.
+   The result becomes final only after closing has been approved and polled. */
+typedef enum ui_dialog_result {
+    UI_DIALOG_PENDING, UI_DIALOG_ACCEPTED, UI_DIALOG_CANCELLED
+} ui_dialog_result;
+ui_result ui_window_set_owner(ui_window* window, ui_window* owner);
+ui_result ui_window_get_owner(ui_window* window, ui_window** owner);
+ui_result ui_window_begin_dialog(ui_window* window, ui_window* owner);
+ui_result ui_window_show_dialog(ui_window* window, ui_window* owner, ui_dialog_result* result);
+ui_result ui_window_end_dialog(ui_window* window, ui_dialog_result result);
+ui_result ui_window_get_dialog_result(ui_window* window, ui_dialog_result* result);
 /* Closing is per top-level window. The optional handler runs synchronously on
    the UI thread with that window current. UI_OK from a request means processed,
    including cancellation. ALLOW closes on the next pump. During the handler

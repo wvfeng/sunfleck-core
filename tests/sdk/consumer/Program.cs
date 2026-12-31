@@ -19,6 +19,7 @@ GridFrozenChecks.Run();
 ClosingChecks.Run();
 KeyboardChecks.Run();
 WindowStateChecks.Run();
+ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();
 NumericChecks.Run();

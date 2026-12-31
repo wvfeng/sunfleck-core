@@ -139,14 +139,7 @@ public sealed partial class App
         get
         {
             SunfleckException.Check(Native.CurrentWindow(Handle, out var handle));
-            foreach (var window in windows)
-            {
-                if (window.NativeHandle == handle)
-                {
-                    return window;
-                }
-            }
-            return primaryWindow ??= new Window(this, handle);
+            return ResolveWindow(handle);
         }
     }
     private FleckWindowContext CurrentFleckContext

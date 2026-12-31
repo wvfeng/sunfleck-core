@@ -162,6 +162,9 @@ struct ui_window_context {
     uint64_t rendered_dialog_revision = 0;
     int pointer_x = 0, pointer_y = 0;
     bool hosted_input = false;
+#ifdef _WIN32
+    bool disabled_for_dialog = false;
+#endif
     bool animated_spinner = false;
     hosted_window::State hosted_window;
     hosted_text::Session host_text;
@@ -306,6 +309,13 @@ struct ui_window : ui_window_session {
     void* closing_context = nullptr;
     uint64_t pending_close = 0;
     bool deciding_close = false;
+    ui_window* owner_window = nullptr;
+    ui_window* modal_child = nullptr;
+    ui_dialog_result requested_result = UI_DIALOG_PENDING;
+    ui_dialog_result dialog_result = UI_DIALOG_PENDING;
+    bool restore_focus = false;
+
+    bool modal() const { return owner_window && owner_window->modal_child == this; }
 };
 
 namespace {
@@ -2647,7 +2657,7 @@ struct ui_app : ui_window_context, ui_window_session {
     }
     void request_close(ui_close_reason reason)
     {
-        if (closing) return;
+        if (closing || active_session->modal_child) return;
         if (dock_window) {
             // Floating Dock hosts use their own per-item closing contract.
             if (!workspace || docking::close_window(*workspace, dock_window)) closing = true;
@@ -2674,7 +2684,10 @@ struct ui_app : ui_window_context, ui_window_session {
             target.deciding_close = false;
             if (decision == UI_CLOSE_DEFER) return;
             target.pending_close = 0;
-            if (decision != UI_CLOSE_ALLOW) return;
+            if (decision != UI_CLOSE_ALLOW) {
+                target.requested_result = UI_DIALOG_PENDING;
+                return;
+            }
         }
         closing = true;
         release_pointer(true);
@@ -3311,7 +3324,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
         default:
             break;
         }
-        if (!app.opened || app.width <= 0 || app.height <= 0) {
+        if (app.active_session->modal_child || !app.opened || app.width <= 0 || app.height <= 0) {
             return false;
         }
         if (app.dirty && !app.render()) {
@@ -4422,7 +4435,7 @@ ui_drop_effect deliver_drag(ui_app& app, ui_drag_action action, int x, int y, ui
                             uint32_t allowed, const ui_drop_data* data, ui_drop_kind* chosen)
 {
     if (chosen) *chosen = {};
-    if (app.notifying_drop) return UI_DROP_EFFECT_NONE;
+    if (app.notifying_drop || app.active_session->modal_child) return UI_DROP_EFFECT_NONE;
     if (action == UI_DRAG_LEAVE || app.closing || app.drawing ||
         (data && data->kind == UI_DROP_OBJECT && data->owner != &app)) {
         leave_drop(app,app);
@@ -4503,7 +4516,7 @@ static bool x11_accessible_action(void* raw, uint64_t id, x11_accessibility::Act
     auto* context = static_cast<ui_window_context*>(raw);
     auto& app = *context->application;
     WindowScope scope(app, context);
-    if (!app.window || app.closing || app.drawing || app.dispatching) { return false; }
+    if (!app.window || app.closing || app.active_session->modal_child || app.drawing || app.dispatching) { return false; }
     const auto found = std::find_if(app.interactive.begin(), app.interactive.end(), [id](const ui_node* node) {
         return node->debug_id == id && node->is_enabled() && node->is_visible();
     });
@@ -4617,6 +4630,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     auto& app = *static_cast<ui_app*>(context);
     if (app.closing || app.drawing || !app.window) return UIA_E_ELEMENTNOTAVAILABLE;
     const bool inspect = request.action == Action::inspect;
+    if (!inspect && app.active_session->modal_child) return UIA_E_ELEMENTNOTENABLED;
     if (!inspect && !request.target) {
         if (request.action != Action::focus) return UIA_E_INVALIDOPERATION;
         SetFocus(app.window);
@@ -4792,7 +4806,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     // A peer's message pump may still dispatch our queued input between
     // ALLOW and DestroyWindow. Keep system, COM and teardown messages flowing.
     // DEFER intentionally leaves the window editable.
-    if (app->closing || main_window(*app).closing) {
+    if (app->closing || main_window(*app).closing || app->active_session->modal_child) {
         if ((message >= WM_KEYFIRST && message <= WM_KEYLAST) ||
             (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) ||
             message == WM_IME_STARTCOMPOSITION || message == WM_IME_COMPOSITION ||
@@ -6287,6 +6301,158 @@ void notify_window_state(ui_app& app, uint32_t changes = 0)
 }
 #endif
 
+static ui_result open_window(ui_app* app, [[maybe_unused]] bool show);
+
+namespace {
+ui_window_context& session_main(ui_window& window)
+{
+    return window.owner->active_session == &window ? main_window(*window.owner) : *window.main_state;
+}
+
+// Keep the original logical focus on the owner. Do not hold a raw focused
+// node across a dialog, since a refresh may replace it while input is blocked.
+void modal_input(ui_window& owner, bool block)
+{
+    auto& app = *owner.owner;
+    SessionScope session(app,&owner);
+    WindowScope main(app,app.main_state.get());
+    if (block) {
+        owner.restore_focus = app.focused;
+        app.dismiss_commands(-1,-1);
+        app.set_window_focus(false);
+    }
+    auto update = [&](ui_window_context& context) {
+        if (block) cancel_window_capture(app,context);
+        context.dirty = true;
+#ifdef _WIN32
+        if (block) {
+            context.disabled_for_dialog = context.window && IsWindowEnabled(context.window);
+            if (context.disabled_for_dialog) EnableWindow(context.window,FALSE);
+        } else if (std::exchange(context.disabled_for_dialog,false) && context.window) {
+            EnableWindow(context.window,TRUE);
+        }
+#endif
+    };
+    update(app);
+    for (auto& [id,view] : app.dock_windows) { (void)id; update(*view); }
+    if (block || app.closing || app.ended) return;
+    if (app.headless) app.set_window_focus(owner.restore_focus);
+#ifdef _WIN32
+    if (app.window && IsWindowVisible(app.window) && IsWindowEnabled(app.window)) {
+        SetActiveWindow(app.window);
+        HWND child = app.focus ? static_cast<HWND>(native_control::handle(*app.focus)) : nullptr;
+        SetFocus(child && IsWindowVisible(child) && IsWindowEnabled(child) ? child : app.window);
+    }
+#elif defined(SUNFLECK_X11)
+    if (app.mapped && app.window) {
+        XSetInputFocus(app.display,app.window,RevertToParent,CurrentTime);
+        XFlush(app.display);
+    }
+#elif defined(SUNFLECK_MACOS)
+    if (app.window) app.window->show();
+#endif
+}
+
+void finish_dialog(ui_window& window)
+{
+    if (!window.modal()) return;
+    auto& owner = *window.owner_window;
+    window.dialog_result = window.requested_result == UI_DIALOG_ACCEPTED ? UI_DIALOG_ACCEPTED : UI_DIALOG_CANCELLED;
+    owner.modal_child = nullptr;
+    modal_input(owner,false);
+}
+}
+
+ui_result ui_window_get_owner(ui_window* window, ui_window** owner)
+{
+    if (!window || !owner) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(window->owner); status != UI_OK) return status;
+    *owner = window->owner_window;
+    return UI_OK;
+}
+
+ui_result ui_window_set_owner(ui_window* window, ui_window* owner)
+{
+    if (!window || (owner && owner->owner != window->owner)) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(window->owner); status != UI_OK) return status;
+    for (auto* next = owner; next; next = next->owner_window)
+        if (next == window) return UI_ERROR_INVALID_ARGUMENT;
+    if (session_main(*window).opened || window->modal() || (owner && session_main(*owner).closing))
+        return UI_ERROR_INVALID_STATE;
+    window->owner_window = owner;
+    return UI_OK;
+}
+
+ui_result ui_window_begin_dialog(ui_window* window, ui_window* owner)
+{
+    if (!window || !owner || owner->owner != window->owner) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *owner->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    if (owner->modal_child || owner->pending_close || !session_main(*owner).opened ||
+        session_main(*owner).closing || app.window_callback_depth || app.changing_tree ||
+        (app.workspace && app.workspace->notifying)) return UI_ERROR_INVALID_STATE;
+    auto* previous = window->owner_window;
+    if (auto status = ui_window_set_owner(window,owner); status != UI_OK) return status;
+    struct Guard {
+        ui_app& app;
+        ~Guard() { --app.window_callback_depth; }
+    } guard{app};
+    ++app.window_callback_depth;
+    owner->modal_child = window;
+    modal_input(*owner,true);
+    ui_result status;
+    {
+        SessionScope session(app,window);
+        WindowScope main(app,app.main_state.get());
+        status = open_window(&app,true);
+        if (status == UI_OK && app.headless) app.set_window_focus(true);
+    }
+    if (status != UI_OK) {
+        owner->modal_child = nullptr;
+        window->owner_window = previous;
+        modal_input(*owner,false);
+    }
+    return status;
+}
+
+ui_result ui_window_get_dialog_result(ui_window* window, ui_dialog_result* result)
+{
+    if (!window || !result) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(window->owner); status != UI_OK) return status;
+    *result = window->dialog_result;
+    return UI_OK;
+}
+
+ui_result ui_window_end_dialog(ui_window* window, ui_dialog_result result)
+{
+    if (!window || (result != UI_DIALOG_ACCEPTED && result != UI_DIALOG_CANCELLED)) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *window->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    if (!window->modal() || window->modal_child || window->pending_close || window->deciding_close ||
+        !session_main(*window).opened || session_main(*window).closing) return UI_ERROR_INVALID_STATE;
+    SessionScope session(app,window);
+    WindowScope main(app,app.main_state.get());
+    window->requested_result = result;
+    app.request_close(UI_CLOSE_PROGRAMMATIC);
+    return UI_OK;
+}
+
+ui_result ui_window_show_dialog(ui_window* window, ui_window* owner, ui_dialog_result* result)
+{
+    if (!window || !owner || !result) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *window->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    if (app.polling || app.dispatching || app.current_action || app.window_callback_depth ||
+        app.current != app.main_state.get()) return UI_ERROR_INVALID_STATE;
+    if (auto status = ui_window_begin_dialog(window,owner); status != UI_OK) return status;
+    while (window->modal()) {
+        auto status = ui_app_poll(&app,16);
+        if (status != UI_OK && status != UI_TIMEOUT && status != UI_EXITED) return status;
+    }
+    *result = window->dialog_result;
+    return UI_OK;
+}
+
 static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
 {
     if (const auto status = check(app); status != UI_OK) {
@@ -6295,6 +6461,8 @@ static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
     if (app->opened) {
         return UI_ERROR_INVALID_STATE;
     }
+    auto* owner = app->dock_window ? nullptr : app->active_session->owner_window;
+    if (owner && (!session_main(*owner).opened || session_main(*owner).closing)) return UI_ERROR_INVALID_STATE;
     if (!app->headless) {
 #ifdef _WIN32
         const auto instance = GetModuleHandleW(nullptr);
@@ -6324,7 +6492,7 @@ static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
         }
         app->window = CreateWindowExW(0, window_class.lpszClassName, app->window_title.c_str(),
             WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, width, height,
-            nullptr, nullptr, instance, app->current);
+            owner ? session_main(*owner).window : nullptr, nullptr, instance, app->current);
         if (previous_dpi) {
             SetThreadDpiAwarenessContext(previous_dpi);
         }
@@ -6429,6 +6597,7 @@ static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
         XSelectInput(d, app->window, ExposureMask | StructureNotifyMask | PropertyChangeMask | ButtonPressMask | ButtonReleaseMask |
             KeyPressMask | KeyReleaseMask | FocusChangeMask | PointerMotionMask | LeaveWindowMask | input_mask);
         app->sync_window_frame(true);
+        if (owner) XSetTransientForHint(d,app->window,session_main(*owner).window);
         XMapWindow(d, app->window);
         XFlush(d);
 #ifdef SUNFLECK_ATSPI
@@ -6441,6 +6610,7 @@ static ui_result open_window(ui_app* app, [[maybe_unused]] bool show)
                               app->configured_window ? app->height : 320, app->current, macos_event)) {
                 return UI_ERROR_PLATFORM;
             }
+            if (owner) window->set_owner(*session_main(*owner).window);
             app->window = std::move(window);
         } catch (const std::bad_alloc&) {
             return UI_ERROR_OUT_OF_MEMORY;
@@ -6568,7 +6738,8 @@ ui_result change_native_window(ui_window* window, [[maybe_unused]] WindowOperati
         return UI_ERROR_INVALID_STATE;
     SessionScope session(app, window);
     WindowScope view(app, app.main_state.get());
-    if (app.closing || app.ended || app.notifying_state) return UI_ERROR_INVALID_STATE;
+    if (app.closing || app.ended || app.notifying_state ||
+        (app.active_session->modal_child && action == WindowOperation::activate)) return UI_ERROR_INVALID_STATE;
     if (!app.opened && action != WindowOperation::create && action != WindowOperation::minimum)
         return UI_ERROR_INVALID_STATE;
     struct NativeCall {
@@ -6946,6 +7117,9 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
             XEvent event{};
             XNextEvent(d, &event);
             handled = true;
+            if (app->active_session->modal_child &&
+                (event.type == KeyPress || event.type == KeyRelease || event.type == ButtonPress ||
+                 event.type == ButtonRelease || event.type == MotionNotify || event.type == FocusIn)) continue;
             if (x11_drop::event(app->drop_target, d, app->window, event,
                 [](void* context, int x, int y, ui_drag_action action, uint32_t kinds, const ui_drop_data* data) {
                     ui_drop_kind chosen{};
@@ -7982,12 +8156,21 @@ ui_result ui_app_poll(ui_app* app, uint32_t timeout_ms)
             if (!app->opened) { return; }
             opened = true;
             if (app->ended) { return; }
+            // Owned modeless windows have the same lifetime ceiling as their
+            // owner, including on backends that do not close them automatically.
+            for (auto* parent = app->active_session->owner_window; parent; parent = parent->owner_window)
+                if (session_main(*parent).closing) { app->closing = true; break; }
             const auto status = poll_session(app, waited ? 0 : std::min(timeout_ms, 16u));
 #ifdef _WIN32
             if (app->state_handler) notify_window_state(*app, status == UI_EXITED ? UI_WINDOW_CLOSED : 0);
 #endif
             waited = true;
-            if (status == UI_EXITED) { app->ended = true; return; }
+            if (status == UI_EXITED) {
+                app->ended = true;
+                finish_dialog(*app->active_session);
+                return;
+            }
+            if (app->closing && status != UI_OK && status != UI_TIMEOUT) finish_dialog(*app->active_session);
             alive = true;
             if (status != UI_OK && status != UI_TIMEOUT) { result = status; }
             else if (status == UI_OK && result == UI_TIMEOUT) { result = UI_OK; }
@@ -12023,6 +12206,7 @@ ui_result ui_window_set_closing_handler(ui_window* window, ui_window_closing_han
     if (const auto status = check(window->owner); status != UI_OK) return status;
     if (window->deciding_close) return UI_ERROR_INVALID_STATE;
     window->pending_close = 0;
+    window->requested_result = UI_DIALOG_PENDING;
     window->closing_handler = handler;
     window->closing_context = handler ? context : nullptr;
     return UI_OK;
@@ -12039,6 +12223,7 @@ ui_result ui_window_complete_close(ui_window* window, uint64_t request, ui_close
     auto& target = app->active_session == window ? main_window(*app) : *window->main_state;
     if (!target.opened || target.closing) return UI_ERROR_INVALID_STATE;
     window->pending_close = 0;
+    if (decision == UI_CLOSE_CANCEL) window->requested_result = UI_DIALOG_PENDING;
     if (decision == UI_CLOSE_ALLOW) {
         target.closing = true;
         cancel_window_capture(*app, target);
@@ -12060,7 +12245,7 @@ ui_result ui_app_request_close(ui_app* app)
         return status;
     }
     WindowScope scope(*app, app->main_state.get());
-    if (!app->opened) {
+    if (!app->opened || app->active_session->modal_child) {
         return UI_ERROR_INVALID_STATE;
     }
     app->request_close(UI_CLOSE_PROGRAMMATIC);
@@ -12100,7 +12285,7 @@ ui_result ui_app_activate_button(ui_app* app)
     if (const auto status = check(app); status != UI_OK) {
         return status;
     }
-    if (!app->headless || !app->opened || app->closing || app->dispatching) {
+    if (!app->headless || !app->opened || app->closing || app->dispatching || app->active_session->modal_child) {
         return UI_ERROR_INVALID_STATE;
     }
     if (app->root) {
@@ -13071,6 +13256,7 @@ ui_result ui_node_focus(ui_node* node)
     }
     if (!node->is_visible() || !node->is_enabled()) return UI_ERROR_INVALID_STATE;
     SessionScope session(app,node->window_owner);
+    if (app.active_session->modal_child) return UI_ERROR_INVALID_STATE;
     auto select = [&](ui_window_context& window) {
         if (std::find(window.interactive.begin(),window.interactive.end(),node) == window.interactive.end()) return false;
         WindowScope context(app,&window == &app ? app.current : &window);
@@ -13090,6 +13276,7 @@ ui_result ui_node_focus(ui_node* node)
 bool binding_node_focused(const ui_node* node, bool within)
 {
     auto* app = node->owner;
+    if (node->window_owner && node->window_owner->modal_child) return false;
     if (!node->is_enabled() || !node->is_visible()) { return false; }
 #ifdef _WIN32
     if (node->native_control) return native_control::focused(*node);
@@ -13220,10 +13407,11 @@ struct HostedViewScope {
         if (target) { scope.emplace(*app, target); valid = true; }
     }
 };
-ui_result check_host(ui_app* app)
+ui_result check_host(ui_app* app, bool input = true)
 {
     if (const auto status = check(app); status != UI_OK) { return status; }
     if (!app->headless) { return UI_ERROR_UNSUPPORTED; }
+    if (input && app->active_session->modal_child) return UI_ERROR_INVALID_STATE;
     if (!app->opened || app->closing || app->ended || app->dispatching || app->polling ||
         app->window_callback_depth || app->active_session != &app->primary_window) { return UI_ERROR_INVALID_STATE; }
     app->hosted_input = true;
@@ -13245,7 +13433,7 @@ uint32_t ui_host_capabilities(void)
 
 ui_result ui_host_set_render_mode(ui_app* app, uint32_t mode)
 {
-    if (const auto status = check_host(app); status != UI_OK) { return status; }
+    if (const auto status = check_host(app,false); status != UI_OK) { return status; }
     if (mode > 1) { return UI_ERROR_INVALID_ARGUMENT; }
     if (mode && std::endian::native != std::endian::little) { return UI_ERROR_UNSUPPORTED; }
     if (app->hosted_command_rendering != (mode != 0)) {
@@ -13261,7 +13449,7 @@ ui_result ui_host_draw_commands(ui_app* app, const uint8_t** data, uint32_t* siz
     *data = nullptr; *size = 0;
     HostedViewScope scope(app);
     if (!scope.valid) { return UI_ERROR_INVALID_STATE; }
-    if (const auto status = check_host(app); status != UI_OK) { return status; }
+    if (const auto status = check_host(app,false); status != UI_OK) { return status; }
     if (!app->hosted_command_rendering || app->dirty || app->hosted_commands.empty()) { return UI_ERROR_INVALID_STATE; }
     using HostedRect = ui_app::HostedRect;
     static_assert(sizeof(HostedRect) == 20 && offsetof(HostedRect, color) == 16);
@@ -13401,7 +13589,7 @@ ui_result ui_host_resize(ui_app* app, uint32_t width, uint32_t height, uint32_t 
 {
     HostedViewScope view(app);
     if (!view.valid) { return UI_ERROR_INVALID_STATE; }
-    if (const auto status = check_host(app); status != UI_OK) { return status; }
+    if (const auto status = check_host(app,false); status != UI_OK) { return status; }
     // Bound pixel allocation and integer layout arithmetic for untrusted hosts.
     if (!resource_limits::dimensions(width,height) || dpi < 48 || dpi > 768) { return UI_ERROR_INVALID_ARGUMENT; }
     if (app->width != int(width) || app->height != int(height) || app->dpi != dpi) {
