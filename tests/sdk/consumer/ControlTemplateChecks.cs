@@ -87,7 +87,7 @@ internal static class ControlTemplateChecks
                   </MultiDataTrigger>
                 </Style>
               </Window.Resources>
-              <Button Id="save"/>
+              <StackPanel><Grid Id="scope"><Button Id="save"/></Grid></StackPanel>
             </Window>
             """, model);
         var save = new Sunfleck.Elements.Button(app.FindFleckNode("save"));
@@ -100,6 +100,17 @@ internal static class ControlTemplateChecks
         if (save.Opacity != 0.25)
         {
             throw new Exception("The second matching binding did not activate the trigger.");
+        }
+        var scope = app.FindFleckNode("scope");
+        scope.DataContext = null;
+        if (save.Opacity != 1)
+        {
+            throw new Exception("The trigger retained its disconnected data context.");
+        }
+        scope.ClearDataContext();
+        if (save.Opacity != 0.25)
+        {
+            throw new Exception("The trigger did not follow the inherited data context.");
         }
         total = 0;
         model.NotifyPropertyChanged("Total");

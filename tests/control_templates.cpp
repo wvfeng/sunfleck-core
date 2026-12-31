@@ -33,6 +33,9 @@ static void load(App& app, std::string_view xml, bool compiled, ui_model* model 
 static void component_styles(bool compiled)
 {
     App app(UI_SOFTWARE,true);
+    PropertyModel model(app);
+    int amount = 4;
+    model.property("Amount",[&] { return amount; });
     constexpr std::string_view face = R"(<ControlTemplate xmlns="urn:sunfleck:v1" xmlns:c="urn:test"
         Class="BadgeFace" Namespace="urn:test" TargetType="c:Badge">
         <TextBlock Id="level" Text="{TemplateBinding Level}"/>
@@ -61,8 +64,12 @@ static void component_styles(bool compiled)
                 <Setter Property="Template" Value="t:BadgeFace"/>
             </Style>
         </Window.Resources>
-        <StackPanel><t:Badge Id="implicit"/><c:Badge Id="explicit" Style="large" Level="10"/></StackPanel>
-    </Window>)",compiled,nullptr,resources);
+        <StackPanel>
+            <t:Badge Id="implicit"/>
+            <c:Badge Id="explicit" Style="large" Level="10"/>
+            <c:Badge Id="bound" Level="{Binding Amount}"/>
+        </StackPanel>
+    </Window>)",compiled,model.nativeHandle(),resources);
     auto node = app.findFleckNode("explicit");
     CHECK(node.propertyValue(UI_PROPERTY_OPACITY).number == .5);
     ui_component* badge = nullptr;
@@ -79,6 +86,19 @@ static void component_styles(bool compiled)
     ui_property_source source{};
     OK(ui_component_get_property_source(badge,"Level",&source));
     CHECK(source == UI_PROPERTY_SOURCE_STYLE);
+    auto bound = app.findFleckNode("bound");
+    OK(ui_node_get_component(bound.nativeHandle(),&badge));
+    auto caption = bound.child(UI_VISUAL_TREE,0);
+    CHECK(caption.text() == "4");
+    OK(ui_component_get_property_source(badge,"Level",&source));
+    CHECK(source == UI_PROPERTY_SOURCE_BINDING);
+    bound.setDataContext(nullptr);
+    OK(ui_component_get_property_source(badge,"Level",&source));
+    CHECK(source == UI_PROPERTY_SOURCE_STYLE && caption.text() == "2");
+    amount = 6;
+    model.notify("Amount");
+    bound.clearDataContext();
+    CHECK(caption.text() == "6");
 }
 
 static void collection_templates(bool compiled)
@@ -210,7 +230,7 @@ static void data_triggers(bool compiled)
                 </Style.Triggers>
             </Style>
         </Window.Resources>
-        <Grid Id="scope"><Button Id="save"/></Grid>
+        <StackPanel><Grid Id="scope"><Button Id="save"/></Grid></StackPanel>
     </Window>)",compiled,model.nativeHandle());
     auto save = app.findFleckNode("save"), scope = app.findFleckNode("scope");
     const auto opacity = [&] { return save.propertyValue(UI_PROPERTY_OPACITY).number; };
