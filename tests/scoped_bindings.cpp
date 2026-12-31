@@ -321,8 +321,7 @@ void deferred_paths()
     host.append(view);
     host.append(slider);
     ui_node::TriggerSetter inactive{};
-    inactive.data_path = "Current.Child.Active";
-    inactive.data_value = "false";
+    inactive.data.push_back({"Current.Child.Active","false"});
     inactive.property = UI_PROPERTY_OPACITY;
     inactive.value.value.kind = UI_VALUE_DOUBLE;
     inactive.value.value.number = .5;
