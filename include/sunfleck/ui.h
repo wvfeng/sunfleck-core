@@ -479,14 +479,34 @@ ui_result ui_data_grid_set_column_width(ui_node* grid, uint32_t column, double w
 ui_result ui_data_grid_set_column_header(ui_node* grid, uint32_t column, const char* header);
 ui_result ui_data_grid_set_column_size(ui_node* grid, uint32_t column, const char* width);
 ui_result ui_data_grid_column_width(ui_node* grid, uint32_t column, double* width);
-typedef enum ui_grid_change { UI_GRID_COLUMN_WIDTH_CHANGED, UI_GRID_SORT_CHANGED, UI_GRID_SELECTION_CHANGED } ui_grid_change;
-/* Synchronous observation only. Selection uses UINT32_MAX as column. */
+typedef enum ui_grid_change {
+    UI_GRID_COLUMN_WIDTH_CHANGED, UI_GRID_SORT_CHANGED, UI_GRID_SELECTION_CHANGED, UI_GRID_CELL_SELECTION_CHANGED
+} ui_grid_change;
+/* Synchronous observation only. Row changes and clears use UINT32_MAX.
+   Explicit cell selections report their active logical column. */
 typedef void (*ui_grid_changed_handler)(void* context, ui_node* grid, ui_grid_change change,
                                        uint32_t column, double width, uint32_t descending);
 ui_result ui_data_grid_set_changed_handler(ui_node* grid, ui_grid_changed_handler handler, void* context);
 /* Stable source identities, independent of the display order. Pass NULL to query count. */
 ui_result ui_data_grid_selected_items(ui_node* grid, uint64_t* items, uint32_t* count);
 ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, uint32_t count);
+/* Row selection is the default. Cell mode leaves SelectedItem(s) untouched.
+   Extend selects the inclusive rectangle in the current display order.
+   The selected identities survive sorting and temporary filtering. Column
+   indices are logical, including frozen columns. Zero identities mean empty. */
+typedef enum ui_grid_selection_unit { UI_GRID_SELECTION_ROW, UI_GRID_SELECTION_CELL } ui_grid_selection_unit;
+typedef struct ui_grid_cell_selection {
+    uint64_t anchor_identity, active_identity;
+    uint32_t anchor_column, active_column;
+} ui_grid_cell_selection;
+ui_result ui_data_grid_set_selection_unit(ui_node* grid, ui_grid_selection_unit unit);
+ui_result ui_data_grid_get_selection_unit(ui_node* grid, ui_grid_selection_unit* unit);
+ui_result ui_data_grid_select_cell(ui_node* grid, uint64_t identity, uint32_t column, uint32_t extend);
+ui_result ui_data_grid_clear_cell_selection(ui_node* grid);
+ui_result ui_data_grid_get_cell_selection(ui_node* grid, ui_grid_cell_selection* selection);
+ui_result ui_data_grid_is_cell_selected(ui_node* grid, uint64_t identity, uint32_t column, uint32_t* selected);
+/* Pass NULL to query the required count. Identities are in ascending order. */
+ui_result ui_data_grid_selected_cell_rows(ui_node* grid, uint64_t* identities, uint32_t* count);
 ui_result ui_data_grid_set_row_expanded(ui_node* grid, uint64_t identity, uint32_t expanded);
 ui_result ui_node_get_item_identity(ui_node* node, uint64_t* identity);
 ui_result ui_app_set_root(ui_app* app, ui_node* root);

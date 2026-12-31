@@ -33,6 +33,8 @@ int key_code(NSString* characters)
     case NSDownArrowFunctionKey: return macos::down;
     case NSHomeFunctionKey: return macos::home;
     case NSEndFunctionKey: return macos::end;
+    case NSPageUpFunctionKey: return UI_KEY_PAGE_UP;
+    case NSPageDownFunctionKey: return UI_KEY_PAGE_DOWN;
     case NSDeleteFunctionKey: return macos::forward_delete;
     case 0x19: return '\t'; // Backtab
     default:

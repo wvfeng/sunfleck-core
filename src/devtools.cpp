@@ -187,6 +187,7 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (grid_layout::attribute(name)) return kind == UI_GRID || name.starts_with("Grid.");
     if (name == "FrozenColumnCount") return kind == UI_DATA_GRID;
     if (name == "SelectedItem" || name == "SelectionMode" || name == "SelectedItems" || name == "RowDepthPath") return kind == UI_DATA_GRID;
+    if (name == "SelectionUnit") return kind == UI_DATA_GRID;
     if (name == "ItemsSource" || name == "ItemModel") return supports_item_selector(kind) || kind == UI_TREE_ITEM || kind == UI_DATA_GRID;
     if (name == "Template") return fleck::supports_template(kind);
     if (name == "ItemContainerStyle") return supports_container_style(kind);
@@ -346,6 +347,7 @@ std::string property_value(const ui_node& node, std::string_view name)
     if (name == "FrozenColumnCount") return std::to_string(node.table ? node.table->frozen_count : 0);
     if (name == "SelectedItems") return node.table && node.table->selection_model ? quote("Attached") : "null";
     if (name == "SelectionMode") return quote(node.table && node.table->multiple ? "Multiple" : "Single");
+    if (name == "SelectionUnit") return quote(node.table && node.table->cell_selection ? "Cell" : "Row");
     if (name == "ItemsSource") return node.items_source ? quote("Attached") : "null";
     if (name == "CommandMode") return quote(node.command_mode == UI_COMMAND_ASYNC ? "Async" : "Sync");
     if (name == "IsThreeState") return boolean(node.three_state);
@@ -628,6 +630,7 @@ std::string schema_json()
             else if (name == "Stretch") { out << "\"None\",\"Fill\",\"Uniform\",\"UniformToFill\""; }
             else if (visual_layout::scroll_policy_name(name)) { out << "\"Disabled\",\"Auto\",\"Hidden\",\"Visible\""; }
             else if (name == "SelectionMode") { out << "\"Single\",\"Multiple\""; }
+            else if (name == "SelectionUnit") { out << "\"Row\",\"Cell\""; }
             else if (name == "Orientation") { out << "\"Horizontal\",\"Vertical\""; }
             else if (name == "CommandMode") { out << "\"Sync\",\"Async\""; }
             else if (name == "HorizontalAlignment") { out << "\"Stretch\",\"Left\",\"Center\",\"Right\""; }

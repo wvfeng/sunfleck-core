@@ -81,6 +81,8 @@
 
 static void update_host_state(ui_node& node, const char* group, const char* state,
                               std::string_view& current, const char* fallback = nullptr);
+static ui_result grid_cell_key(ui_node& grid, ui_node* row, unsigned key, unsigned modifiers);
+static ui_result extend_grid_drag(ui_node& grid, int x, int y, unsigned dpi);
 
 #ifdef _WIN32
 // Shape a local window around the requested edit position. Expand both
@@ -1459,6 +1461,10 @@ struct ui_app : ui_window_context, ui_window_session {
     void update_drag_value(ui_node& node, int x, int y)
     {
         if (node.clearing_text) return;
+        if (node.table && node.table->cell_selection && node.table->cell_selection->dragging) {
+            binding_app_error(this, extend_grid_drag(node, x, y, dpi));
+            return;
+        }
         if (node.table && node.table->resizing_column>=0) {
             auto& table=*node.table;
             auto width=std::clamp(table.resize_width+(x-table.resize_origin)*96.0/dpi,16.0,visual_layout::maximum_extent);
@@ -1526,7 +1532,34 @@ struct ui_app : ui_window_context, ui_window_session {
         }
     }
 
-    void begin_drag(int x, int y)
+    bool begin_grid_drag(ui_node* hit, int x, int y, bool extend)
+    {
+        // Writable text columns use an inline editor even before editing.
+        // Select on the first press and leave a second press to the editor.
+        auto* row = hit;
+        if (is_editor(row->kind) && !row->grid_cell_editor) {
+            while (row && row->kind != UI_DATA_GRID_ROW && row->kind != UI_DATA_GRID) row = row->parent;
+        }
+        auto* grid = row && row->kind == UI_DATA_GRID_ROW ? row->parent : nullptr;
+        if (!grid || !grid->table || !grid->table->cell_selection) return false;
+        auto& selection = *grid->table->cell_selection;
+        const auto column = grid->table->column_at(layout_point(*grid,x,y).x,dpi/96.);
+        if (hit != row && !extend && selection.range.active_identity == row->collection_item_id &&
+            selection.range.active_column == column) return false;
+        // Scrolling can recycle the row before button-up. Keep focus and the
+        // gesture on the grid and address the row only by its identity.
+        pressed_control = nullptr;
+        if (column == UINT32_MAX) return true;
+        auto status = ui_data_grid_select_cell(grid,row->collection_item_id,column,extend);
+        if (status != UI_OK) { binding_app_error(this,status); return true; }
+        dragged_control = grid;
+        selection.dragging = grid->dragging = true;
+        assign_focus(grid);
+        dirty = true;
+        return true;
+    }
+
+    void begin_drag(int x, int y, bool extend_cells = false)
     {
         dismiss_commands(x,y);
         pointer_down_handled = pointer_handled(UI_POINTER_DOWN,x,y);
@@ -1579,6 +1612,7 @@ struct ui_app : ui_window_context, ui_window_session {
         const auto hit = std::find_if(interactive.rbegin(), interactive.rend(), [&](const ui_node* node) {
             return hit_allowed(node, x, y) && contains(node->input_bounds(), x, y);
         });
+        if (hit != interactive.rend() && begin_grid_drag(*hit,x,y,extend_cells)) return;
         if (hit != interactive.rend() && (is_editor((*hit)->kind) || (*hit)->text_selectable)) {
             auto* node=*hit;
             if (over_clear_button(*node, x, y)) {
@@ -1624,6 +1658,7 @@ struct ui_app : ui_window_context, ui_window_session {
     {
         node.dragging = node.clearing_text = false;
         if (node.table) node.table->resizing_column = -1;
+        if (node.table && node.table->cell_selection) node.table->cell_selection->dragging = false;
         if (node.kind == UI_DOCUMENT_VIEW) document::pointer(node,3,0,0);
     }
 
@@ -1671,6 +1706,11 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             if(node->kind == UI_DOCUMENT_VIEW && node->document && node->document->selecting) {
                 document::pointer(*node,2,x,y); cancel_drag(); return;
+            }
+            if (node->table && node->table->cell_selection && node->table->cell_selection->dragging) {
+                update_drag_value(*node, x, y);
+                cancel_drag();
+                return;
             }
             cancel_drag();
             update_drag_value(*node, x, y);
@@ -1956,6 +1996,17 @@ struct ui_app : ui_window_context, ui_window_session {
                 return dismiss_overlay();
             }
             if (source != focus) return false;
+            if (source->kind == UI_DATA_GRID || source->kind == UI_DATA_GRID_ROW) {
+                auto* grid = source->kind == UI_DATA_GRID ? source : source->parent;
+                if (grid && grid->table && grid->table->cell_selection && !(modifiers & ~UI_KEY_SHIFT) &&
+                    ((code >= UI_KEY_LEFT && code <= UI_KEY_END) || code == UI_KEY_PAGE_UP ||
+                     code == UI_KEY_PAGE_DOWN || code == UI_KEY_ENTER || code == UI_KEY_F2 || code == UI_KEY_SPACE)) {
+                    result = grid_cell_key(*grid, source == grid ? nullptr : source, code, modifiers);
+                    if (result == UI_OK && source != grid && focus == source) assign_focus(grid);
+                    keyboard_focus = true;
+                    return true;
+                }
+            }
             if (is_editor(source->kind)) {
                 if (code == 'A' && modifiers == UI_KEY_CTRL) {
                     result = ui_node_select_all(source);
@@ -3276,7 +3327,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             if (event.value == UI_POINTER_DOWN) {
                 app.host_pointer_down = true;
                 app.pressed_control = app.hovered_control;
-                app.begin_drag(x, y);
+                app.begin_drag(x, y, (event.modifiers & UI_KEY_SHIFT) != 0);
                 app.dirty = true;
             } else if (event.value == UI_POINTER_MOVE) {
                 if (!app.pointer_handled(UI_POINTER_MOVE, x, y) && app.dragged_control) {
@@ -3839,6 +3890,8 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
         if (auto it = element.properties.find(".RowDepthPath"); it != element.properties.end()) node->table->depth_path = it->second;
         const auto mode = element.properties.find(".SelectionMode");
         node->table->multiple = mode != element.properties.end() && mode->second == "Multiple";
+        const auto unit = element.properties.find(".SelectionUnit");
+        if (unit != element.properties.end() && unit->second == "Cell") node->table->cell_selection.emplace();
         auto parse_visual = [&](const std::string& xml) {
             fleck::Page page;
             ui_fleck_diagnostic diagnostic{};
@@ -4916,7 +4969,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         app->pressed_control = app->hovered_control;
         app->dirty = app->dirty || app->pressed_control;
         app->drag_origin={x,y};
-        app->begin_drag(x, y);
+        app->begin_drag(x, y, (wparam & MK_SHIFT) != 0);
         if ((app->pressed_control && !app->pressed_control->drag_text.empty()) || app->dragged_control || (app->workspace && app->workspace->drag.prepared)) {
             SetCapture(window);
         }
@@ -6701,9 +6754,15 @@ ui_result ui_window_set_display_state(ui_window* window, ui_window_display_state
 
 // A view can switch its backing collection while keeping its own model ID.
 // Equal numeric identities from two unrelated collections must not alias.
-static uint64_t item_domain(const ui_model* source)
+static const ui_model* grid_source(const ui_model* source)
 {
     while (source && source->collection->source) source = source->collection->source;
+    return source;
+}
+
+static uint64_t item_domain(const ui_model* source)
+{
+    source = grid_source(source);
     return source ? source->debug_id : 0;
 }
 
@@ -6991,7 +7050,7 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                     app->hover(event.xbutton.x, event.xbutton.y);
                     app->pressed_control = app->hovered_control;
                     app->dirty = app->dirty || app->pressed_control;
-                    app->begin_drag(event.xbutton.x, event.xbutton.y);
+                    app->begin_drag(event.xbutton.x, event.xbutton.y, (event.xbutton.state & ShiftMask) != 0);
                 }
                 break;
             case MotionNotify:
@@ -8992,6 +9051,7 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
             table->multiple = grid->table->multiple;
             table->selected_rows = grid->table->selected_rows;
             table->selection_source = grid->table->selection_source;
+            if (grid->table->cell_selection) table->cell_selection.emplace();
         }
         for (uint32_t i=0;i<count;++i) {
             const auto& col = columns[i];
@@ -8999,9 +9059,11 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
                 return UI_ERROR_INVALID_ARGUMENT;
             table->columns.push_back({col.path,utf8_text::decode(col.header ? col.header : col.path),col.width,col.editable!=0});
         }
+        const bool cleared = grid->table && grid->table->cell_selection && !grid->table->cell_selection->rows.empty();
         grid->table = std::move(table);
         grid->realized_source_id = 0;
         queue_items_refresh(*grid);
+        if (cleared) notify_grid_change(*grid, UI_GRID_CELL_SELECTION_CHANGED);
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
@@ -9433,6 +9495,201 @@ void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column)
     node.owner->reading_cell = previous;
 }
 
+ui_result ui_data_grid_set_selection_unit(ui_node* grid, ui_grid_selection_unit unit)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || (unit != UI_GRID_SELECTION_ROW && unit != UI_GRID_SELECTION_CELL))
+        return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    const bool cells = unit == UI_GRID_SELECTION_CELL;
+    if (cells == bool(grid->table && grid->table->cell_selection)) return UI_OK;
+    try {
+        if (!grid->table) grid->table = std::make_unique<DataGridState>();
+        auto& selection = grid->table->cell_selection;
+        const bool cleared = selection && !selection->rows.empty();
+        if (cells) selection.emplace();
+        else selection.reset();
+        binding_app_dirty(grid->owner);
+        if (cleared) notify_grid_change(*grid, UI_GRID_CELL_SELECTION_CHANGED);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_data_grid_get_selection_unit(ui_node* grid, ui_grid_selection_unit* unit)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || !unit) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    *unit = grid->table && grid->table->cell_selection ? UI_GRID_SELECTION_CELL : UI_GRID_SELECTION_ROW;
+    return UI_OK;
+}
+
+// Display indices are used only while forming a range. Never retain a row
+// container or a virtualized column slot as a selection endpoint.
+static uint32_t grid_cell_index(const ui_node& grid, uint64_t id)
+{
+    if (!id) return UINT32_MAX;
+    const auto& rows = grid.items_source->collection->items;
+    const auto matches = [&](uint32_t index) {
+        const auto source = grid.table->source_index(index);
+        return source < rows.size() && rows[source].identity == id;
+    };
+    for (uint32_t i = 0; i < grid.children.size(); ++i) {
+        const auto index = grid.first_realized + i;
+        if (grid.children[i]->collection_item_id == id && index < grid.item_count() && matches(index)) return index;
+    }
+    for (uint32_t index = 0; index < grid.item_count(); ++index)
+        if (matches(index)) return index;
+    return UINT32_MAX;
+}
+
+ui_result ui_data_grid_select_cell(ui_node* grid, uint64_t identity, uint32_t column, uint32_t extend)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || !identity || extend > 1) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    if (!grid->table || !grid->table->cell_selection || !grid->items_source) return UI_ERROR_INVALID_STATE;
+    auto& table = *grid->table;
+    if (column >= table.columns.size() || table.columns[column].hidden()) return UI_ERROR_INVALID_ARGUMENT;
+    try {
+        const auto& view = *grid->items_source->collection;
+        if (auto status = update_grid_order(table,view); status != UI_OK) return status;
+        const auto end = grid_cell_index(*grid, identity);
+        if (end == UINT32_MAX) return UI_ERROR_INVALID_ARGUMENT;
+        const auto* source = grid_source(grid->items_source);
+        auto& selection = *table.cell_selection;
+        const auto& old = selection.range;
+        const auto start = extend && selection.domain == source->debug_id
+            ? grid_cell_index(*grid, old.anchor_identity) : UINT32_MAX;
+        const auto anchor = start == UINT32_MAX ? end : start;
+        const auto anchor_column = start == UINT32_MAX ? column : old.anchor_column;
+        std::vector<uint64_t> rows;
+        const auto first = std::min(anchor,end), last = std::max(anchor,end);
+        rows.reserve(last - first + 1);
+        for (auto i = first; i <= last; ++i) rows.push_back(view.items[table.source_index(i)].identity);
+        std::sort(rows.begin(), rows.end());
+        const auto anchor_id = view.items[table.source_index(anchor)].identity;
+        const bool changed = old.anchor_identity != anchor_id || old.active_identity != identity ||
+            old.anchor_column != anchor_column || old.active_column != column || rows != selection.rows;
+        selection.domain = source->debug_id;
+        selection.revision = source->collection->revision;
+        if (changed) {
+            selection.rows.swap(rows);
+            selection.range = {anchor_id,identity,anchor_column,column};
+            binding_app_dirty(grid->owner);
+            notify_grid_change(*grid, UI_GRID_CELL_SELECTION_CHANGED, column);
+        }
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+static ui_result grid_cell_key(ui_node& grid, ui_node* row, unsigned key, unsigned modifiers)
+{
+    auto& table = *grid.table;
+    if (!grid.items_source || !grid.item_count() || table.columns.empty()) return UI_OK;
+    const auto& range = table.cell_selection->range;
+    const auto current = grid_cell_index(grid, row ? row->collection_item_id : range.active_identity);
+    const auto total = static_cast<uint32_t>(grid.item_count());
+    uint32_t index = current < total ? current : std::min(grid.first_realized, total-1);
+    auto column = range.active_column;
+    const auto count = static_cast<uint32_t>(table.columns.size());
+    if (column >= count || table.columns[column].hidden() || key == UI_KEY_HOME) {
+        column = 0;
+        while (column < count && table.columns[column].hidden()) ++column;
+        if (column == count) return UI_OK;
+    }
+    if (key == UI_KEY_END) {
+        column = count-1;
+        while (column && table.columns[column].hidden()) --column;
+    } else if (current < total && (key == UI_KEY_LEFT || key == UI_KEY_RIGHT)) {
+        const int step = key == UI_KEY_LEFT ? -1 : 1;
+        for (int64_t next = int64_t(column)+step; next >= 0 && next < count; next += step) {
+            if (table.columns[size_t(next)].hidden()) continue;
+            column = static_cast<uint32_t>(next);
+            break;
+        }
+    } else if (current < total && (key == UI_KEY_UP || key == UI_KEY_DOWN ||
+                                  key == UI_KEY_PAGE_UP || key == UI_KEY_PAGE_DOWN)) {
+        uint32_t step = 1;
+        if (key == UI_KEY_PAGE_UP || key == UI_KEY_PAGE_DOWN) {
+            const auto visible = std::count_if(grid.children.begin(), grid.children.end(), [](const auto* child) {
+                return child->visible.bottom > child->visible.top;
+            });
+            if (visible > 1) step = static_cast<uint32_t>(visible-1);
+        }
+        if (key == UI_KEY_UP || key == UI_KEY_PAGE_UP) index -= std::min(step,index);
+        else index += std::min(step,total-index-1);
+    }
+    const auto source = table.source_index(index);
+    if (source >= grid.items_source->collection->items.size()) return UI_ERROR_INVALID_STATE;
+    const auto id = grid.items_source->collection->items[source].identity;
+    if (auto status = ui_data_grid_select_cell(&grid,id,column,(modifiers & UI_KEY_SHIFT) != 0); status != UI_OK)
+        return status;
+    const bool edit = (key == UI_KEY_F2 || key == UI_KEY_ENTER) && table.columns[column].editable;
+    return ui_node_reveal_item(&grid,id,column,edit ? UI_REVEAL_EDIT : UI_REVEAL_ONLY);
+}
+
+static ui_result extend_grid_drag(ui_node& grid, int x, int y, unsigned dpi)
+{
+    auto& table = *grid.table;
+    auto& selection = *table.cell_selection;
+    if (!grid.items_source || !grid.is_enabled() || !grid.is_visible()) return UI_OK;
+    const auto p = ui_app::layout_point(grid,x,y);
+    const auto column = table.column_at(p.x, dpi/96.);
+    for (const auto* row : grid.children) {
+        if (column == UINT32_MAX || !row->accepts_input() || !ui_app::contains(row->visible,x,y)) continue;
+        if (selection.range.active_identity == row->collection_item_id &&
+            selection.range.active_column == column) return UI_OK;
+        return ui_data_grid_select_cell(&grid,row->collection_item_id,column,1);
+    }
+    // Continue by one logical row or column on each motion outside the viewport.
+    if (p.y < table.header.bottom) return grid_cell_key(grid,nullptr,UI_KEY_UP,UI_KEY_SHIFT);
+    if (y >= grid.visible.bottom) return grid_cell_key(grid,nullptr,UI_KEY_DOWN,UI_KEY_SHIFT);
+    if (p.x < table.header.left) return grid_cell_key(grid,nullptr,UI_KEY_LEFT,UI_KEY_SHIFT);
+    if (p.x >= table.header.right) return grid_cell_key(grid,nullptr,UI_KEY_RIGHT,UI_KEY_SHIFT);
+    return UI_OK;
+}
+
+ui_result ui_data_grid_clear_cell_selection(ui_node* grid)
+{
+    if (!grid || grid->kind != UI_DATA_GRID) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    if (grid->table && grid->table->cell_selection && !grid->table->cell_selection->rows.empty()) {
+        grid->table->cell_selection.emplace();
+        binding_app_dirty(grid->owner);
+        notify_grid_change(*grid, UI_GRID_CELL_SELECTION_CHANGED);
+    }
+    return UI_OK;
+}
+
+ui_result ui_data_grid_get_cell_selection(ui_node* grid, ui_grid_cell_selection* selection)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || !selection) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    *selection = grid->table && grid->table->cell_selection ? grid->table->cell_selection->range : ui_grid_cell_selection{};
+    return UI_OK;
+}
+
+ui_result ui_data_grid_is_cell_selected(ui_node* grid, uint64_t identity, uint32_t column, uint32_t* selected)
+{
+    if (!grid || !grid->table || !selected || !identity || column >= grid->table->columns.size())
+        return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    const auto& selection = grid->table->cell_selection;
+    *selected = selection && selection->contains(identity,column);
+    return UI_OK;
+}
+
+ui_result ui_data_grid_selected_cell_rows(ui_node* grid, uint64_t* identities, uint32_t* count)
+{
+    if (!grid || grid->kind != UI_DATA_GRID || !count) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(grid->owner); status != UI_OK) return status;
+    const auto* selection = grid->table && grid->table->cell_selection ? &*grid->table->cell_selection : nullptr;
+    const auto required = selection ? static_cast<uint32_t>(selection->rows.size()) : 0;
+    const bool fits = !identities || *count >= required;
+    *count = required;
+    if (!fits) return UI_ERROR_INVALID_ARGUMENT;
+    if (identities && required) std::copy(selection->rows.begin(), selection->rows.end(), identities);
+    return UI_OK;
+}
+
 ui_result ui_data_grid_set_changed_handler(ui_node* grid, ui_grid_changed_handler handler, void* context)
 {
     if (!grid || grid->kind != UI_DATA_GRID) return UI_ERROR_INVALID_ARGUMENT;
@@ -9701,6 +9958,35 @@ static ui_result refresh_content(ui_node& host)
     invalidate_layout(destination,UI_PROPERTY_AFFECTS_MEASURE);
     binding_app_dirty(app);
     return UI_OK;
+}
+
+// Reconcile with the underlying collection, not the visible subset. Resorting,
+// filtering and recycling containers must never transfer a selection to another row.
+static std::optional<GridCellSelection> retained_cells(const ui_node& host, const ui_model* source)
+{
+    if (!host.table || !host.table->cell_selection || host.table->cell_selection->rows.empty()) return {};
+    const auto& old = *host.table->cell_selection;
+    source = grid_source(source);
+    if (!source || source->debug_id != old.domain || old.range.anchor_column >= host.table->columns.size() ||
+        old.range.active_column >= host.table->columns.size()) return GridCellSelection{};
+    if (source->collection->revision == old.revision) return {};
+    GridCellSelection next;
+    next.domain = old.domain;
+    next.revision = source->collection->revision;
+    for (const auto& item : source->collection->items) {
+        if (std::binary_search(old.rows.begin(),old.rows.end(),item.identity)) next.rows.push_back(item.identity);
+        if (next.rows.size() == old.rows.size()) break;
+    }
+    if (!next.rows.empty()) {
+        next.range = old.range;
+        next.dragging = old.dragging;
+        std::sort(next.rows.begin(),next.rows.end());
+        if (!std::binary_search(next.rows.begin(),next.rows.end(),old.range.anchor_identity))
+            next.range.anchor_identity = next.rows.front();
+        if (!std::binary_search(next.rows.begin(),next.rows.end(),old.range.active_identity))
+            next.range.active_identity = next.rows.back();
+    }
+    return next;
 }
 
 static ui_result refresh_items(ui_node& host, ui_model* source, bool update_selection, bool validate_only)
@@ -10200,6 +10486,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             }
         }
         if (validate_only) return UI_OK;
+        auto cells = retained_cells(host,source);
         std::set<uint64_t> retained_selection;
         auto* selection = host.table ? grid_selection_model(host) : nullptr;
         if (selection && selection == source) return UI_ERROR_INVALID_ARGUMENT;
@@ -10320,6 +10607,11 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         host.items_source = source;
         host.items_refresh_pending = false;
         if (host.table) host.table->realized_frozen = host.table->frozen;
+        if (cells) {
+            const bool changed = cells->rows != host.table->cell_selection->rows;
+            host.table->cell_selection = std::move(cells);
+            if (changed) notify_grid_change(host,UI_GRID_CELL_SELECTION_CHANGED);
+        }
         if (host.table && (selection || host.table->single_binding) && !host.table->multiple) {
             const auto selected = host.table->selected_rows.empty() ? 0 : *host.table->selected_rows.begin();
             if (selected && host.selected_identity != selected && source)

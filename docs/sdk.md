@@ -456,6 +456,24 @@ C 接口 `ui_adorner_layer_add` 复用版本 1 的 `ui_render_callback`。绘制
 
 动态资源面向属性值。模型、命令、模板和结构声明（如 `ItemsSource`、`DataContext`、`SelectedItems`、`Command`、`Style`、`Template` 和 `Grid.ColumnDefinitions`）仍使用各自的绑定或声明语法。索引型 `Value` 需有对应选项，触发器不能设置索引型 `Value` 或自身条件属性。颜色资源使用 `#RRGGBB` 或 `#AARRGGBB`。
 
+## DataGrid 单元格与矩形选区
+
+默认 `SelectionUnit="Row"` 沿用 `SelectionMode`、`SelectedItem` 和 `SelectedItems`。设置 `SelectionUnit="Cell"` 后，鼠标拖动或按住 Shift 使用方向键、Home、End、PageUp、PageDown 可从锚点扩选。单独使用导航键会移动活动单元格并收起选区。键盘移动会滚动到目标，拖动越过视口边缘时每次移动向外扩展一步。可编辑列可用 F2 或 Enter 进入编辑。
+
+选区独立于行绑定。以首尾两次调用选择矩形时传入稳定的行标识和从零开始的逻辑列号。下例的 `grid` 是 C# 的 `Node`，`rows` 是已绑定的集合模型。
+
+```csharp
+grid.SetGridSelectionUnit(GridSelectionUnit.Cell);
+grid.SelectCell(rows.GetItem(2).Identity, 1);
+grid.SelectCell(rows.GetItem(8).Identity, 4, extend: true);
+var range = grid.CellSelection;
+var identities = grid.SelectedCellRows();
+```
+
+C++ 使用 `Node::setGridSelectionUnit(UI_GRID_SELECTION_CELL)`、`selectCell`、`cellSelection`、`selectedCellRows`。C 使用 `ui_data_grid_set_selection_unit` 和 `ui_data_grid_select_cell`。通过 `IsCellSelected` 判断成员，`ClearCellSelection` 清空。变化通过 `GridChange.CellSelectionChanged` 通知，在回调返回后读取新选区。
+
+扩选以当前显示顺序确定行集合，列范围含两个端点。排序后这些行可能不再相邻，读取选中行请用 `SelectedCellRows()` 返回的标识集合。筛选或折叠只隐藏行，底层数据删除时才移除对应标识。锚点暂不可见时，新一次扩选会从目标重新开始。隐藏列不能作为新端点，导航会跳过它们。替换列定义、切换到另一底层数据源或恢复行模式会清空选区。
+
 ## DataGrid 的动态列和层级行
 
 `Header` 和 `Width` 从 DataGrid 的数据上下文读取，列上的 `Binding`、单元格模板和 `RowDepthPath` 从每行的模型读取。以下示例中 `Rows` 和 `Chosen` 是两个独立的模型集合，行模型导出字符串 `Name`、`Status` 和整数 `Depth`。

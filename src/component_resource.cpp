@@ -401,6 +401,8 @@ struct Reader {
                      return n.kind != UI_DATA_GRID || !binding_path(property.second);
                  if (property.first == ".SelectionMode")
                      return n.kind != UI_DATA_GRID || (property.second != "Single" && property.second != "Multiple");
+                 if (property.first == ".SelectionUnit")
+                     return n.kind != UI_DATA_GRID || (property.second != "Row" && property.second != "Cell");
                  if (property.first == ".RowPresenter" || property.first.starts_with(".RowLayer.")) {
                      const auto index = property.first == ".RowPresenter" ? std::string_view(property.second)
                                                                           : std::string_view(property.first).substr(10);

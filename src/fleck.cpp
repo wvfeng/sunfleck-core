@@ -1721,6 +1721,12 @@ private:
                 node.properties.emplace(".SelectionMode",a.value);
                 continue;
             }
+            if (a.name == "SelectionUnit") {
+                if (a.value != "Row" && a.value != "Cell")
+                    throw Failure{a.offset,UI_FLECK_VALUE,"SelectionUnit requires Row or Cell"};
+                node.properties.emplace(".SelectionUnit",a.value);
+                continue;
+            }
             if (a.name == "Command" && a.value.starts_with("{RoutedCommand ") && a.value.ends_with('}')) {
                 auto key = a.value.substr(15,a.value.size()-16);
                 if (!valid_binding_name(key)) throw Failure{a.offset,UI_FLECK_VALUE,"Invalid routed command name"};

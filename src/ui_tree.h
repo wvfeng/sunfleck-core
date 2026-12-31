@@ -77,6 +77,19 @@ struct DataGridColumn {
     bool one_time = false;
     bool explicit_update = false;
 };
+struct GridCellSelection {
+    ui_grid_cell_selection range{};
+    // One stable identity per row, independent of the number of selected columns.
+    std::vector<uint64_t> rows;
+    uint64_t domain = 0;
+    int64_t revision = -1;
+    bool dragging = false;
+    bool contains(uint64_t identity, uint32_t column) const {
+        return column >= std::min(range.anchor_column, range.active_column) &&
+            column <= std::max(range.anchor_column, range.active_column) &&
+            std::binary_search(rows.begin(), rows.end(), identity);
+    }
+};
 struct DataGridState {
     std::vector<DataGridColumn> columns;
     ui_grid_changed_handler changed = nullptr;
@@ -99,6 +112,7 @@ struct DataGridState {
     bool automatic = true;
     bool multiple = false;
     std::set<uint64_t> selected_rows;
+    std::optional<GridCellSelection> cell_selection;
     uint64_t selection_source = 0;
     int64_t selection_revision = -1;
     // A row realizes a fixed prefix followed by one virtualized scrolling range.
@@ -185,6 +199,7 @@ struct ui_node {
             return std::min(table->order.size(), items_source->collection->items.size());
         return items_source ? items_source->collection->items.size() : item_panel().children.size() - (tree_header ? 1 : 0); }
     bool is_selected_item() const {
+        if (parent && parent->table && parent->table->cell_selection) return false;
         if (collection_item_id && parent && parent->table && parent->table->multiple)
             return parent->table->selected_rows.contains(collection_item_id);
         if (collection_item_id && parent) return parent->selected_identity == collection_item_id;

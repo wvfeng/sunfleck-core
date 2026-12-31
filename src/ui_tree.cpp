@@ -2062,6 +2062,30 @@ struct Painter {
         paint_order = saved_order;
     }
 
+    void draw_cell_selection(const ui_node& row, Rect clip) {
+        auto& grid = *row.parent;
+        const auto& table = *grid.table;
+        const auto& selection = *table.cell_selection;
+        if (selection.rows.empty() || row.children.empty()) return;
+        auto* cells = row.children.front();
+        if (grid.item_template) {
+            if (table.presenter >= cells->children.size()) return;
+            cells = cells->children[table.presenter];
+        }
+        auto highlight = color(grid,UI_THEME_PRIMARY);
+        highlight[3] = 64;
+        for (uint32_t slot = 0; slot < cells->children.size() && slot < table.visible; ++slot) {
+            const auto column = table.logical_column(slot);
+            if (!selection.contains(row.collection_item_id,column) || table.columns[column].hidden()) continue;
+            const auto* cell = cells->children[slot];
+            const auto visible = intersect(clip,cell->visible);
+            if (!cell->is_visible() || empty(visible)) continue;
+            fill(commands,visible,visible,highlight);
+            if (row.collection_item_id == selection.range.active_identity && column == selection.range.active_column)
+                drawing::rounded(commands,cell->bounds,visible,color(grid,UI_THEME_FOCUS),0,px(1));
+        }
+    }
+
     void custom_content(const ui_node& node, Rect clip) {
         const auto visible = intersect(node.bounds, clip);
         if (empty(visible)) return;
@@ -2261,6 +2285,8 @@ struct Painter {
                 if (node.is_enabled()) interactive.push_back(&node);
             }
             draw(*node.layout_children.front(),area,clip);
+            if (node.kind == UI_DATA_GRID_ROW && node.parent && node.parent->table && node.parent->table->cell_selection)
+                draw_cell_selection(node,intersect(node.visible,clip));
             return;
         }
         if (node.kind == UI_VIEWBOX) { viewbox(node,area,clip); return; }
@@ -2470,6 +2496,7 @@ struct Painter {
             double grid_width = 0, grid_extent = 0;
             if (node.kind==UI_DATA_GRID && node.table) {
                 auto& table=*node.table;
+                if (table.cell_selection && node.is_enabled()) interactive.push_back(&node);
                 const auto bounds=area;
                 table.expanders.clear();
                 area.left += std::min(scaled(18 * table.hierarchy_levels), std::max(0.0, (area.right-area.left)*0.4));

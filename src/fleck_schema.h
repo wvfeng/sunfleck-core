@@ -29,7 +29,7 @@ inline constexpr const char* visual_attributes[] = {
     "Id", "Anchor", "IsEnabled", "DragText", "AllowDrop", "DataContext",
     "Text", "Content", "Command", "CommandParameter", "CommandMode", "Value", "IsChecked", "IsThreeState", "SelectedIndex", "Minimum", "Maximum", "SmallChange",
     "Spacing", "Padding", "Style", "Template", "ItemContainerStyle", "ItemsSource",
-    "ItemModel", "SelectionMode", "SelectedItem", "SelectedItems", "SelectedValue", "SelectedValuePath", "IsSynchronizedWithCurrentItem", "RowDepthPath", "Height",
+    "ItemModel", "SelectionMode", "SelectionUnit", "SelectedItem", "SelectedItems", "SelectedValue", "SelectedValuePath", "IsSynchronizedWithCurrentItem", "RowDepthPath", "Height",
     "Width", "MaxWidth", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment",
     "Weight", "Dock", "Orientation", "Ratio", "Title", "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth",
     "CanClose", "CanFloat", "CanAutoHide", "MinWidth", "MinHeight", "Background",

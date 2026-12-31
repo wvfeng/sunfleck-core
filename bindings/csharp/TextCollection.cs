@@ -5,13 +5,30 @@ namespace Sunfleck;
 
 public sealed record DataGridColumn(string Path,string Header,double Width=120,bool Editable=true);
 
-public enum GridChange { ColumnWidthChanged, SortChanged, SelectionChanged }
+public enum GridChange { ColumnWidthChanged, SortChanged, SelectionChanged, CellSelectionChanged }
+public enum GridSelectionUnit { Row, Cell }
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct GridCellSelection(ulong AnchorIdentity, ulong ActiveIdentity, uint AnchorColumn, uint ActiveColumn);
 public readonly record struct GridChangedEvent(GridChange Change, uint Column, double Width, bool Descending);
 
 public enum CollectionSort { SourceOrder, Ascending, Descending }
 
 internal static unsafe partial class Native
 {
+    [DllImport(Library, EntryPoint = "ui_data_grid_set_selection_unit", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetGridSelectionUnit(nint grid, GridSelectionUnit unit);
+    [DllImport(Library, EntryPoint = "ui_data_grid_get_selection_unit", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result GetGridSelectionUnit(nint grid, out GridSelectionUnit unit);
+    [DllImport(Library, EntryPoint = "ui_data_grid_select_cell", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SelectCell(nint grid, ulong identity, uint column, uint extend);
+    [DllImport(Library, EntryPoint = "ui_data_grid_clear_cell_selection", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result ClearCellSelection(nint grid);
+    [DllImport(Library, EntryPoint = "ui_data_grid_get_cell_selection", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result GetCellSelection(nint grid, out GridCellSelection selection);
+    [DllImport(Library, EntryPoint = "ui_data_grid_is_cell_selected", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result IsCellSelected(nint grid, ulong identity, uint column, out uint selected);
+    [DllImport(Library, EntryPoint = "ui_data_grid_selected_cell_rows", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SelectedCellRows(nint grid, [Out] ulong[]? rows, ref uint count);
     [StructLayout(LayoutKind.Sequential)]
     internal struct GridColumn {
         [MarshalAs(UnmanagedType.LPUTF8Str)] public string Path;
@@ -129,6 +146,39 @@ public sealed partial class Node
         return result;
     }
     public void SetSelectedItems(params ulong[] items) => App.CheckBindingResult(Native.SetGridSelection(Handle, items, (uint)items.Length));
+    public void SetGridSelectionUnit(GridSelectionUnit unit) => App.CheckBindingResult(Native.SetGridSelectionUnit(Handle, unit));
+    public GridSelectionUnit GridSelectionUnit
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetGridSelectionUnit(Handle, out var unit));
+            return unit;
+        }
+    }
+    public void SelectCell(ulong identity, uint column, bool extend = false)
+        => App.CheckBindingResult(Native.SelectCell(Handle, identity, column, extend ? 1u : 0u));
+    public void ClearCellSelection() => App.CheckBindingResult(Native.ClearCellSelection(Handle));
+    public GridCellSelection CellSelection
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetCellSelection(Handle, out var selection));
+            return selection;
+        }
+    }
+    public bool IsCellSelected(ulong identity, uint column)
+    {
+        SunfleckException.Check(Native.IsCellSelected(Handle, identity, column, out var selected));
+        return selected != 0;
+    }
+    public ulong[] SelectedCellRows()
+    {
+        uint count = 0;
+        SunfleckException.Check(Native.SelectedCellRows(Handle, null, ref count));
+        var rows = new ulong[count];
+        SunfleckException.Check(Native.SelectedCellRows(Handle, rows, ref count));
+        return rows;
+    }
     public void SetRowExpanded(ulong identity, bool expanded) => SunfleckException.Check(Native.SetGridExpanded(Handle, identity, expanded ? 1u : 0u));
     public void SetItemTemplate(string? label, string? xml) {
         if (xml is not null) { xml = Sunfleck.App.Utf8(xml); }

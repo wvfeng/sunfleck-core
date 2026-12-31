@@ -484,6 +484,35 @@ public:
     void setSelectedItems(const std::vector<uint64_t>& items) const {
         detail::check(ui_data_grid_set_selected_items(node_, items.data(), static_cast<uint32_t>(items.size())));
     }
+    void setGridSelectionUnit(ui_grid_selection_unit unit) const {
+        detail::check(ui_data_grid_set_selection_unit(node_, unit));
+    }
+    ui_grid_selection_unit gridSelectionUnit() const {
+        ui_grid_selection_unit unit{};
+        detail::check(ui_data_grid_get_selection_unit(node_, &unit));
+        return unit;
+    }
+    void selectCell(uint64_t identity, uint32_t column, bool extend = false) const {
+        detail::check(ui_data_grid_select_cell(node_, identity, column, extend));
+    }
+    void clearCellSelection() const { detail::check(ui_data_grid_clear_cell_selection(node_)); }
+    ui_grid_cell_selection cellSelection() const {
+        ui_grid_cell_selection selection{};
+        detail::check(ui_data_grid_get_cell_selection(node_, &selection));
+        return selection;
+    }
+    bool isCellSelected(uint64_t identity, uint32_t column) const {
+        uint32_t selected = 0;
+        detail::check(ui_data_grid_is_cell_selected(node_, identity, column, &selected));
+        return selected != 0;
+    }
+    std::vector<uint64_t> selectedCellRows() const {
+        uint32_t count = 0;
+        detail::check(ui_data_grid_selected_cell_rows(node_, nullptr, &count));
+        std::vector<uint64_t> rows(count);
+        detail::check(ui_data_grid_selected_cell_rows(node_, rows.data(), &count));
+        return rows;
+    }
     void setRowExpanded(uint64_t identity, bool expanded) const {
         detail::check(ui_data_grid_set_row_expanded(node_, identity, expanded));
     }
