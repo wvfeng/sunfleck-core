@@ -7625,7 +7625,7 @@ ui_result ui_model_release_when_idle(ui_model* model, void (*release)(void*), vo
     auto* app = model->owner;
     const auto status = check(app);
     if (status != UI_OK && status != UI_ERROR_INVALID_STATE) return status;
-    if (model->release_owner || model->registry_index >= app->models.size() ||
+    if (app->component_registry.retiring == model || model->release_owner || model->registry_index >= app->models.size() ||
         app->models[model->registry_index].get() != model) return UI_ERROR_INVALID_STATE;
     if (status == UI_OK && !app->dispatching && !app->polling && !app->window_callback_depth &&
         !app->current_action && !model_callback_active(*app)) {
@@ -10601,6 +10601,7 @@ ui_result ui_node_set_command_binding(ui_node* node, const char* name, ui_comman
     if (!node || !name || !fleck::valid_binding_name(name) || (command && command->owner != node->owner))
         return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
+    if (command && node->owner->component_registry.retiring == command) return UI_ERROR_INVALID_STATE;
     try {
         if (command) node->command_bindings.insert_or_assign(name,command);
         else node->command_bindings.erase(name);
@@ -11062,9 +11063,10 @@ ui_result ui_command_destroy(ui_command* command)
     if (const auto status = check(app); status != UI_OK) {
         return status;
     }
-    if (app->dispatching) { return UI_ERROR_INVALID_STATE; }
-    async_command_dispose(*command);
+    if (app->dispatching || app->component_registry.retiring) { return UI_ERROR_INVALID_STATE; }
     for (const auto& model : app->models) { if (model->callbacks || model->notifying) { return UI_ERROR_INVALID_STATE; } }
+    components::ReferenceRelease release(app->component_registry, command);
+    async_command_dispose(*command);
     for (auto& model : app->models) {
         for (auto& adapter : model->adapters) { if (adapter->command == command) { adapter->command = nullptr; } }
     }
@@ -11395,6 +11397,7 @@ void ui_app_destroy(ui_app* app)
         return;
     }
     for (const auto& model : app->models) { if (model->callbacks || model->notifying) { return; } }
+    app->component_registry.shutting_down = true;
     async_app_shutdown(app);
     release_pending_models(app);
     for (auto& command : app->commands) { async_command_dispose(*command); }
@@ -12450,7 +12453,10 @@ ui_result ui_model_destroy(ui_model* model)
     if (!model) { return UI_ERROR_INVALID_ARGUMENT; }
     auto* app = model->owner;
     if (const auto status = check(app); status != UI_OK) { return status; }
-    if (model->release_owner || model->callbacks || model->notifying || (app->dispatching && !app->in_post)) return UI_ERROR_INVALID_STATE;
+    if (model->release_owner || model->callbacks || model->notifying || app->component_registry.retiring ||
+        (app->dispatching && (!app->in_post || app->changing_tree || app->component_registry.notifying_extension)))
+        return UI_ERROR_INVALID_STATE;
+    components::ReferenceRelease release(app->component_registry, model);
     // Detach synchronously before a C++/managed owner releases its callback context.
     // Nested callbacks during cancellation must not recursively retire the same model.
     struct RestorePost { bool& active; bool saved; ~RestorePost() { active = saved; } } guard{app->in_post, std::exchange(app->in_post, false)};

@@ -77,22 +77,13 @@ public sealed class Command : IDisposable
 
     public void Dispose()
     {
-        if (handle != 0 && !App.IsDisposed)
+        if (handle == 0 || App.IsDisposed)
         {
-            var current = handle;
             handle = 0;
-            try
-            {
-                App.RemoveCommand(current);
-            }
-            catch
-            {
-                handle = current;
-                throw;
-            }
-            App.componentCommands.Remove(current);
+            return;
         }
-        handle = 0;
+        using var cleanup = new App.ReferenceCleanup(App);
+        App.RemoveCommand(cleanup.Destroy(ref handle, Native.DestroyCommand));
     }
 }
 

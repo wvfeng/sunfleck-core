@@ -53,6 +53,24 @@ struct Registry {
     std::map<Key, std::shared_ptr<Type>> types;
     std::map<Key, fleck::Page> documents;
     fleck::DictionarySources dictionaries;
+    const void* retiring = nullptr;
+    bool shutting_down = false;
+    bool notifying_extension = false;
+
+    bool is_retiring(const ui_binding_value& value) const {
+        return retiring && ((value.kind == UI_VALUE_COMMAND && value.command == retiring) ||
+                            (value.kind == UI_VALUE_MODEL && value.model == retiring));
+    }
+};
+// Start before disconnecting bindings: getters and Changed may run during
+// detachment. Restore the previous state even if a validator rejects it.
+struct ReferenceRelease {
+    Registry& state;
+    const void* previous;
+    ReferenceRelease(Registry& state, const void* value) : state(state), previous(state.retiring) {
+        state.retiring = value;
+    }
+    ~ReferenceRelease() { state.retiring = previous; }
 };
 struct Error : std::range_error {
     uint32_t line, column;
@@ -70,7 +88,7 @@ void validate_parts(ui_node &node);
 void mount(ui_node &node);
 void shutdown(ui_node &node);
 void model_destroyed(ui_model &model);
-void clear_reference(ui_app *app, ui_value_kind kind, const void *reference);
+void clear_reference(ui_app *app, ui_value_kind kind, void *reference);
 ui_result resolve_retained_values(ui_component& component);
 } // namespace components
 
@@ -80,7 +98,9 @@ struct ui_component : std::enable_shared_from_this<ui_component> {
     void (*release_state)(void *) = nullptr;
     std::shared_ptr<components::Type> type;
     std::unique_ptr<ui_model> properties;
+    enum class Notification { Idle, Changed, PendingRelease };
     struct Value : components::Property {
+        Notification notification = Notification::Idle;
         properties::Slot layers;
         ui_component *component = nullptr;
         const components::ExtendedMetadata* extension = nullptr;

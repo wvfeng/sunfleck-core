@@ -133,7 +133,9 @@ static void lifetime_and_errors()
 static void component_bridge()
 {
     App app(UI_SOFTWARE, true);
-    constexpr char card[] = R"(<UserControl xmlns="urn:sunfleck:v1" Namespace="urn:cards" Class="Demo.Card"><TextBlock Text="Card"/></UserControl>)";
+    constexpr char card[] = R"(<UserControl xmlns="urn:sunfleck:v1" Namespace="urn:cards" Class="Demo.Card">
+        <StackPanel><TextBlock Text="Card"/><ContentPresenter/></StackPanel>
+    </UserControl>)";
     ui_fleck_resource_entry resource{"card.fleck", card, sizeof(card) - 1};
     CHECK(ui_app_register_fleck_resources(app.nativeHandle(), &resource, 1, nullptr) == UI_OK);
     const char* names[] = {"Changed"};
@@ -145,7 +147,9 @@ static void component_bridge()
     type.events = names;
     type.event_count = 1;
     CHECK(ui_app_register_component_type(app.nativeHandle(), &type) == UI_OK);
-    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" xmlns:c="urn:cards"><StackPanel Id="panel"><c:Card Id="first"/><c:Card Id="second"/></StackPanel></Window>)");
+    app.loadFleck(R"(<Window xmlns="urn:sunfleck:v1" xmlns:c="urn:cards"><StackPanel Id="panel">
+        <c:Card Id="first"><Button Id="supplied"/></c:Card><c:Card Id="second"/>
+    </StackPanel></Window>)");
     auto root = app.findFleckNode("panel");
     FrameworkElement first(app.findFleckNode("first")), second(app.findFleckNode("second"));
     const auto changed = first.getRoutedEvent("Changed");
@@ -160,6 +164,37 @@ static void component_bridge()
     first.raise("Changed", 42);
     second.raise("Changed", 42);
     CHECK(trace == "LBB");
+
+    auto host = first.node();
+    auto frame = host.child(UI_VISUAL_TREE, 0);
+    auto part = frame.child(UI_VISUAL_TREE, 0);
+    auto presenter = frame.child(UI_VISUAL_TREE, 1);
+    auto supplied = app.findFleckNode("supplied");
+    CHECK(!frame.parent(UI_LOGICAL_TREE).nativeHandle());
+    CHECK(supplied.parent(UI_VISUAL_TREE).nativeHandle() == presenter.nativeHandle());
+    CHECK(supplied.parent(UI_LOGICAL_TREE).nativeHandle() == host.nativeHandle());
+
+    const auto tapped = app.registerRoutedEvent("Card.Tapped");
+    auto* source = part.nativeHandle();
+    auto listen = [&](Node node, ui_event_phase phase, char mark) {
+        return node.addHandler(tapped, phase, [&, node, mark](Node sender, const RoutedEventArgs& e) {
+            CHECK(sender.nativeHandle() == node.nativeHandle() && e.source.nativeHandle() == source);
+            trace += mark;
+            return false;
+        });
+    };
+    auto preview = listen(host, UI_EVENT_PREVIEW, 'P');
+    auto slot = listen(presenter, UI_EVENT_BUBBLE, 'S');
+    auto inside = listen(frame, UI_EVENT_BUBBLE, 'F');
+    auto owner = listen(host, UI_EVENT_BUBBLE, 'H');
+    auto outside = listen(root, UI_EVENT_BUBBLE, 'R');
+    // Internal parts reach the component host through their visual ancestors.
+    trace.clear();
+    CHECK(!part.raiseEvent(tapped) && trace == "PFHR");
+    // Projected content routes directly to its logical owner, skipping the frame.
+    trace.clear();
+    source = supplied.nativeHandle();
+    CHECK(!supplied.raiseEvent(tapped) && trace == "PHR");
 }
 
 int main() try

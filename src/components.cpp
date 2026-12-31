@@ -87,6 +87,7 @@ ui_result effective_value(ui_component& c, const ui_component::Value& property, 
                                       : metadata.coerce(&c, &effective.value, &coerced, metadata.context);
             if (result != UI_OK) return result;
             if (auto result = binding_copy_value(coerced, effective, property.value.kind); result != UI_OK) return result;
+            if (components::registry(c.host->owner).is_retiring(effective.value)) return UI_ERROR_INVALID_STATE;
         }
         if ((effective.value.kind == UI_VALUE_MODEL && effective.value.model && effective.value.model->owner != c.host->owner) ||
             (effective.value.kind == UI_VALUE_COMMAND && effective.value.command && effective.value.command->owner != c.host->owner)) return UI_ERROR_INVALID_ARGUMENT;
@@ -102,8 +103,8 @@ const components::Property& default_property(const ui_component& c, const std::s
 struct PropertyChangeScope {
     bool& flag;
     bool previous;
-    explicit PropertyChangeScope(ui_component& component)
-        : flag(component.changing_property), previous(std::exchange(flag, true)) {}
+    explicit PropertyChangeScope(bool& changing) : flag(changing), previous(std::exchange(flag, true)) {}
+    explicit PropertyChangeScope(ui_component& component) : PropertyChangeScope(component.changing_property) {}
     ~PropertyChangeScope() { flag = previous; }
 };
 
@@ -123,7 +124,8 @@ ui_result set(ui_component &c, const std::string &name,
         return UI_ERROR_INVALID_ARGUMENT;
     }
     auto &target = found->second;
-    if (c.changing_property) return UI_ERROR_INVALID_STATE;
+    if (c.changing_property || target.notification != ui_component::Notification::Idle ||
+        components::registry(c.host->owner).is_retiring(value)) return UI_ERROR_INVALID_STATE;
     if (precedence < UI_PRECEDENCE_INHERITED || precedence > UI_PRECEDENCE_ANIMATION ||
         (precedence == UI_PRECEDENCE_INHERITED && (target.metadata.flags & UI_PROPERTY_INHERITS)) ||
         (precedence == UI_PRECEDENCE_ANIMATION && !(target.metadata.flags & UI_PROPERTY_ANIMATABLE))) return UI_ERROR_INVALID_ARGUMENT;
@@ -146,15 +148,18 @@ ui_result set(ui_component &c, const std::string &name,
     const auto* selected = layers.effective();
     BindingValue effective(selected ? *selected : default_property(c, name));
     const bool write_local = !from_binding && !clear && precedence == UI_PRECEDENCE_LOCAL;
-    const bool masked = write_local && layers.values.contains(UI_PRECEDENCE_ANIMATION);
+    const bool masked = !clear && precedence == UI_PRECEDENCE_LOCAL && layers.values.contains(UI_PRECEDENCE_ANIMATION);
     {
         PropertyChangeScope guard(c);
         if (auto status = effective_value(c, target, effective); status != UI_OK) return status;
-        // An animation hides the local layer on screen, but the two-way model
-        // still receives the validated, coerced local candidate.
+        // Extensions reject invalid hidden local values at write time. Declared
+        // component properties validate on reveal, except for two-way writes
+        // which must send the coerced candidate to the source immediately.
         if (masked) {
             const auto link = c.connections.find(name);
-            if (link != c.connections.end() && link->second.mode == UI_BIND_TWO_WAY && link->second.model) {
+            const bool write_source = write_local && link != c.connections.end() &&
+                link->second.mode == UI_BIND_TWO_WAY && link->second.model;
+            if (target.extension || write_source) {
                 if (auto status = effective_value(c, target, copied); status != UI_OK) return status;
             }
         }
@@ -893,6 +898,7 @@ void components::shutdown(ui_node &node) {
     c.destroyed = true;
     c.connections.clear();
     c.events.clear();
+    ReferenceRelease release(registry(node.owner), c.properties.get());
     model_destroyed(*c.properties);
 }
 ui_component::~ui_component() {
@@ -936,45 +942,83 @@ ui_result ui_component_get_state(ui_component *c, void **state) {
     *state = c->state;
     return UI_OK;
 }
-void components::clear_reference(ui_app *app, ui_value_kind kind,
-                                 const void *reference) {
-    CallbackScope scope(app);
-    for (const auto &node : binding_app_nodes(app)) {
-        for (auto& [property, slot] : node->property_slots) {
-            for (auto& [precedence, stored] : slot.values) {
-                if (stored.value.kind == kind && stored.value.command == reference) stored.value.command = nullptr;
-            }
-        }
-        if (node->extended_properties) {
-            for (auto& [name, value] : node->extended_properties->values) {
-                for (auto& [precedence, stored] : value.layers.values) {
-                    if (stored.value.kind == kind && stored.value.command == reference) stored.value.command = nullptr;
+namespace {
+void invalidate_property(ui_component& component, const ui_component::Value& value) {
+    const auto flags = value.metadata.flags;
+    invalidate_layout(*component.host, flags);
+    if (flags & (UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_ARRANGE | UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT))
+        binding_app_dirty(component.host->owner);
+}
+
+ui_result notify_extension(ui_component::Value& value, const ui_binding_value& before) {
+    const auto& callbacks = value.extension->callbacks;
+    auto* host = value.component->host;
+    auto& state = components::registry(host->owner);
+    if (!callbacks.changed || state.shutting_down) return UI_OK;
+    CallbackScope scope(host->owner);
+    PropertyChangeScope notifying(state.notifying_extension);
+    try { callbacks.changed(host, value.id, &before, &value.value, callbacks.context); }
+    catch (...) { return UI_ERROR_INVALID_STATE; }
+    return UI_OK;
+}
+}
+
+void components::clear_reference(ui_app *app, ui_value_kind kind, void *reference) {
+    TreeEditScope scope(*app);
+    auto& state = registry(app);
+    ui_binding_value before{};
+    before.kind = kind;
+    if (kind == UI_VALUE_COMMAND) before.command = static_cast<ui_command*>(reference);
+    else before.model = static_cast<ui_model*>(reference);
+    auto clear = [&](ui_binding_value& value) {
+        if (value.kind != kind || !state.is_retiring(value)) return false;
+        if (kind == UI_VALUE_COMMAND) value.command = nullptr;
+        else value.model = nullptr;
+        return true;
+    };
+    auto clear_layers = [&](properties::Slot& slot) {
+        for (auto& [precedence, stored] : slot.values) clear(stored.value);
+    };
+
+    // Preserve layer precedence. Clear every alias before invoking user code,
+    // including hidden layers and inherited copies on other nodes.
+    auto& nodes = binding_app_nodes(app);
+    const auto count = nodes.size();
+    bool pending = false;
+    for (const auto& node : nodes) {
+        for (auto& [property, slot] : node->property_slots) clear_layers(slot);
+        for (auto* component : {node->extended_properties.get(), node->component.get()}) {
+            if (!component || component->destroyed) continue;
+            for (auto& [name, value] : component->values) {
+                clear_layers(value.layers);
+                if (!clear(value.value)) continue;
+                invalidate_property(*component, value);
+                if (!state.shutting_down && (component->type || value.extension->callbacks.changed)) {
+                    value.notification = ui_component::Notification::PendingRelease;
+                    pending = true;
                 }
-                if (value.value.kind == kind && value.value.command == reference) value.value.command = nullptr;
             }
         }
-        if (!node->component || node->component->destroyed) {
-            continue;
-        }
-        auto &component = *node->component;
-        for (auto &[name, value] : component.values) {
-            for (auto& [precedence, stored] : value.layers.values) {
-                if (stored.value.kind == kind && stored.value.command == reference) stored.value.command = nullptr;
-            }
-            if (value.value.kind != kind || value.value.command != reference) {
-                continue;
-            }
-            value.value.command = nullptr;
-            binding_app_error(app,
-                              ui_model_notify_property_changed(
-                                  component.properties.get(), name.c_str()));
-            if (component.type->changed) {
-                try {
-                    component.type->changed(&component, name.c_str(),
-                                            component.type->context);
-                } catch (...) {
-                    binding_app_error(app, UI_ERROR_INVALID_STATE);
+    }
+    if (!pending) return;
+    // A callback can create nodes and reallocate the vector. Keep no iterators
+    // across calls, and visit only the nodes that existed at the start.
+    for (size_t i = 0; i < count; ++i) {
+        auto* node = nodes[i].get();
+        for (auto* component : {node->extended_properties.get(), node->component.get()}) {
+            if (!component || component->destroyed) continue;
+            for (auto& [name, value] : component->values) {
+                if (value.notification != ui_component::Notification::PendingRelease) continue;
+                if (value.extension) {
+                    binding_app_error(app, notify_extension(value, before));
+                } else {
+                    binding_app_error(app, ui_model_notify_property_changed(component->properties.get(), name.c_str()));
+                    if (component->type->changed) {
+                        try { component->type->changed(component, name.c_str(), component->type->context); }
+                        catch (...) { binding_app_error(app, UI_ERROR_INVALID_STATE); }
+                    }
                 }
+                value.notification = ui_component::Notification::Idle;
             }
         }
     }
@@ -1124,7 +1168,8 @@ ui_result prepare_connection(ui_component& c, const char* name, ui_model* model,
     const auto target = c.values.find(name);
     if (target == c.values.end() || target->second.read_only || !(target->second.metadata.flags & UI_PROPERTY_BINDABLE))
         return UI_ERROR_INVALID_ARGUMENT;
-    if (c.changing_property) return UI_ERROR_INVALID_STATE;
+    if (c.changing_property || target->second.notification != ui_component::Notification::Idle ||
+        (model && components::registry(c.host->owner).retiring == model)) return UI_ERROR_INVALID_STATE;
     if (mode == UI_BIND_DEFAULT) mode = target->second.mode;
     if (mode == UI_BIND_TWO_WAY && !(target->second.metadata.flags & UI_PROPERTY_TWO_WAY)) return UI_ERROR_INVALID_ARGUMENT;
     update.component = &c; update.name = name; update.layers = pending_layers ? *pending_layers : target->second.layers;
@@ -1143,6 +1188,12 @@ ui_result prepare_connection(ui_component& c, const char* name, ui_model* model,
             if ((mode == UI_BIND_TWO_WAY && !source->second.set) || value.value.kind != target->second.value.kind ||
                 (value.value.kind == UI_VALUE_MODEL && value.value.model && value.value.model->owner != c.host->owner) ||
                 (value.value.kind == UI_VALUE_COMMAND && value.value.command && value.value.command->owner != c.host->owner)) return UI_ERROR_INVALID_ARGUMENT;
+            if (components::registry(c.host->owner).is_retiring(value.value)) return UI_ERROR_INVALID_STATE;
+            if (target->second.extension && update.layers.values.contains(UI_PRECEDENCE_ANIMATION)) {
+                PropertyChangeScope guard(c);
+                auto candidate = value;
+                if (auto status = effective_value(c, target->second, candidate); status != UI_OK) return status;
+            }
             update.layers.values.insert_or_assign(UI_PRECEDENCE_LOCAL, std::move(value));
         }
     } else update.layers.values.erase(UI_PRECEDENCE_LOCAL);
@@ -1258,6 +1309,7 @@ static ui_result prepare_inherited(ui_node& node, ui_component& component, std::
         });
         if ((!incoming && previous == layers.values.end()) ||
             (incoming && previous != layers.values.end() && previous->second.equals(*incoming))) continue;
+        if (stored.notification != ui_component::Notification::Idle) return UI_ERROR_INVALID_STATE;
         ContextBindingUpdate update;
         update.component = &component; update.name = property.name; update.layers = layers;
         if (incoming) update.layers.values.insert_or_assign(UI_PRECEDENCE_INHERITED, *incoming);
@@ -1369,24 +1421,34 @@ ui_result PreparedCommit::publish(std::vector<components::ContextBindingUpdate>&
         target.layers = std::move(update.layers);
         std::swap(static_cast<BindingValue&>(target), update.effective);
         if (!equal) {
-            invalidate_layout(*c.host, target.metadata.flags);
-            if (target.metadata.flags & (UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_ARRANGE | UI_PROPERTY_AFFECTS_RENDER | UI_PROPERTY_AFFECTS_INPUT))
-                binding_app_dirty(c.host->owner);
+            invalidate_property(c, target);
+            if (target.extension && target.extension->callbacks.changed)
+                target.notification = ui_component::Notification::Changed;
         }
     }
+    // A Changed callback may update a different property. Keep each changed
+    // extension protected until delivery, including pending descendants.
+    struct ResetNotifications {
+        const std::vector<components::ContextBindingUpdate>& updates;
+        const std::vector<size_t>& changed;
+        ~ResetNotifications() {
+            for (auto index : changed) {
+                const auto& update = updates[index];
+                update.component->values.at(update.name).notification = ui_component::Notification::Idle;
+            }
+        }
+    } reset{updates, changed};
+    ui_result result = UI_OK;
     for (const auto index : changed) {
         const auto& update = updates[index];
         auto* c = update.component;
         const auto& name = update.name;
         if (!c->type) {
-            const auto& value = c->values.at(name);
-            const auto& callbacks = value.extension->callbacks;
-            if (callbacks.changed) {
-                CallbackScope scope(c->host->owner);
-                PropertyChangeScope guard(*c);
-                try { callbacks.changed(c->host, value.id, &update.effective.value, &value.value, callbacks.context); }
-                catch (...) { return UI_ERROR_INVALID_STATE; }
-            }
+            auto& value = c->values.at(name);
+            // The whole batch is already visible. A failing listener cannot
+            // roll it back or suppress the other extension notifications.
+            const auto status = notify_extension(value, update.effective.value);
+            if (result == UI_OK) result = status;
             continue;
         }
         if (auto status = ui_model_notify_property_changed(c->properties.get(), name.c_str()); status != UI_OK) return status;
@@ -1396,7 +1458,7 @@ ui_result PreparedCommit::publish(std::vector<components::ContextBindingUpdate>&
             catch (...) { return UI_ERROR_INVALID_STATE; }
         }
     }
-    return UI_OK;
+    return result;
 }
 } // namespace
 

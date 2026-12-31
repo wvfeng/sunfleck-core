@@ -70,6 +70,7 @@ ui_result read(ui_model& model, const ui_model::Property& property, Value& value
     code = "getter_failed";
     if (result != UI_OK) { return result; }
     code = value.value.kind != property.kind ? "type_mismatch" : "invalid_source_value";
+    if (components::registry(model.owner).is_retiring(value.value)) return UI_ERROR_INVALID_STATE;
     return binding_copy_value(value.value, value, property.kind);
 }
 bool text_target(const ui_node& node)
@@ -833,6 +834,7 @@ namespace {
 ui_result collection_access(ui_model* model, bool edit) {
     if (!model) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
+    if (components::registry(model->owner).retiring == model) return UI_ERROR_INVALID_STATE;
     if (!model->collection || (edit && (model->collection->read_only || model->notifying || model->callbacks ||
         model->collection->moving_current))) return UI_ERROR_INVALID_STATE;
     return UI_OK;
@@ -985,6 +987,7 @@ ui_result ui_collection_move_current_to_previous(ui_model* model,int* on_item)
 ui_result ui_model_enable_text_collection(ui_model* model) {
     if (!model) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = binding_app_check(model->owner); status != UI_OK) return status;
+    if (components::registry(model->owner).retiring == model) return UI_ERROR_INVALID_STATE;
     if (model->collection) return UI_OK;
     if (model->notifying || model->callbacks || model->properties.contains("Count") || model->properties.contains("Revision")) return UI_ERROR_INVALID_STATE;
     try {
@@ -1248,6 +1251,7 @@ ui_result ui_collection_splice_models(ui_model* model, uint32_t index, uint32_t 
             (void)utf8_text::decode(inserted[i]);
             auto* context = contexts ? contexts[i] : nullptr;
             if (context && context->owner != model->owner) return UI_ERROR_INVALID_ARGUMENT;
+            if (context && components::registry(model->owner).retiring == context) return UI_ERROR_INVALID_STATE;
             added.push_back({collection.next_identity+i,inserted[i],context});
         }
         std::set<std::string> changes{"Revision"};
@@ -1293,6 +1297,7 @@ ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* en
             const auto index = entry.previous_index;
             if (index == UINT32_MAX) {
                 if (!entry.label || (entry.model && entry.model->owner != model->owner)) return UI_ERROR_INVALID_ARGUMENT;
+                if (entry.model && components::registry(model->owner).retiring == entry.model) return UI_ERROR_INVALID_STATE;
                 if (identity == UINT64_MAX) return UI_ERROR_INVALID_STATE;
                 (void)utf8_text::decode(entry.label);
                 items.push_back({identity++,entry.label,entry.model});
@@ -2202,6 +2207,7 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
     };
     if (!model) { return fail(UI_ERROR_INVALID_ARGUMENT, "model_missing", "Binding requires an explicit model"); }
     if (model->owner != node->owner) { return fail(UI_ERROR_INVALID_ARGUMENT, "model_owner", "Binding model belongs to another App"); }
+    if (components::registry(node->owner).retiring == model) { return fail(UI_ERROR_INVALID_STATE, "model_busy", "Binding model is being destroyed"); }
     if (model->notifying || model->callbacks) { return fail(UI_ERROR_INVALID_STATE, "model_busy", "Binding model is executing a callback"); }
     const char* validation = nullptr;
     if (const auto status = binding_validate(*node, *options, &validation); status != UI_OK) { return fail(status, "invalid_binding", validation); }
@@ -2350,6 +2356,7 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
     }
     if (auto status = prepare_data_context(node,model,updates.data_matches); status != UI_OK) return status;
     auto layout = node.layout;
+    double minimum = node.minimum, maximum = node.maximum;
     std::optional<ui_model*> prepared_items;
     for (const auto& declaration : node.declared_bindings) {
         if (declaration.property == UI_PROPERTY_DATA_CONTEXT) continue;
@@ -2379,6 +2386,18 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
         // selection must use the staged list, including for OneTime bindings.
         if (declaration.property == UI_PROPERTY_ITEMS_SOURCE)
             prepared_items = source && !update.clear ? update.value.value.model : nullptr;
+        // Each individual write was validated against the old range. Check
+        // the new values together, in commit order, before publishing any
+        // inherited properties or switching subscriptions.
+        if (source && !update.clear && devtools::range_control(node.kind) &&
+            (declaration.property == UI_PROPERTY_MINIMUM || declaration.property == UI_PROPERTY_MAXIMUM ||
+             declaration.property == UI_PROPERTY_VALUE)) {
+            const auto& next = update.value.value;
+            const auto number = next.kind == UI_VALUE_DOUBLE ? next.number : double(next.integer);
+            if (declaration.property == UI_PROPERTY_MINIMUM) minimum = number;
+            else if (declaration.property == UI_PROPERTY_MAXIMUM) maximum = number;
+            if (number < minimum || number > maximum) return UI_ERROR_INVALID_ARGUMENT;
+        }
         if (visual_layout::property(declaration.property)) {
             ui_property_descriptor descriptor{};
             descriptor.struct_size = sizeof(descriptor); descriptor.version = 1;
@@ -2851,6 +2870,7 @@ ui_result ui_node_bind_priority_options(ui_node* node,ui_model* model,const ui_p
         bool mixed=false;
         for (uint32_t i=0;i<options->count;++i) {
             if (source(i) && source(i)->owner!=node->owner) return UI_ERROR_INVALID_ARGUMENT;
+            if (source(i) && components::registry(node->owner).retiring == source(i)) return UI_ERROR_INVALID_STATE;
             if (source(i)!=common) mixed=true;
         }
         std::shared_ptr<ui_model> bridge;
@@ -3411,6 +3431,7 @@ ui_result ui_model_add_command(ui_model* model, const char* path, ui_command* co
 {
     if (!model || !command || command->owner != model->owner) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(model->owner); status != UI_OK) { return status; }
+    if (components::registry(model->owner).retiring == command) return UI_ERROR_INVALID_STATE;
     try {
         auto adapter = std::make_unique<ui_model::Adapter>();
         adapter->command = command;

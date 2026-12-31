@@ -525,6 +525,8 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
 }
 namespace {
 ui_result validate_value(ui_node& node, ui_property property, const ui_binding_value& value, std::wstring* decoded = nullptr) {
+    if ((value.kind == UI_VALUE_COMMAND || value.kind == UI_VALUE_MODEL) &&
+        components::registry(node.owner).is_retiring(value)) return UI_ERROR_INVALID_STATE;
     if (text_format::property(property)) {
         if (!text_format::valid(property,value)) return UI_ERROR_INVALID_ARGUMENT;
         if (property == UI_PROPERTY_FONT_FAMILY) (void)utf8_text::decode(value.string);

@@ -65,8 +65,16 @@ app.AddPropertyOwner(units, NodeKind.TextBox, new PropertyMetadata<int>(2));
 
 属性使用组件值系统支持的类型。先确定优先级，再对有效候选值执行 `Coerce` 和 `Validate`。上例写入 18 后基础值为 18，有效值为 10。校验拒绝时保留旧值。有效值变化才触发 `Changed`。默认标志允许绑定和双向写回，默认模式为单向。显式指定 `Effects` 时请保留需要的标志。继承使用 `PropertyEffects.Inherits`。
 
+### 变化通知和引用释放
+
+- 更新继承属性时，先提交整批有效值，再同步调用 `Changed`。可以在回调中更新同一节点的其他属性。回写当前属性、形成 `A → B → A` 循环或改写本批等待通知的属性会返回 `InvalidState`。请让 `Coerce` 和 `Validate` 保持只读。
+- 通过应用注册的扩展属性在动画覆盖期间，写入或绑定的本地候选值仍须通过校验。拒绝时保留原基础值、动画和绑定。更新基础值而有效值不变时，不触发 `Changed`。组件类型声明的属性沿用原有规则，默认在动画结束、基础值重新生效时校验，双向写回则在提交给源之前校验。
+- 释放 `Command` 或 `PropertyModel` 会清空引用它的各层值，保留原优先级。显式空值仍会遮住低优先级值。受影响的有效值各通知一次，回调可比较旧对象身份，新值为 `null`。不要保留或重新使用正在释放的原生句柄。
+- C# 中，释放回调抛出异常时会先完成其余通知和清理，再由最外层 `Dispose()` 传回首个异常。重复释放同一对象无操作。应用关闭期间跳过扩展属性的 `Changed`。
+
 ## 自定义路由事件
 
+- 从模板内部部件发出的事件经组件宿主传播，`Source` 保留原部件。通过 `ContentPresenter` 投影的页面内容走逻辑宿主，跳过模板内部面板和占位节点。
 - 同一应用中用相同名称注册会得到相同事件。自定义组件已声明的事件可用 `component.GetRoutedEvent("Saved")` 启用路由，本地订阅先执行。
 - `RaiseEvent` 同步沿逻辑树分发。`Preview` 从根到源，`Direct` 只在源执行，`Bubble` 从源到根。`AddHandler` 默认监听冒泡。参数中的 `Source` 是源节点，回调的第一个参数是当前监听节点，`Value` 可携带组件值。
 - 同节点同阶段先调用 `app.RegisterClassHandler(NodeKind.Button, saved, EventPhase.Direct, handler)` 注册的类型处理器，再调用实例处理器。`Handled = true` 跳过后续普通处理器，`handledEventsToo: true` 可以继续观察。`RaiseEvent` 返回最终处理状态。

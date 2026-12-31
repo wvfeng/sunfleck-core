@@ -214,6 +214,10 @@ public sealed partial class App
         Native.PropertyValue* after, nint context)
     {
         var state = PropertyCallbacks.From(context);
+        if (state.Owner.disposing)
+        {
+            return;
+        }
         state.Owner.EnterBindingCallback();
         try
         {

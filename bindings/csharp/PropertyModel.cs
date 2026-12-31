@@ -647,12 +647,8 @@ public sealed partial class PropertyModel : IDisposable
         {
             return;
         }
-        if (!App.IsDisposed)
-        {
-            SunfleckException.Check(Native.DestroyModel(Handle));
-        }
-        App.RemovePropertyModel(handle);
-        handle = 0;
+        using var cleanup = new App.ReferenceCleanup(App);
+        App.RemovePropertyModel(cleanup.Destroy(ref handle, Native.DestroyModel));
         DetachValidation();
         DetachTextCollection();
         observedRows?.Dispose();

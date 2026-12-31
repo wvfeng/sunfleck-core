@@ -83,6 +83,75 @@ static void inherited()
     CHECK(label.text() == title && status.text() == "left");
 }
 
+static void rejected_range_move()
+{
+    int changes = 0;
+    App app(UI_SOFTWARE,true);
+    ui_binding_value value{};
+    value.kind = UI_VALUE_INT;
+    auto metadata = propertyMetadata(value,UI_PROPERTY_INHERITS);
+    auto level = app.registerAttachedProperty("Section","Level",metadata);
+    metadata.context = &changes;
+    metadata.changed = [](ui_node*,ui_property_id,const ui_binding_value*,const ui_binding_value*,void* context) {
+        ++*static_cast<int*>(context);
+    };
+    app.overridePropertyMetadata(level,"Slider",metadata);
+    PropertyModel first(app), second(app);
+    double minimum = 80, current = 10, original = 0;
+    first.property("Lo",[]{ return 0.; });
+    first.property("Hi",[]{ return 100.; });
+    first.property("Current",[&]{ return original; });
+    second.property("Lo",[&]{ return minimum; });
+    second.property("Hi",[]{ return 20.; });
+    second.property("Current",[&]{ return current; });
+    auto left = app.createNode(UI_GRID), right = app.createNode(UI_GRID);
+    left.setDataContext(first.nativeHandle());
+    right.setDataContext(second.nativeHandle());
+    value.integer = 1; left.setPropertyValue(level,value);
+    value.integer = 2; right.setPropertyValue(level,value);
+    auto slider = app.createNode(UI_SLIDER);
+    left.append(slider);
+    slider.bindContext(UI_PROPERTY_MINIMUM,"Lo",UI_BIND_ONE_WAY);
+    slider.bindContext(UI_PROPERTY_MAXIMUM,"Hi",UI_BIND_ONE_WAY);
+    slider.bindContext(UI_PROPERTY_VALUE,"Current",UI_BIND_ONE_WAY);
+    changes = 0;
+    auto unchanged = [&] {
+        CHECK(slider.parent(UI_LOGICAL_TREE).nativeHandle() == left.nativeHandle());
+        CHECK(left.childCount(UI_LOGICAL_TREE) == 1 && right.childCount(UI_LOGICAL_TREE) == 0);
+        CHECK(slider.dataContext() == first.nativeHandle());
+        CHECK(slider.propertyValue(UI_PROPERTY_MINIMUM).number == 0);
+        CHECK(slider.propertyValue(UI_PROPERTY_MAXIMUM).number == 100);
+        CHECK(slider.propertyValue(UI_PROPERTY_VALUE).number == 0);
+        CHECK(slider.propertySource(level) == UI_PROPERTY_SOURCE_INHERITED);
+        CHECK(slider.propertyValue(level).integer == 1 && slider.basePropertyValue(level).integer == 1);
+        CHECK(changes == 0);
+    };
+    unchanged();
+    // Each proposed bound fits the old range, but the pair is invalid.
+    CHECK(ui_node_move_to(slider.nativeHandle(),right.nativeHandle(),0) == UI_ERROR_INVALID_ARGUMENT);
+    unchanged();
+    minimum = 5;
+    second.notify("Lo");
+    unchanged();
+    // The proposed value fits only the old range.
+    current = 25;
+    CHECK(ui_node_move_to(slider.nativeHandle(),right.nativeHandle(),0) == UI_ERROR_INVALID_ARGUMENT);
+    unchanged();
+    // Both the original model and inherited property must still propagate.
+    original = 7;
+    first.notify("Current");
+    value.integer = 3; left.setPropertyValue(level,value);
+    CHECK(slider.propertyValue(UI_PROPERTY_VALUE).number == 7);
+    CHECK(slider.propertyValue(level).integer == 3 && changes == 1);
+    current = 10;
+    slider.moveTo(right);
+    CHECK(slider.dataContext() == second.nativeHandle());
+    CHECK(slider.propertyValue(UI_PROPERTY_MINIMUM).number == 5);
+    CHECK(slider.propertyValue(UI_PROPERTY_MAXIMUM).number == 20);
+    CHECK(slider.propertyValue(UI_PROPERTY_VALUE).number == 10);
+    CHECK(slider.propertyValue(level).integer == 2 && changes == 2);
+}
+
 static void live_input()
 {
     App app(UI_SOFTWARE,true);
@@ -227,6 +296,7 @@ int main() try
 {
     structure();
     inherited();
+    rejected_range_move();
     live_input();
     selectors();
     page_lifecycle();

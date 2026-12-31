@@ -13,6 +13,7 @@ public sealed partial class App : IDisposable
     private nint handle;
     private GCHandle lifetime;
     private int callbackDepth;
+    private int cleanupDepth;
     private ExceptionDispatchInfo? callbackError;
     private readonly Dictionary<nint, PropertyModel> propertyModels = [];
     internal Action<PropertyModel, string, object?>? CaptureProposal;
@@ -108,6 +109,63 @@ public sealed partial class App : IDisposable
             ThrowCallbackError();
         }
         SunfleckException.Check(result);
+    }
+
+    // Releasing a model can also release its child adapters and commands.
+    // Report callback errors only after the outermost cleanup has finished.
+    internal readonly struct ReferenceCleanup : IDisposable
+    {
+        private readonly App app;
+        private readonly ExceptionDispatchInfo? pending;
+
+        internal ReferenceCleanup(App app)
+        {
+            this.app = app;
+            if (app.IsDisposed) { return; }
+            app.CheckThread();
+            ++app.cleanupDepth;
+            if (!app.disposing && app.cleanupDepth == 1)
+            {
+                // Leave any earlier asynchronous error for its original caller.
+                pending = app.callbackError;
+                app.callbackError = null;
+            }
+            app.EnterBindingCallback();
+        }
+
+        // Keep the wrapper in its lookup table for Changed's old value, but
+        // make the handle unavailable to setters and recursive Dispose calls.
+        internal nint Destroy(ref nint reference, Func<nint, Result> destroy)
+        {
+            var current = reference;
+            reference = 0;
+            if (!app.IsDisposed)
+            {
+                try
+                {
+                    SunfleckException.Check(destroy(current));
+                }
+                catch
+                {
+                    reference = current;
+                    throw;
+                }
+            }
+            return current;
+        }
+
+        public void Dispose()
+        {
+            if (app.IsDisposed) { return; }
+            app.ExitBindingCallback();
+            --app.cleanupDepth;
+            if (!app.disposing && app.cleanupDepth == 0)
+            {
+                var error = app.callbackError;
+                app.callbackError = pending;
+                error?.Throw();
+            }
+        }
     }
 
     public App(Renderer renderer = Renderer.Auto, bool headless = false)
@@ -257,12 +315,10 @@ public sealed partial class App : IDisposable
 
     internal void RemoveCommand(nint command)
     {
-        _ = Handle;
-        SunfleckException.Check(Native.DestroyCommand(command));
+        componentCommands.Remove(command);
         commands.Remove(command);
         if (browserCommands.Remove(command, out var browserState)) { browserState.Free(); }
-        if (asyncCommands.TryGetValue(command, out var state) && state is IDisposable disposable) { disposable.Dispose(); }
-        asyncCommands.Remove(command);
+        if (asyncCommands.Remove(command, out var state) && state is IDisposable disposable) { disposable.Dispose(); }
     }
     internal Command RegisterAsyncCommand(in Native.AsyncCommandOptions options, object state)
     {

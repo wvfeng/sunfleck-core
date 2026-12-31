@@ -1,6 +1,7 @@
 #include <sunfleck/property_model.hpp>
 #include <sunfleck/components.hpp>
 #include <cstdio>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -220,6 +221,203 @@ static void coercedWriteback() {
     CHECK(count == 10 && writes == 3 && button.propertyValue(units).integer == 7);
     button.clearPropertyLayer(units, UI_PRECEDENCE_ANIMATION);
     CHECK(button.propertyValue(units).integer == 10 && writes == 3);
+
+    auto unbound = app.createNode(UI_BUTTON);
+    unbound.setPropertyValue(units, number(5));
+    unbound.setPropertyLayer(units, UI_PRECEDENCE_ANIMATION, number(7));
+    CHECK(ui_node_set_registered_property(unbound.nativeHandle(), units.id, UI_PRECEDENCE_LOCAL, &bad) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(unbound.propertyValue(units).integer == 7 && unbound.basePropertyValue(units).integer == 5);
+    button.setPropertyLayer(units, UI_PRECEDENCE_ANIMATION, number(7));
+    count = -2;
+    const ui_registered_binding_options options{sizeof(options), 1, units.id, "Count", UI_BIND_ONE_WAY, UI_UPDATE_PROPERTY_CHANGED, nullptr};
+    CHECK(ui_node_bind_registered_property(unbound.nativeHandle(), source.nativeHandle(), &options) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(ui_model_notify_property_changed(source.nativeHandle(), "Count") == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(unbound.basePropertyValue(units).integer == 5 && button.basePropertyValue(units).integer == 10);
+    count = 6;
+    source.notify("Count");
+    CHECK(button.basePropertyValue(units).integer == 6 && button.propertyValue(units).integer == 7);
+    button.clearPropertyLayer(units, UI_PRECEDENCE_ANIMATION);
+    CHECK(button.propertyValue(units).integer == 6);
+    unbound.clearPropertyLayer(units, UI_PRECEDENCE_ANIMATION);
+    CHECK(unbound.propertyValue(units).integer == 5);
+}
+
+static void changedDependencies() {
+    struct Changes {
+        ui_property_id first, second;
+        ui_result same = UI_OK, nested = UI_ERROR_INVALID_STATE, cycle = UI_OK;
+        int calls = 0;
+    } changes{};
+    App app(UI_SOFTWARE, true);
+    auto button = app.createNode(UI_BUTTON);
+    auto metadata = propertyMetadata(number(0));
+    metadata.context = &changes;
+    metadata.changed = [](ui_node* node, ui_property_id id, const ui_binding_value*, const ui_binding_value* value, void* context) {
+        auto& state = *static_cast<Changes*>(context);
+        ++state.calls;
+        auto write = [&](ui_property_id target, ui_binding_value next) {
+            return ui_node_set_registered_property(node, target, UI_PRECEDENCE_LOCAL, &next);
+        };
+        if (id == state.first && value->integer == 1) {
+            state.same = write(state.first, number(3));
+            state.nested = write(state.second, number(2));
+        } else if (id == state.second) {
+            state.cycle = write(state.first, number(4));
+        }
+    };
+    auto first = app.registerProperty("Button", "First", metadata);
+    auto second = app.registerProperty("Button", "Second", metadata);
+    changes.first = first.id;
+    changes.second = second.id;
+    button.setPropertyValue(first, number(1));
+    CHECK(changes.nested == UI_OK && changes.same == UI_ERROR_INVALID_STATE && changes.cycle == UI_ERROR_INVALID_STATE);
+    CHECK(changes.calls == 2 && button.propertyValue(first).integer == 1 && button.propertyValue(second).integer == 2);
+    button.setPropertyValue(first, number(5));
+    CHECK(changes.calls == 3 && button.propertyValue(first).integer == 5);
+}
+
+static void inheritedNotifications() {
+    struct Changes {
+        ui_node* root;
+        ui_node* child;
+        ui_result pending = UI_OK;
+        int calls = 0;
+    } changes{};
+    App app(UI_SOFTWARE, true);
+    auto root = app.createNode(UI_GRID), child = app.createNode(UI_BUTTON);
+    root.append(child);
+    changes.root = root.nativeHandle();
+    changes.child = child.nativeHandle();
+    auto metadata = propertyMetadata(number(0), UI_PROPERTY_INHERITS);
+    metadata.context = &changes;
+    metadata.changed = [](ui_node* node, ui_property_id id, const ui_binding_value*, const ui_binding_value* after, void* context) {
+        auto& state = *static_cast<Changes*>(context);
+        ++state.calls;
+        if (node == state.root && after->integer == 1) {
+            auto next = number(9);
+            state.pending = ui_node_set_registered_property(state.child, id, UI_PRECEDENCE_LOCAL, &next);
+            throw std::runtime_error("listener failed");
+        }
+    };
+    auto level = app.registerAttachedProperty("Scope", "Level", metadata);
+    auto one = number(1);
+    CHECK(ui_node_set_registered_property(changes.root, level.id, UI_PRECEDENCE_LOCAL, &one) == UI_ERROR_INVALID_STATE);
+    CHECK(changes.pending == UI_ERROR_INVALID_STATE && changes.calls == 2);
+    CHECK(root.propertyValue(level).integer == 1 && child.propertyValue(level).integer == 1);
+    root.setPropertyValue(level, number(2));
+    CHECK(changes.calls == 4 && child.propertyValue(level).integer == 2);
+}
+
+static const void* referenceOf(const ui_binding_value& value) {
+    return value.kind == UI_VALUE_COMMAND ? static_cast<const void*>(value.command) : value.model;
+}
+
+static void retiredReferences(ui_value_kind kind) {
+    struct Changes {
+        ui_node *parent, *child, *other;
+        ui_property_id property, copy;
+        ui_model* collection;
+        const ui_binding_value* retiring = nullptr;
+        int direct = 0, inherited = 0;
+        bool valid = true;
+    } changes{};
+    App app(UI_SOFTWARE, true);
+    auto parent = app.createNode(UI_GRID), child = app.createNode(UI_BUTTON), other = app.createNode(UI_LABEL);
+    parent.append(child);
+    ui_binding_value empty{};
+    empty.kind = kind;
+    if (kind == UI_VALUE_COMMAND) empty.command = nullptr;
+    else empty.model = nullptr;
+    auto value = empty;
+    if (kind == UI_VALUE_COMMAND) {
+        CHECK(ui_command_create(app.nativeHandle(), [](ui_node*, void*) {}, nullptr, &value.command) == UI_OK);
+    } else {
+        CHECK(ui_model_create(app.nativeHandle(), &value.model) == UI_OK);
+    }
+    PropertyModel collection(app);
+    CHECK(ui_model_enable_text_collection(collection.nativeHandle()) == UI_OK);
+    auto copy = app.registerAttachedProperty("Scope", "Copy", propertyMetadata(empty));
+    auto metadata = propertyMetadata(empty, UI_PROPERTY_INHERITS);
+    metadata.context = &changes;
+    metadata.changed = [](ui_node* node, ui_property_id id, const ui_binding_value* before, const ui_binding_value* after, void* context) {
+        auto& state = *static_cast<Changes*>(context);
+        if (!state.retiring) return;
+        if (node == state.parent) ++state.direct;
+        else if (node == state.child) ++state.inherited;
+        else state.valid = false;
+        if (id != state.property || before->kind != state.retiring->kind || after->kind != before->kind ||
+            referenceOf(*before) != referenceOf(*state.retiring) || referenceOf(*after)) state.valid = false;
+        // Even the first callback must see the entire inherited chain cleared.
+        for (auto* target : {state.parent, state.child}) {
+            ui_binding_value current{};
+            if (ui_node_get_registered_property(target, id, &current) != UI_OK || referenceOf(current)) state.valid = false;
+        }
+        if (ui_node_set_registered_property(state.other, state.copy, UI_PRECEDENCE_LOCAL, before) != UI_ERROR_INVALID_STATE)
+            state.valid = false;
+        if (before->kind == UI_VALUE_MODEL) {
+            const ui_collection_entry row{UINT32_MAX, "old", before->model};
+            if (ui_node_set_data_context(state.other, before->model) != UI_ERROR_INVALID_STATE ||
+                ui_collection_splice_models(state.collection, 0, 0, &row.label, &row.model, 1) != UI_ERROR_INVALID_STATE ||
+                ui_collection_reconcile(state.collection, &row, 1) != UI_ERROR_INVALID_STATE ||
+                ui_model_enable_text_collection(before->model) != UI_ERROR_INVALID_STATE) state.valid = false;
+        } else if (ui_node_bind_command(state.child, before->command) != UI_ERROR_INVALID_STATE ||
+                   ui_node_set_command_binding(state.child, "Old", before->command) != UI_ERROR_INVALID_STATE ||
+                   ui_model_add_command(state.collection, "Old", before->command) != UI_ERROR_INVALID_STATE) {
+            state.valid = false;
+        }
+    };
+    auto property = app.registerAttachedProperty("Scope", "Reference", metadata);
+    const ui_value_precedence layers[] = {UI_PRECEDENCE_THEME, UI_PRECEDENCE_STYLE, UI_PRECEDENCE_TRIGGER,
+                                          UI_PRECEDENCE_TEMPLATE, UI_PRECEDENCE_LOCAL};
+    for (auto layer : layers) parent.setPropertyLayer(property, layer, value);
+    CHECK(child.propertySource(property) == UI_PROPERTY_SOURCE_INHERITED && referenceOf(child.propertyValue(property)) == referenceOf(value));
+    other.setPropertyLayer(property, UI_PRECEDENCE_STYLE, value);
+    other.setPropertyValue(property, empty);
+    CHECK(!referenceOf(other.propertyValue(property)) && !referenceOf(other.propertyValue(copy)));
+
+    changes = {parent.nativeHandle(), child.nativeHandle(), other.nativeHandle(), property.id, copy.id, collection.nativeHandle(), &value};
+    CHECK((kind == UI_VALUE_COMMAND ? ui_command_destroy(value.command) : ui_model_destroy(value.model)) == UI_OK);
+    changes.retiring = nullptr;
+    CHECK(changes.valid && changes.direct == 1 && changes.inherited == 1);
+    CHECK(!referenceOf(child.propertyValue(property)) && !referenceOf(child.basePropertyValue(property)));
+    CHECK(!referenceOf(other.propertyValue(copy)));
+    other.clearProperty(property);
+    CHECK(!referenceOf(other.propertyValue(property)));
+    for (auto it = std::rbegin(layers); it != std::rend(layers); ++it) {
+        CHECK(!referenceOf(parent.propertyValue(property)) && !referenceOf(parent.basePropertyValue(property)));
+        parent.clearPropertyLayer(property, *it);
+    }
+    CHECK(!referenceOf(parent.propertyValue(property)) && !referenceOf(child.propertyValue(property)));
+}
+
+static void releaseDuringContextDetach() {
+    struct Changes {
+        ui_model* source = nullptr;
+        ui_result deferred = UI_OK, rebound = UI_OK;
+        int calls = 0;
+    } changes{};
+    App app(UI_SOFTWARE, true);
+    auto button = app.createNode(UI_BUTTON);
+    CHECK(ui_model_create(app.nativeHandle(), &changes.source) == UI_OK);
+    const ui_model_property count{sizeof(count), 1, "Count", UI_VALUE_INT,
+        [](void*, ui_binding_value* result) { *result = number(4); return UI_OK; }, nullptr, nullptr};
+    CHECK(ui_model_add_property(changes.source, &count) == UI_OK);
+    auto metadata = propertyMetadata(number(0), UI_PROPERTY_BINDABLE);
+    metadata.context = &changes;
+    metadata.changed = [](ui_node* node, ui_property_id, const ui_binding_value*, const ui_binding_value* after, void* context) {
+        auto& state = *static_cast<Changes*>(context);
+        if (after->integer != 0) return;
+        ++state.calls;
+        state.deferred = ui_model_release_when_idle(state.source, [](void*) {}, nullptr);
+        state.rebound = ui_node_set_data_context(node, state.source);
+    };
+    auto level = app.registerProperty("Button", "Count", metadata);
+    button.setDataContext(changes.source);
+    button.bindContext(level, "Count", UI_BIND_ONE_WAY);
+    CHECK(button.propertyValue(level).integer == 4);
+    CHECK(ui_model_destroy(changes.source) == UI_OK);
+    CHECK(changes.calls == 1 && changes.deferred == UI_ERROR_INVALID_STATE && changes.rebound == UI_ERROR_INVALID_STATE);
+    CHECK(!button.dataContext() && button.propertyValue(level).integer == 0);
 }
 
 static void lazyDependencies() {
@@ -309,6 +507,11 @@ int main() try {
     inherited();
     inheritedBeforeFirstRead();
     coercedWriteback();
+    changedDependencies();
+    inheritedNotifications();
+    retiredReferences(UI_VALUE_COMMAND);
+    retiredReferences(UI_VALUE_MODEL);
+    releaseDuringContextDetach();
     lazyDependencies();
     refresh();
     return 0;

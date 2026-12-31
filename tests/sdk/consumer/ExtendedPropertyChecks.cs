@@ -5,6 +5,7 @@ internal static class ExtendedPropertyChecks
 {
     public static void Run()
     {
+        int shutdownChanges = 0;
         using (var app = new App(Renderer.Software, headless: true))
         {
             const PropertyEffects flags = PropertyEffects.Bindable | PropertyEffects.Inherits;
@@ -70,6 +71,205 @@ internal static class ExtendedPropertyChecks
                     throw new Exception("Two-way writeback failed.");
                 }
             }
+
+            CheckChangedWrites(app, button.Node);
+            CheckDisposal(app, app.CreateCommand(_ => { }));
+            CheckDisposal(app, app.CreatePropertyModel());
+            CheckPostedChange(app);
+
+            var pending = app.RegisterProperty(NodeKind.Button, "Pending", new PropertyMetadata<PropertyModel?>(null,
+                Changed: (_, _, after) =>
+                {
+                    if (after is null)
+                    {
+                        ++shutdownChanges;
+                    }
+                }));
+            button.SetValue(pending, app.CreatePropertyModel());
+        }
+        if (shutdownChanges != 0)
+        {
+            throw new Exception("App shutdown published a property change.");
+        }
+    }
+
+    private static void CheckChangedWrites(App app, Node button)
+    {
+        RegisteredProperty<int> first = default;
+        int blocked = 0;
+        var second = app.RegisterProperty(NodeKind.Button, "Second", new PropertyMetadata<int>(0,
+            Changed: (node, _, _) =>
+            {
+                try
+                {
+                    node.SetProperty(first, 5);
+                    throw new Exception("A circular property write was accepted.");
+                }
+                catch (SunfleckException error) when (error.Result == Result.InvalidState)
+                {
+                    ++blocked;
+                }
+            }));
+        first = app.RegisterProperty(NodeKind.Button, "First", new PropertyMetadata<int>(0, PropertyEffects.Animatable,
+            Validate: (_, value) => value >= 0, Changed: (node, _, value) => node.SetProperty(second, value + 1)));
+        button.SetProperty(first, 3);
+        button.SetPropertyLayer(first, ValuePrecedence.Animation, 7);
+        try
+        {
+            button.SetProperty(first, -1);
+            throw new Exception("Animation masked an invalid local write.");
+        }
+        catch (SunfleckException error) when (error.Result == Result.InvalidArgument)
+        {
+            if (button.GetProperty(first) != 7 || button.GetBaseProperty(first) != 3 ||
+                button.GetProperty(second) != 8 || blocked != 2)
+            {
+                throw new Exception("A rejected write changed the animation, base value or dependent property.");
+            }
+        }
+        button.ClearPropertyLayer(first, ValuePrecedence.Animation);
+        if (button.GetProperty(first) != 3 || button.GetProperty(second) != 4 || blocked != 3)
+        {
+            throw new Exception("A Changed callback could not update another property on the same node.");
+        }
+    }
+
+    private static void CheckPostedChange(App app)
+    {
+        var child = new Button(app);
+        var panel = new StackPanel(app) { Children = { child } };
+        using var original = app.CreatePropertyModel();
+        using var replacement = app.CreatePropertyModel();
+        var failure = new ApplicationException("posted release");
+        bool blocked = false, inherited = false, caught = false;
+        var property = app.RegisterAttachedProperty("Section", "Posted",
+            new PropertyMetadata<PropertyModel?>(null, PropertyEffects.Inherits, Changed: (node, before, after) =>
+            {
+                if (ReferenceEquals(before, original) && ReferenceEquals(after, replacement))
+                {
+                    if (node.DebugId == panel.Node.DebugId)
+                    {
+                        try
+                        {
+                            original.Dispose();
+                        }
+                        catch (SunfleckException error) when (error.Result == Result.InvalidState)
+                        {
+                            blocked = true;
+                        }
+                    }
+                    else if (node.DebugId == child.Node.DebugId)
+                    {
+                        inherited = true;
+                    }
+                }
+                if (ReferenceEquals(before, replacement) && after is null && node.DebugId == panel.Node.DebugId)
+                {
+                    throw failure;
+                }
+            }));
+        panel.SetValue(property, original);
+        app.SetRoot(panel.Node);
+        app.OpenWindow();
+        app.Post(() =>
+        {
+            panel.SetValue(property, replacement);
+            // A rejected disposal must restore the original handle.
+            var probe = new Button(app);
+            probe.SetValue(property, original);
+            original.Dispose();
+            if (probe.GetValue(property) is not null)
+            {
+                throw new Exception("Retrying model release left an old reference.");
+            }
+            try
+            {
+                replacement.Dispose();
+            }
+            catch (ApplicationException error) when (ReferenceEquals(error, failure))
+            {
+                caught = true;
+            }
+        });
+        app.Poll();
+        if (!blocked || !inherited || !caught || child.GetValue(property) is not null)
+        {
+            throw new Exception("A posted change lost the old value or the release exception.");
+        }
+    }
+
+    private static void CheckDisposal<T>(App app, T value) where T : class, IDisposable
+    {
+        var button = new Button(app);
+        var hidden = new Button(app);
+        var child = new Button(app);
+        var panel = new StackPanel(app) { Children = { child } };
+        var name = typeof(T).Name;
+        var sink = app.RegisterProperty(NodeKind.Button, name + "Sink", new PropertyMetadata<T?>(null));
+        var failure = new ApplicationException(name + " cleanup");
+        var changes = new List<(ulong Id, T? Before, T? After)>();
+        bool disposing = false;
+
+        void RejectReuse()
+        {
+            try
+            {
+                button.SetValue(sink, value);
+                throw new Exception($"A disposed {name} was accepted by another property.");
+            }
+            catch (ObjectDisposedException)
+            {
+                // The managed identity remains available for comparison only.
+            }
+        }
+
+        void Changed(Node node, T? before, T? after)
+        {
+            if (!disposing)
+            {
+                return;
+            }
+            changes.Add((node.DebugId, before, after));
+            if (changes.Count == 1)
+            {
+                RejectReuse();
+                value.Dispose();
+                throw failure;
+            }
+        }
+
+        var local = app.RegisterProperty(NodeKind.Button, name + "Target", new PropertyMetadata<T?>(null, Changed: Changed));
+        var shared = app.RegisterAttachedProperty("Section", name + "Target",
+            new PropertyMetadata<T?>(null, PropertyEffects.Inherits, Changed: Changed));
+        button.SetValue(local, value);
+        hidden.Node.SetPropertyLayer(local, ValuePrecedence.Style, value);
+        hidden.SetValue(local, null);
+        panel.SetValue(shared, value);
+        if (!ReferenceEquals(child.GetValue(shared), value) || hidden.GetValue(local) is not null)
+        {
+            throw new Exception($"Invalid inherited or masked {name} before disposal.");
+        }
+
+        disposing = true;
+        try
+        {
+            value.Dispose();
+            throw new Exception($"Disposing {name} swallowed the Changed exception.");
+        }
+        catch (ApplicationException error) when (ReferenceEquals(error, failure))
+        {
+            // Cleanup and the other notifications must finish before the exception escapes.
+        }
+        value.Dispose();
+        RejectReuse();
+        hidden.ClearValue(local);
+        var expected = new[] { button.Node.DebugId, panel.Node.DebugId, child.Node.DebugId };
+        if (!changes.Select(change => change.Id).Order().SequenceEqual(expected.Order()) ||
+            changes.Any(change => !ReferenceEquals(change.Before, value) || change.After is not null) ||
+            button.GetValue(local) is not null || hidden.GetValue(local) is not null ||
+            panel.GetValue(shared) is not null || child.GetValue(shared) is not null)
+        {
+            throw new Exception($"Incorrect {name} identity, notifications or layers after disposal.");
         }
     }
 }
