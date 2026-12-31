@@ -298,6 +298,59 @@ Fleck 中未设置 Value 时从下界开始，显式越界值会被拒绝。运�
 
 未指定高度时保留主题默认尺寸。显式高度可调整指示器、滑块与轨道尺寸，可用宽度会限制图形大小。文字单独使用 `FontSize`。主题可通过 `info.success`、`info.warning` 和 `info.error` 配置 InfoBar 的语义色，使用六位 RGB 色值。自定义主题应同时检查禁用、悬停、按下和键盘焦点效果。
 
+## 通用节点自绘与 DrawingContext
+
+使用当前源码构建的 SDK。普通节点可注册一个同步绘制回调。节点先画默认内容和子节点，再运行回调，最后统一处理效果、透明度和变换。用空 Canvas 可以独立绘制图表，也可以在已有控件上叠加标记。自绘不增加布局尺寸、命中目标或无障碍节点。
+
+以下两段代码假定 `app` 已加载含 `<Canvas Id="meter" Width="180" Height="36"/>` 的页面。示例在画布内绘制一条进度带，更新数据后请求重绘。
+
+```cpp
+auto meter = app.findFleckNode("meter");
+auto progress = std::make_shared<double>(0.3);
+meter.setRenderCallback([progress](sunfleck::DrawingContext& draw) {
+    const auto size = draw.size();
+    draw.fillRectangle({0, 0, size.width, size.height}, ui_color{0xffe0e8f0}, 5);
+    draw.pushClip({0, 0, size.width * *progress, size.height});
+    draw.fillRectangle({0, 0, size.width, size.height}, ui_color{0xff168374}, 5);
+    draw.popClip();
+});
+*progress = 0.65;
+meter.invalidateVisual();
+```
+
+```csharp
+var meter = app.FindFleckNode("meter");
+double progress = 0.3;
+meter.SetRenderCallback(draw =>
+{
+    var size = draw.Size;
+    draw.FillRectangle(new(0, 0, size.Width, size.Height), new(0xffe0e8f0), 5);
+    draw.PushClip(new(0, 0, size.Width * progress, size.Height));
+    draw.FillRectangle(new(0, 0, size.Width, size.Height), new(0xff168374), 5);
+    draw.PopClip();
+});
+progress = 0.65;
+meter.InvalidateVisual();
+```
+
+| C++ | C# | 参数和行为 |
+| --- | --- | --- |
+| `size()`、`dpi()` | `Size`、`Dpi` | 原点为节点左上角，位置、宽高、圆角和线宽使用 DIP，96 DPI 下 1 DIP 对应 1 像素。无需手动缩放。 |
+| `fillRectangle`、`drawRectangle` | `FillRectangle`、`DrawRectangle` | 矩形按 x、y、宽、高指定。颜色使用 0xAARRGGBB。填充可指定圆角，描边可依次指定线宽、圆角。 |
+| `drawLine`、`fillEllipse`、`drawEllipse` | `DrawLine`、`FillEllipse`、`DrawEllipse` | 线段传入起点、终点，椭圆传入外接矩形。描边默认 1 DIP。 |
+| `drawText` | `DrawText` | 单行居中，沿用节点字体，显式指定颜色。文本上限为 16384 个 UTF-8 字节。 |
+| `drawImage` | `DrawImage` | 传入目标矩形、连续 RGBA8、源像素宽高。按最近邻缩放，调用时同步读取。数据长度严格为宽 × 高 × 4。 |
+| `pushClip`、`popClip` | `PushClip`、`PopClip` | 与节点边界、祖先裁剪以及当前裁剪取交集。最多嵌套 64 层，退出时必须配对。 |
+| `clearRenderCallback` | `ClearRenderCallback` | 移除回调并请求重绘，恢复节点原有外观。 |
+
+在 UI 线程准备好状态，再请求重绘。失效请求沿用应用现有的脏标记，可能合并，也可能重绘其他节点。回调中只使用传入的绘制上下文和预备的数据，不操作控件树，不递归调用 Poll、请求重绘或释放应用。不要保存绘制上下文。C++ 禁止复制和移动，C# 回调结束后再访问会抛出 `ObjectDisposedException`。
+
+节点持有已注册的回调。临时摘下并重新挂接同一节点、热刷新复用同一节点时保留回调。替换、清除、节点销毁或应用释放时解除持有。C++ 应确保捕获对象的生存期覆盖回调。C# 应显式释放 App。
+
+C 接口使用 `ui_node_set_render_callback`，传入大小为 `sizeof(ui_render_callback)`、版本为 1 的结构，传入空指针清除。注册成功才转移回调状态的所有权。使用 `ui_node_invalidate_visual` 请求重绘。回调失败或裁剪未配对会丢弃这次回调产生的命令，保留原有绘制。C++ 异常在 C 边界内转为错误码，C# 异常在退出原生调用后由 `Poll` 重新抛出。
+
+弹层外壳、页签项、行内文本、Dock 分割与分组、DataGrid 生成行由专用流程绘制，直接注册返回 `UI_ERROR_UNSUPPORTED`。可在内容或模板中使用普通节点。既有 Dock 皮肤的 `ui_draw_context` 仍采用窗口像素坐标，与自绘的 `ui_drawing_context` 分开使用。
+
 ## 动态资源
 
 内建元素可在局部属性、样式 Setter 和触发器 Setter 中写入 `{DynamicResource 键名}`。可用范围包括 `Text`、`Content`、`PlaceholderText`、`IsEnabled`、`Value`、尺寸与对齐、字体、颜色、边框、变换、`Dialog.OverlayOpacity`、`InfoBar.Severity` 和图形的坐标、描边、填充与路径数据。用 `fleckc --schema` 导出的 `dynamicResource` 字段检查具体标签与属性组合。

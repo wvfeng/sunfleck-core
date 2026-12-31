@@ -2108,6 +2108,96 @@
       ]
     },
     {
+      "c": "ui_drawing_draw_ellipse",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_draw_image",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_draw_line",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_draw_rectangle",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_draw_text",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_fill_ellipse",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_fill_rectangle",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_pop_clip",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
+      "c": "ui_drawing_push_clip",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
       "c": "ui_editable_choice_create",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3309,6 +3399,16 @@
       ]
     },
     {
+      "c": "ui_node_invalidate_visual",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
+      ]
+    },
+    {
       "c": "ui_node_move_to",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3748,6 +3848,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/RegisteredProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_node_set_render_callback",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DrawingContext.cs"
       ]
     },
     {

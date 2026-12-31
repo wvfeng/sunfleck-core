@@ -568,6 +568,40 @@ ui_result ui_node_from_window(ui_node* node, ui_point window, ui_point* local);
 typedef enum ui_length_unit { UI_LENGTH_PIXELS, UI_LENGTH_AUTO, UI_LENGTH_INFINITY } ui_length_unit;
 typedef struct ui_length { double value; ui_length_unit unit; } ui_length;
 typedef struct ui_color { uint32_t argb; } ui_color;
+
+/* Node drawing uses local device-independent units (96 per inch) and ARGB.
+   The callback paints over normal content and children, before the node's
+   effects, opacity and transforms. Its clip cannot exceed the node bounds.
+   Contexts are borrowed on the UI thread only for this synchronous call.
+   Do not mutate the tree or poll from render. Return UI_OK with balanced
+   clips to keep the drawing. On failure the callback's output is discarded.
+   Set struct_size = sizeof(ui_render_callback) and version = 1. The node
+   copies the registration on success. Detaching preserves it. Replacement,
+   clearing or retirement calls release once if supplied. Pass NULL to clear.
+   Invalidation schedules a later repaint. Popup shells, tab headers, inline
+   text, Dock groups/splits and generated grid rows return UI_ERROR_UNSUPPORTED
+   on registration. Draw on an ordinary child or on the owning control. */
+typedef struct ui_drawing_context ui_drawing_context;
+typedef struct ui_render_callback {
+    uint32_t struct_size, version;
+    ui_result (*render)(void* context, ui_drawing_context* draw, ui_size size, uint32_t dpi);
+    void* context;
+    void (*release)(void* context);
+} ui_render_callback;
+ui_result ui_node_set_render_callback(ui_node* node, const ui_render_callback* callback);
+ui_result ui_node_invalidate_visual(ui_node* node);
+ui_result ui_drawing_fill_rectangle(ui_drawing_context* draw, ui_layout_rect bounds, ui_color color, double radius);
+ui_result ui_drawing_draw_rectangle(ui_drawing_context* draw, ui_layout_rect bounds, ui_color color, double width, double radius);
+ui_result ui_drawing_draw_line(ui_drawing_context* draw, ui_point start, ui_point end, ui_color color, double width);
+ui_result ui_drawing_fill_ellipse(ui_drawing_context* draw, ui_layout_rect bounds, ui_color color);
+ui_result ui_drawing_draw_ellipse(ui_drawing_context* draw, ui_layout_rect bounds, ui_color color, double width);
+/* Centered UTF-8 text. Image data is tightly packed RGBA8, read synchronously. */
+ui_result ui_drawing_draw_text(ui_drawing_context* draw, ui_layout_rect bounds, const char* utf8, ui_color color);
+ui_result ui_drawing_draw_image(ui_drawing_context* draw, ui_layout_rect bounds, const uint8_t* rgba,
+                                uint32_t width, uint32_t height, size_t bytes);
+ui_result ui_drawing_push_clip(ui_drawing_context* draw, ui_layout_rect bounds);
+ui_result ui_drawing_pop_clip(ui_drawing_context* draw);
+
 typedef enum ui_brush_kind { UI_BRUSH_SOLID, UI_BRUSH_LINEAR, UI_BRUSH_RADIAL, UI_BRUSH_IMAGE } ui_brush_kind;
 typedef enum ui_brush_target { UI_BRUSH_BACKGROUND, UI_BRUSH_OUTLINE, UI_BRUSH_OPACITY_MASK } ui_brush_target;
 typedef struct ui_gradient_stop { double offset; ui_color color; } ui_gradient_stop;

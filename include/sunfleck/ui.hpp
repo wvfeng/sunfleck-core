@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -91,6 +92,45 @@ inline ui_extended_property_metadata propertyMetadata(ui_binding_value value,
     return {sizeof(ui_extended_property_metadata), 1, flags, mode, value, nullptr, nullptr, nullptr, nullptr};
 }
 
+// Borrowed only during the render callback. Coordinates are local to the node in DIPs.
+class DrawingContext {
+    friend class Node;
+    ui_drawing_context* draw_;
+    ui_size size_;
+    uint32_t dpi_;
+    DrawingContext(ui_drawing_context* draw, ui_size size, uint32_t dpi) noexcept
+        : draw_(draw), size_(size), dpi_(dpi) {}
+public:
+    DrawingContext(const DrawingContext&) = delete;
+    DrawingContext& operator=(const DrawingContext&) = delete;
+    ui_size size() const noexcept { return size_; }
+    uint32_t dpi() const noexcept { return dpi_; }
+    void fillRectangle(ui_layout_rect bounds, ui_color color, double radius = 0) const {
+        detail::check(ui_drawing_fill_rectangle(draw_, bounds, color, radius));
+    }
+    void drawRectangle(ui_layout_rect bounds, ui_color color, double width = 1, double radius = 0) const {
+        detail::check(ui_drawing_draw_rectangle(draw_, bounds, color, width, radius));
+    }
+    void drawLine(ui_point start, ui_point end, ui_color color, double width = 1) const {
+        detail::check(ui_drawing_draw_line(draw_, start, end, color, width));
+    }
+    void fillEllipse(ui_layout_rect bounds, ui_color color) const {
+        detail::check(ui_drawing_fill_ellipse(draw_, bounds, color));
+    }
+    void drawEllipse(ui_layout_rect bounds, ui_color color, double width = 1) const {
+        detail::check(ui_drawing_draw_ellipse(draw_, bounds, color, width));
+    }
+    // Draw UTF-8 text centered in bounds.
+    void drawText(ui_layout_rect bounds, const char* text, ui_color color) const {
+        detail::check(ui_drawing_draw_text(draw_, bounds, text, color));
+    }
+    void drawImage(ui_layout_rect bounds, std::span<const uint8_t> rgba, uint32_t width, uint32_t height) const {
+        detail::check(ui_drawing_draw_image(draw_, bounds, rgba.data(), width, height, rgba.size_bytes()));
+    }
+    void pushClip(ui_layout_rect bounds) const { detail::check(ui_drawing_push_clip(draw_, bounds)); }
+    void popClip() const { detail::check(ui_drawing_pop_clip(draw_)); }
+};
+
 class Binding;
 class PriorityBinding;
 class BindingGroup;
@@ -161,6 +201,30 @@ public:
     void setResource(const char* key, const ui_binding_value& value) { detail::check(ui_node_set_resource(node_,key,&value)); }
     void clearResource(const char* key) { detail::check(ui_node_set_resource(node_,key,nullptr)); }
     void setPanelCallbacks(const ui_panel_callbacks* callbacks) const { detail::check(ui_panel_set_callbacks(node_,callbacks)); }
+    // Paint over the node and its children. The node owns the callback until replaced, cleared or retired.
+    void setRenderCallback(std::function<void(DrawingContext&)> callback) const {
+        if (!callback) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        using Callback = decltype(callback);
+        auto state = std::make_unique<Callback>(std::move(callback));
+        ui_render_callback registration{};
+        registration.struct_size = sizeof(registration);
+        registration.version = 1;
+        registration.render = [](void* context, ui_drawing_context* draw, ui_size size, uint32_t dpi) noexcept -> ui_result {
+            try {
+                DrawingContext drawing(draw, size, dpi);
+                (*static_cast<Callback*>(context))(drawing);
+                return UI_OK;
+            } catch (const Error& error) { return error.result(); }
+              catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+              catch (...) { return UI_ERROR_INVALID_STATE; }
+        };
+        registration.context = state.get();
+        registration.release = [](void* context) noexcept { delete static_cast<Callback*>(context); };
+        detail::check(ui_node_set_render_callback(node_, &registration));
+        state.release();
+    }
+    void clearRenderCallback() const { detail::check(ui_node_set_render_callback(node_, nullptr)); }
+    void invalidateVisual() const { detail::check(ui_node_invalidate_visual(node_)); }
     void setScrollPolicies(ui_scroll_policy horizontal, ui_scroll_policy vertical) const { detail::check(ui_scroll_set_policies(node_,horizontal,vertical)); }
     void scrollTo(double left, double top) const { detail::check(ui_scroll_to(node_,left,top)); }
     ui_scroll_metrics scrollMetrics() const {

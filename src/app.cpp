@@ -5573,6 +5573,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                     }
                 }
                 next.panel_callbacks = existing.panel_callbacks;
+                next.render_callback = existing.render_callback;
                 next.routed_handlers = existing.routed_handlers;
                 next.tree_selected = existing.tree_selected;
                 if (!next.component_scope) {
@@ -10462,10 +10463,17 @@ ui_result ui_node_set_render_transform(ui_node* node, ui_matrix matrix, ui_point
     value.kind = UI_VALUE_POINT; value.geometry = point;
     return ui_node_set_property(node,UI_PROPERTY_RENDER_TRANSFORM_ORIGIN,&value);
 }
+// Coordinates describe the last arrangement. The active session may belong
+// to another window, or the host may have queued a DPI change since layout.
+static double node_layout_scale(const ui_node& node) {
+    const auto dpi = node.layout_cache.inputs.dpi;
+    return (dpi ? dpi : node.owner->dpi) / 96.;
+}
+
 ui_result ui_node_to_window(ui_node* node, ui_point local, ui_point* window) {
     if (!node || !window || !std::isfinite(local.x) || !std::isfinite(local.y)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
-    const double s = node->owner->dpi/96.;
+    const double s = node_layout_scale(*node);
     auto box = node->layout_cache.arranged;
     auto p = affine::map(node->world_transform,box.left+local.x*s,box.top+local.y*s);
     *window = {p.x/s,p.y/s}; return UI_OK;
@@ -10475,7 +10483,7 @@ ui_result ui_node_from_window(ui_node* node, ui_point window, ui_point* local) {
     if (auto status = check(node->owner); status != UI_OK) return status;
     const auto inverse = affine::inverse(node->world_transform);
     if (!inverse) return UI_ERROR_INVALID_STATE;
-    const double s = node->owner->dpi/96.;
+    const double s = node_layout_scale(*node);
     auto p = affine::map(*inverse,window.x*s,window.y*s);
     auto box = node->layout_cache.arranged;
     *local = {(p.x-box.left)/s,(p.y-box.top)/s}; return UI_OK;

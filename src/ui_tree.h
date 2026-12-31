@@ -192,6 +192,7 @@ struct ui_node {
     ui_node* parent = nullptr;
     bool attached_by_app = false; // Do not retire external children with a template.
     std::shared_ptr<ui_panel_callbacks> panel_callbacks;
+    std::shared_ptr<ui_render_callback> render_callback;
     mutable ui_size panel_desired{};
     mutable std::vector<ui_layout_rect> panel_slots;
     ui_node* presented_button = nullptr;
@@ -571,6 +572,9 @@ ui_result refresh_grid_bindings(ui_node& node, ui_model* model, std::string_view
 void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column = UINT32_MAX);
 ui_result realize_list_range(ui_node& host, uint32_t first, uint32_t count);
 bool panel_drawing(ui_app* app, bool active);
+namespace drawing {
+ui_result render_node(const ui_node& node, layout::Rect clip, unsigned dpi, std::vector<FillRectCommand>& commands);
+}
 bool is_container(ui_node_kind kind);
 inline constexpr std::string_view expand_directions[] = {"Down", "Up", "Left", "Right"};
 inline bool content_host(ui_node_kind kind) { return kind == UI_CONTENT_CONTROL || kind == UI_CONTENT_PRESENTER; }

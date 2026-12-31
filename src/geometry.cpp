@@ -111,8 +111,23 @@ void paint_shape(ui_node_kind kind,const Geometry* path,const Brush* fill,const 
     if(w<=0 || h<=0) return;
     const ui_point start{line[0].value_or(0),line[1].value_or(0)};
     const ui_point end{line[2].value_or(w),line[3].value_or(h)};
-    for(int y=std::max(r.top,clip.top);y<std::min(r.bottom,clip.bottom);++y)
-        for(int x=std::max(r.left,clip.left);x<std::min(r.right,clip.right);++x) {
+    for(int y=std::max(r.top,clip.top);y<std::min(r.bottom,clip.bottom);++y) {
+        int left=std::max(r.left,clip.left),right=std::min(r.right,clip.right);
+        if(kind==UI_LINE) {
+            // Only sample pixels within reach of this scanline. Include the
+            // round end caps and a pixel of padding for subpixel coverage.
+            const double radius=thickness*scale/2+1, y0=r.top+start.y*scale, y1=r.top+end.y*scale;
+            if(y+1+radius<std::min(y0,y1) || y-radius>std::max(y0,y1)) continue;
+            const double x0=r.left+start.x*scale, x1=r.left+end.x*scale;
+            const auto x_at=[&](double sy) {
+                return x0+(x1-x0)*std::clamp((sy-y0)/(y1-y0),0.,1.);
+            };
+            const double a=y0==y1 ? x0 : x_at(y-radius), b=y0==y1 ? x1 : x_at(y+1+radius);
+            const layout::Rect span=layout::Box{std::min(a,b)-radius,y,std::max(a,b)+radius,y+1};
+            left=std::max(left,span.left);
+            right=std::min(right,span.right);
+        }
+        for(int x=left;x<right;++x) {
             unsigned fills=0,strokes=0;
             for(double oy:{.25,.75}) for(double ox:{.25,.75}) {
                 const ui_point p{(x+ox-r.left)/scale,(y+oy-r.top)/scale};
@@ -144,5 +159,6 @@ void paint_shape(ui_node_kind kind,const Geometry* path,const Brush* fill,const 
                out.back().bottom==y+1 && out.back().color==f) ++out.back().right;
             else out.push_back({x,y,x+1,y+1,f,true});
         }
+    }
 }
 }

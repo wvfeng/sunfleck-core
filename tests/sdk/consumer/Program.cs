@@ -2,6 +2,7 @@ using Sunfleck;
 NodeChildrenChecks.Run();
 ExtendedPropertyChecks.Run();
 RoutedEventChecks.Run();
+DrawingChecks.Run();
 SelectionChecks.Run();
 GridCommitChecks.Run();
 ClosingChecks.Run();

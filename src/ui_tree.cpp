@@ -2057,6 +2057,15 @@ struct Painter {
         paint_order = saved_order;
     }
 
+    void custom_content(const ui_node& node, Rect clip) {
+        const auto visible = intersect(node.bounds, clip);
+        if (empty(visible)) return;
+        TextFormatScope font_scope(node.resolved_font);
+        PanelCallbackScope guard(node.owner);
+        const auto status = drawing::render_node(node, visible, dpi, commands);
+        if (status != UI_OK) binding_app_error(node.owner, status);
+    }
+
     void draw(ui_node& node, Box area, Rect clip) {
         node.world_transform = affine::identity;
         const bool layout = !affine::trivial(node.layout_transform);
@@ -2073,6 +2082,8 @@ struct Painter {
                 if (!bitmap && node.opacity<1) recorder->layer(node.opacity);
             }
             draw_content(node,area,source_clip);
+            if (node.render_callback && node.is_visible())
+                custom_content(node, source_clip);
             if (recorder && !bitmap) {
                 recorder->flush(commands,glyphs ? drawing::CommandKind::glyph_coverage : drawing::CommandKind::rectangles);
                 if (node.opacity<1) recorder->restore();

@@ -26,6 +26,28 @@ static bool decimal_binding()
         reading == sunfleck::decimal("1.25");
 }
 
+static bool custom_drawing()
+{
+    unsigned calls = 0;
+    sunfleck::App app(UI_SOFTWARE, true);
+    auto surface = app.createNode(UI_CANVAS);
+    app.setRoot(surface);
+    surface.setRenderCallback([&](sunfleck::DrawingContext& draw) {
+        ++calls;
+        draw.fillRectangle({0,0,32,32}, ui_color{0xff336699}, 4);
+        draw.drawLine({4,16}, {28,16}, ui_color{0xffffffff}, 2);
+    });
+    app.openWindow();
+    app.poll(0);
+    const auto initial = calls;
+    surface.invalidateVisual();
+    app.poll(0);
+    const auto repainted = calls;
+    surface.clearRenderCallback();
+    app.poll(0);
+    return initial > 0 && repainted > initial && calls == repainted;
+}
+
 static bool input_and_close()
 {
     uint64_t request = 0;
@@ -79,6 +101,7 @@ int main(int argc, char** argv)
     if (!decimal_binding()) return 21;
     if (!input_and_close()) return 22;
     if (!calendar_and_input()) return 25;
+    if (!custom_drawing()) return 26;
     std::ifstream file(argv[1]);
     std::string xml{std::istreambuf_iterator<char>(file), {}};
     sunfleck::App app(UI_SOFTWARE, true);
