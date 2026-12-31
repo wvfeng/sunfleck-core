@@ -117,12 +117,18 @@ static int verify_selector(ui_app* app, const char* resource)
         "<DataGridTemplateColumn.CellEditingTemplate><DataTemplate><TextBox/></DataTemplate>"
         "</DataGridTemplateColumn.CellEditingTemplate></DataGridTemplateColumn></DataGrid.Columns></DataGrid></Window>",
         UI_FLECK_ELEMENT, 1)) return 703;
-    if (!reject(app, "<Window xmlns='urn:sunfleck:v1'><DataGrid><DataGrid.Columns><DataGridTemplateColumn>"
+    const char multi_input[] = "<Window xmlns='urn:sunfleck:v1'><DataGrid><DataGrid.Columns><DataGridTemplateColumn>"
         "<DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock/></DataTemplate></DataGridTemplateColumn.CellTemplate>"
         "<DataGridTemplateColumn.CellEditingTemplate><DataTemplate><StackPanel>"
         "<CheckBox Value='{Binding Active, Mode=TwoWay}'/><SpinBox Value='{Binding Count, Mode=TwoWay}'/>"
         "</StackPanel></DataTemplate></DataGridTemplateColumn.CellEditingTemplate>"
-        "</DataGridTemplateColumn></DataGrid.Columns></DataGrid></Window>", UI_FLECK_ELEMENT, 1)) return 704;
+        "</DataGridTemplateColumn></DataGrid.Columns></DataGrid></Window>";
+    const ui_app_options options = {sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
+    ui_app* editor = NULL;
+    if (ui_app_create(&options, &editor) != UI_OK) return 704;
+    const ui_result accepted = ui_app_load_fleck(editor, multi_input, sizeof(multi_input)-1, &diagnostic);
+    ui_app_destroy(editor);
+    if (accepted != UI_OK) return 704;
     ui_result status;
     if (resource) {
         unsigned char bytes[16384];

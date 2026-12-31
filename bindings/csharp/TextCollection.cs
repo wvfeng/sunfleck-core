@@ -62,13 +62,13 @@ internal static unsafe partial class Native
     internal static extern Result GridWidth(nint grid,uint column,double width);
     [DllImport(Library, EntryPoint="ui_data_grid_sort_column", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SortColumn(nint grid,uint column,uint descending);
-    [DllImport(Library, EntryPoint="ui_data_grid_begin_edit", CallingConvention=CallingConvention.Cdecl)]
+    [DllImport(Library, EntryPoint = "ui_data_grid_begin_edit", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result BeginEdit(nint row, uint column, out nint input);
-    [DllImport(Library, EntryPoint="ui_data_grid_get_edit_input", CallingConvention=CallingConvention.Cdecl)]
+    [DllImport(Library, EntryPoint = "ui_data_grid_get_edit_input", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result GetCellEditInput(nint row, uint index, out nint input);
-    [DllImport(Library, EntryPoint="ui_data_grid_finish_edit", CallingConvention=CallingConvention.Cdecl)]
+    [DllImport(Library, EntryPoint = "ui_data_grid_finish_edit", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result FinishEdit(nint cell,uint commit);
-    [DllImport(Library, EntryPoint="ui_data_grid_finish_row_edit", CallingConvention=CallingConvention.Cdecl)]
+    [DllImport(Library, EntryPoint = "ui_data_grid_finish_row_edit", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result FinishRowEdit(nint row,uint commit);
     [DllImport(Library, EntryPoint="ui_node_set_items_source", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SetItemsSource(nint node, nint source);

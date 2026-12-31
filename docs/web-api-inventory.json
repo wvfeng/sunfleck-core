@@ -1443,7 +1443,9 @@
       "cppWrappers": [
         "include/sunfleck/ui.hpp"
       ],
-      "csharpInterop": []
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
     },
     {
       "c": "ui_data_grid_clear_cell_selection",
@@ -1469,7 +1471,9 @@
       "cppWrappers": [
         "include/sunfleck/ui.hpp"
       ],
-      "csharpInterop": []
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
     },
     {
       "c": "ui_data_grid_finish_row_edit",
@@ -1477,7 +1481,9 @@
       "cppWrappers": [
         "include/sunfleck/ui.hpp"
       ],
-      "csharpInterop": []
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
     },
     {
       "c": "ui_data_grid_get_cell_selection",
@@ -1495,7 +1501,9 @@
       "cppWrappers": [
         "include/sunfleck/ui.hpp"
       ],
-      "csharpInterop": []
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
     },
     {
       "c": "ui_data_grid_get_frozen_column_count",
