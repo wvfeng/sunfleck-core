@@ -781,6 +781,18 @@ void components::prepare(ui_node &node, const fleck::Element &element,
     }
     if (button) return; // Built-in properties were already applied by the node factory.
     for (const auto &[name, literal] : element.properties) {
+        if (name.starts_with(".ComponentStyle.")) {
+            const auto property = name.substr(16);
+            const auto found = c->values.find(property);
+            BindingValue parsed;
+            if (found == c->values.end() || found->second.read_only ||
+                binding_parse_value(literal,found->second.value.kind,parsed) != UI_OK)
+                throw std::range_error("Invalid component style property or value: " + property);
+            require(set(*c,property,parsed.value,true,UI_PRECEDENCE_STYLE));
+            continue;
+        }
+        if (name == ".StyleKey" || name.starts_with(".Style.") || name.starts_with(".DynamicStyle.") ||
+            name.starts_with(".Trigger.") || name.starts_with(".DataPath.") || name.starts_with(".DataValue.")) continue;
         if (name==".Effect" || name==".OpacityMask" || name==".Storyboard" || name.starts_with(".State.") ||
             name.starts_with(".PointerBinding.") || name.starts_with(".KeyBinding.") || name.starts_with(".CommandBinding.") || name.starts_with(".Resource.") ||
             name.starts_with(".DynamicLocal.")) continue;

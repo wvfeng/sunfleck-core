@@ -2,8 +2,38 @@ using Sunfleck;
 
 internal static class ControlTemplateChecks
 {
+    public sealed class Badge : Control { }
+
+    private static void ComponentStyle()
+    {
+        using var app = new App(Renderer.Software, headless: true);
+        app.RegisterComponent<Badge>("urn:styles", "Badge", [new("Level", typeof(int), 0)], template: "BadgeFace");
+        app.RegisterFleckResources([new("badge.fleck", """
+            <ControlTemplate xmlns="urn:sunfleck:v1" xmlns:c="urn:styles"
+                Class="BadgeFace" Namespace="urn:styles" TargetType="c:Badge">
+              <TextBlock Id="level" Text="{TemplateBinding Level}"/>
+            </ControlTemplate>
+            """)]);
+        app.LoadFleck("""
+            <Window xmlns="urn:sunfleck:v1" xmlns:c="urn:styles">
+              <Window.Resources>
+                <Style TargetType="c:Badge"><Setter Property="Level" Value="3"/></Style>
+              </Window.Resources>
+              <c:Badge Id="badge" Level="9"/>
+            </Window>
+            """);
+        var badge = (Badge)app.FindComponent("badge");
+        badge.ClearLayer("Level", ValuePrecedence.Local);
+        if (badge.Get<int>("Level") != 3 || badge.GetValueSource("Level") != PropertyValueSource.Style ||
+            badge.FindTemplatePart("level").Text != "3")
+        {
+            throw new Exception("The component style did not flow through its template.");
+        }
+    }
+
     public static void Run()
     {
+        ComponentStyle();
         using var app = new App(Renderer.Software, headless: true);
         var ready = false;
         var total = 2;

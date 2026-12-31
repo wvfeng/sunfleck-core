@@ -23,6 +23,58 @@ static void load(App& app, std::string_view xml, bool compiled, ui_model* model 
     }
 }
 
+static void component_styles(bool compiled)
+{
+    App app(UI_SOFTWARE,true);
+    constexpr std::string_view face = R"(<ControlTemplate xmlns="urn:sunfleck:v1" xmlns:c="urn:test"
+        Class="BadgeFace" Namespace="urn:test" TargetType="c:Badge">
+        <TextBlock Id="level" Text="{TemplateBinding Level}"/>
+    </ControlTemplate>)";
+    ui_fleck_resource_entry resource{"badge.fleck",face.data(),face.size()};
+    OK(ui_app_register_fleck_resources(app.nativeHandle(),&resource,1,nullptr));
+    ui_component_property level{};
+    level.name = "Level";
+    level.default_value.kind = UI_VALUE_INT;
+    level.default_mode = UI_BIND_ONE_WAY;
+    ui_component_type type{};
+    type.struct_size = sizeof(type);
+    type.version = UI_COMPONENT_TYPE_VERSION;
+    type.namespace_uri = "urn:test";
+    type.name = "Badge";
+    type.template_namespace = "urn:test";
+    type.template_name = "BadgeFace";
+    type.properties = &level;
+    type.property_count = 1;
+    OK(ui_app_register_component_type(app.nativeHandle(),&type));
+    load(app,R"(<Window xmlns="urn:sunfleck:v1" xmlns:c="urn:test" xmlns:t="urn:test">
+        <Window.Resources>
+            <Style TargetType="c:Badge"><Setter Property="Level" Value="2"/></Style>
+            <Style Key="base" TargetType="c:Badge"><Setter Property="Opacity" Value="0.5"/></Style>
+            <Style Key="large" TargetType="t:Badge" BasedOn="base">
+                <Setter Property="Level" Value="8"/>
+                <Setter Property="Template" Value="t:BadgeFace"/>
+            </Style>
+        </Window.Resources>
+        <StackPanel><t:Badge Id="implicit"/><c:Badge Id="explicit" Style="large" Level="10"/></StackPanel>
+    </Window>)",compiled);
+    auto node = app.findFleckNode("explicit");
+    CHECK(node.propertyValue(UI_PROPERTY_OPACITY).number == .5);
+    ui_component* badge = nullptr;
+    ui_binding_value value{};
+    OK(ui_node_get_component(app.findFleckNode("implicit").nativeHandle(),&badge));
+    OK(ui_component_get_property(badge,"Level",&value));
+    CHECK(value.integer == 2);
+    OK(ui_node_get_component(node.nativeHandle(),&badge));
+    OK(ui_component_get_property(badge,"Level",&value));
+    CHECK(value.integer == 10);
+    OK(ui_component_clear_property_layer(badge,"Level",UI_PRECEDENCE_LOCAL));
+    OK(ui_component_get_property(badge,"Level",&value));
+    CHECK(value.integer == 8);
+    ui_property_source source{};
+    OK(ui_component_get_property_source(badge,"Level",&source));
+    CHECK(source == UI_PROPERTY_SOURCE_STYLE);
+}
+
 static void data_triggers(bool compiled)
 {
     App app(UI_SOFTWARE,true);
@@ -80,6 +132,7 @@ int main() try {
     }
     for (bool compiled : {false,true}) {
         data_triggers(compiled);
+        component_styles(compiled);
     }
     return 0;
 } catch (const std::exception& error) {

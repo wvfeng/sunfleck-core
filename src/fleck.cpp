@@ -572,6 +572,7 @@ private:
     bool found_items_presenter_ = false;
     struct Style {
         std::string key, target_type, based_on;
+        bool custom = false;
         std::pair<std::string,std::string> control_template;
         std::map<std::string,std::string> setters;
         struct Trigger {
@@ -582,6 +583,11 @@ private:
         std::vector<Trigger> triggers;
     };
     std::map<std::string,Style> styles_;
+    static std::string style_target(const std::pair<std::string,std::string>& name)
+    {
+        // Namespace aliases are local to the document (including merged dictionaries).
+        return name.first == "urn:sunfleck:v1" ? name.second : "{" + name.first + "}" + name.second;
+    }
     std::pair<std::string, std::string> qualify(std::string_view name) {
         const auto colon = name.find(':');
         if (name.empty() || colon == 0 || colon + 1 == name.size()) { fail(UI_FLECK_VALUE, "Expected a namespace-qualified type"); }
@@ -1241,13 +1247,21 @@ private:
         BindingValue parsed;
         value.value = static_literal(value);
         if (property.value == "Template") {
-            if (!style || !supports_template(kind) || !style->control_template.second.empty())
+            if (!style || (!style->custom && !supports_template(kind)) || !style->control_template.second.empty())
                 throw Failure{property.offset,UI_FLECK_ATTRIBUTE,"Invalid or duplicate Template setter"};
             style->control_template = qualify(value.value);
             expect("/>"); trivia();
             return;
         }
         const bool dynamic = value.value.starts_with("{DynamicResource ");
+        if (style && style->custom && !dynamic && !dynamic_style_target(kind,property.value,"component",target)) {
+            // Component metadata is supplied by the application's type registry.
+            // Resolve the property and parse its typed value during expansion.
+            if (!valid_binding_name(property.value) || !setters.emplace(property.value,value.value).second)
+                throw Failure{property.offset,UI_FLECK_ATTRIBUTE,"Invalid or duplicate component setter"};
+            expect("/>"); trivia();
+            return;
+        }
         if (dynamic ? (!value.value.ends_with('}') || !dynamic_style_target(kind, property.value,
                        std::string_view(value.value).substr(17,value.value.size()-18),target))
                     : !style_value(kind, property.value, value.value, target, parsed))
@@ -1377,8 +1391,9 @@ private:
                 if (a.name == "Key" || a.name == "x:Key") style.key = a.value;
                 else if (a.name == "TargetType") {
                     auto target = qualify(a.value);
-                    if (target.first != "urn:sunfleck:v1") throw Failure{a.offset, UI_FLECK_VALUE, "Expected a built-in style target"};
-                    style.target_type = target.second;
+                    style.custom = target.first != "urn:sunfleck:v1";
+                    if (style.custom && !valid_binding_name(target.second)) fail(UI_FLECK_VALUE,"Invalid component type");
+                    style.target_type = style_target(target);
                 }
                 else if (a.name == "BasedOn") {
                     style.based_on = a.value.starts_with("{StaticResource ") && a.value.ends_with('}')
@@ -1386,8 +1401,9 @@ private:
                 } else fail(UI_FLECK_ATTRIBUTE, "Unknown Style attribute");
             }
             int kind = UI_STACK_PANEL;
-            while (kind <= UI_COMMAND_BAR && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
-            if (!ui_node_kind_is_valid(kind)) fail(UI_FLECK_VALUE, "Style requires a built-in TargetType");
+            if (style.custom) kind = UI_PANEL;
+            else while (kind <= UI_COMMAND_BAR && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
+            if (!ui_node_kind_is_valid(kind)) fail(UI_FLECK_VALUE, "Style requires a valid TargetType");
             const auto key = style.key.empty() ? "." + style.target_type : style.key;
             if (!style.key.empty() && !valid_binding_name(style.key)) fail(UI_FLECK_VALUE, "Invalid Style Key");
             if (!keys.insert(key).second) fail(UI_FLECK_VALUE, "Duplicate Style");
@@ -1962,11 +1978,12 @@ private:
                 (!node.text.empty() && ui_decimal_parse(node.text.c_str(), &initial) != UI_OK))
                 throw Failure{node.offset, UI_FLECK_VALUE, "Invalid NumericBox options or decimal literal"};
         }
-        auto selected = styles_.find(style_key.empty() ? "." + qualified.second : style_key);
-        if (!style_key.empty() && (selected == styles_.end() || custom || selected->second.target_type != qualified.second))
+        const auto target_type = style_target(qualified);
+        auto selected = styles_.find(style_key.empty() ? "." + target_type : style_key);
+        if (!style_key.empty() && (selected == styles_.end() || selected->second.target_type != target_type))
             throw Failure{node.offset, UI_FLECK_VALUE, "Unknown Style or incompatible TargetType"};
         if (!style_key.empty()) node.properties[".StyleKey"] = style_key;
-        if (!custom && selected != styles_.end()) {
+        if (selected != styles_.end()) {
             if (node.template_name.empty() && !selected->second.control_template.second.empty()) {
                 node.template_namespace = selected->second.control_template.first;
                 node.template_name = selected->second.control_template.second;
@@ -1976,7 +1993,11 @@ private:
                 if (value.starts_with("{DynamicResource ")) {
                     auto key = value.substr(17,value.size()-18);
                     node.properties.emplace(".DynamicStyle." + property, key);
-                } else node.properties.emplace(".Style." + property, value);
+                } else {
+                    ui_property target;
+                    const bool component = custom && !dynamic_style_target(node.kind,property,"component",target);
+                    node.properties.emplace((component ? ".ComponentStyle." : ".Style.") + property, value);
+                }
             }
         }
         // Resolve dependencies before Value, regardless of the order of XML attributes.
