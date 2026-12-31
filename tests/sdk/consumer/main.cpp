@@ -33,6 +33,32 @@ static bool decimal_binding()
         reading == sunfleck::decimal("1.25");
 }
 
+static bool desktop_editors()
+{
+    using namespace sunfleck;
+    App app(UI_SOFTWARE,true);
+    app.setCulture("de-DE");
+    DatePicker day(app,{.value=std::chrono::year(2024)/2/29});
+    if (day.editor().text() != "29.02.2024") return false;
+    auto editor = app.createNode(UI_TEXT_BOX);
+    editor.setMaxLength(3);
+    editor.replaceSelection("12345");
+    if (editor.text() != "123" || !editor.canUndo()) return false;
+    editor.undo();
+    if (!editor.text().empty() || !editor.canRedo()) return false;
+    editor.redo();
+    elements::ComboBoxItem option(app);
+    elements::ListViewItem row(app);
+    elements::TreeViewItem branch(app);
+    static_assert(elements::ComboBoxItem::ContentProperty.target == UI_PROPERTY_TEXT);
+    PropertyModel source(app);
+    source.property("Title", [] { return std::string("Bound"); });
+    option.bind(elements::ComboBoxItem::ContentProperty,source,"Title");
+    return editor.text() == "123" && option.node().text() == "Bound" &&
+        option.node().kind() == UI_COMBO_BOX_ITEM && row.node().kind() == UI_LIST_VIEW_ITEM &&
+        branch.node().kind() == UI_TREE_VIEW_ITEM;
+}
+
 static bool custom_drawing()
 {
     unsigned calls = 0;
@@ -230,6 +256,7 @@ int main(int argc, char** argv)
     if (!input_and_close()) return 22;
     if (!calendar_and_input()) return 25;
     if (!custom_drawing()) return 26;
+    if (!desktop_editors()) return 27;
     if (!adorner_layer()) return 27;
     std::ifstream file(argv[1]);
     std::string xml{std::istreambuf_iterator<char>(file), {}};
