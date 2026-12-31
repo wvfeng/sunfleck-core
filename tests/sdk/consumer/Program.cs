@@ -3,6 +3,7 @@ NodeChildrenChecks.Run();
 ExtendedPropertyChecks.Run();
 RoutedEventChecks.Run();
 DrawingChecks.Run();
+AdornerChecks.Run();
 SelectionChecks.Run();
 GridCommitChecks.Run();
 ClosingChecks.Run();

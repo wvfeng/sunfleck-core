@@ -1512,6 +1512,22 @@ ui_result ui_dock_get_windows(ui_dock* dock, uint32_t* ids, uint32_t* count);
 typedef enum ui_pointer_action { UI_POINTER_DOWN, UI_POINTER_MOVE, UI_POINTER_UP, UI_POINTER_CANCEL, UI_POINTER_CAPTURE_LOST } ui_pointer_action;
 /* Primary pointer events use window client pixels. A nonzero return handles the event. */
 typedef int (*ui_pointer_handler)(ui_node* sender, ui_node* source, ui_pointer_action action, ui_event_phase phase, int32_t x, int32_t y, void* context);
+/* An adorner draws above ordinary content and below popups. The drawing
+   callback receives the target's local size and DPI. Outset (0..4096 DIPs)
+   extends the drawing and input bounds on each side, subject to ancestor
+   clips. A NULL pointer handler is transparent. A positive return consumes
+   the event, a handled DOWN captures the gesture. Negative means failure.
+   Both callbacks receive callback->context. Ownership transfers on success.
+   Remove on the UI thread. A detached/retired target releases its adorners.
+   Destroy each token once, even after automatic removal or app shutdown. */
+typedef struct ui_adorner ui_adorner;
+typedef int (*ui_adorner_pointer_handler)(void* context, ui_pointer_action action, ui_point local);
+ui_result ui_adorner_layer_add(ui_node* target, const ui_render_callback* callback, double outset,
+                               ui_adorner_pointer_handler pointer, ui_adorner** out);
+ui_result ui_adorner_destroy(ui_adorner* token);
+ui_result ui_adorner_invalidate(ui_adorner* token);
+ui_result ui_adorner_is_attached(const ui_adorner* token, uint32_t* attached);
+
 /* Native Windows copy drag. Strings are UTF-8. Paths and data are borrowed
    during the callback. Object tokens are meaningful only in the originating app. */
 typedef enum ui_drop_kind { UI_DROP_TEXT=1, UI_DROP_FILES=2, UI_DROP_OBJECT=4 } ui_drop_kind;

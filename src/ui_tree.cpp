@@ -1,4 +1,5 @@
 #include "ui_tree.h"
+#include "adorner_layer.h"
 #include "control_glyphs.h"
 #include "fluent_icons.h"
 #include <numeric>
@@ -122,6 +123,7 @@ struct Painter {
     const std::function<void(ui_node&)>* prepare_dock_content = nullptr;
     const ui_node* dock_surface = nullptr;
     drawing::CommandList* list = nullptr;
+    adorners::Pass decorations;
 
     std::vector<ui_node*> shared_grids;
     const SharedGridSizes* shared = nullptr;
@@ -2026,6 +2028,7 @@ struct Painter {
         auto* saved_order = paint_order;
         if (!paint_order) paint_order = &local_order;
         const auto first_node = paint_order->size();
+        const auto first_decoration = decorations.mark();
         const auto first_command = commands.size();
         if (list) {
             list->flush(commands);
@@ -2035,6 +2038,7 @@ struct Painter {
         draw_local(source_clip);
         if (list) { list->flush(commands); list->restore(); list->restore(); }
         drawing::transform(commands,first_command,matrix,clip);
+        decorations.transform(first_decoration,matrix,*inverse,clip);
         if (list) list->consumed(commands.size());
         const auto bounds = [&](Rect r) -> Rect {
             return empty(r) ? Rect{} : Rect(affine::bounds(matrix,r));
@@ -2062,8 +2066,11 @@ struct Painter {
         if (empty(visible)) return;
         TextFormatScope font_scope(node.resolved_font);
         PanelCallbackScope guard(node.owner);
-        const auto status = drawing::render_node(node, visible, dpi, commands);
-        if (status != UI_OK) binding_app_error(node.owner, status);
+        if (node.render_callback) {
+            const auto status = drawing::render_node(node, *node.render_callback, visible, dpi, commands);
+            if (status != UI_OK) binding_app_error(node.owner, status);
+        }
+        if (node.adorners) decorations.paint(node,clip,dpi);
     }
 
     void draw(ui_node& node, Box area, Rect clip) {
@@ -2082,7 +2089,7 @@ struct Painter {
                 if (!bitmap && node.opacity<1) recorder->layer(node.opacity);
             }
             draw_content(node,area,source_clip);
-            if (node.render_callback && node.is_visible())
+            if ((node.render_callback || node.adorners) && node.is_visible())
                 custom_content(node, source_clip);
             if (recorder && !bitmap) {
                 recorder->flush(commands,glyphs ? drawing::CommandKind::glyph_coverage : drawing::CommandKind::rectangles);
@@ -3052,6 +3059,7 @@ struct Painter {
         for (std::size_t i = 0; i < popups.size(); ++i) {
             auto& popup = *popups[i];
             TextFormatScope font_scope(popup.resolved_font);
+            decorations.flush(commands);
             if (popup.kind == UI_COMMAND_BAR) { command_popup(popup,viewport); continue; }
             const bool combo = popup.kind == UI_COMBO_BOX;
             if ((popup.anchor && empty(popup.anchor->visible)) || (combo && empty(popup.visible))) {
@@ -3166,7 +3174,7 @@ void render_tree_with_pick_order(ui_node& root, layout::Rect area, GalleryStyle 
                  std::vector<FillRectCommand>& commands,
                  std::vector<ui_node*>& interactive, std::vector<ui_node*>& scrollable,
                  std::vector<UiOverlay>* overlays, std::vector<ui_node*>* paint_order,drawing::CommandList* list,
-                 const std::function<void(ui_node&)>& prepare_dock_content)
+                 const std::function<void(ui_node&)>& prepare_dock_content, adorners::Hits* adorner_hits)
 {
     interactive.clear();
     scrollable.clear();
@@ -3176,6 +3184,8 @@ void render_tree_with_pick_order(ui_node& root, layout::Rect area, GalleryStyle 
                     commands, interactive, scrollable};
     if (prepare_dock_content) painter.prepare_dock_content = &prepare_dock_content;
     painter.window_mode = root.window_corner_mode;
+    if (adorner_hits) adorner_hits->items.clear();
+    painter.decorations.hits = adorner_hits;
     painter.list = list;
     painter.overlays = overlays;
     painter.paint_order = paint_order;
@@ -3184,7 +3194,9 @@ void render_tree_with_pick_order(ui_node& root, layout::Rect area, GalleryStyle 
     painter.draw(root, area, area);
     std::stable_partition(painter.popups.begin(), painter.popups.end(),
         [](const ui_node* node) { return node->kind != UI_DIALOG; });
+    painter.decorations.flush(commands);
     painter.draw_popups(area);
+    painter.decorations.flush(commands);
     painter.draw_command_tip(area);
 }
 

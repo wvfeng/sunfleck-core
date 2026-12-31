@@ -126,6 +126,7 @@ struct SharedGridSizes {
 };
 struct ui_component;
 namespace routed_events { struct Handlers; }
+namespace adorners { struct Layer; struct Hits; }
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
@@ -193,6 +194,7 @@ struct ui_node {
     bool attached_by_app = false; // Do not retire external children with a template.
     std::shared_ptr<ui_panel_callbacks> panel_callbacks;
     std::shared_ptr<ui_render_callback> render_callback;
+    std::shared_ptr<adorners::Layer> adorners;
     mutable ui_size panel_desired{};
     mutable std::vector<ui_layout_rect> panel_slots;
     ui_node* presented_button = nullptr;
@@ -573,7 +575,9 @@ void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column = 
 ui_result realize_list_range(ui_node& host, uint32_t first, uint32_t count);
 bool panel_drawing(ui_app* app, bool active);
 namespace drawing {
-ui_result render_node(const ui_node& node, layout::Rect clip, unsigned dpi, std::vector<FillRectCommand>& commands);
+ui_result check_render_callback(ui_node* node, const ui_render_callback* callback);
+ui_result render_node(const ui_node& node, const ui_render_callback& callback, layout::Rect clip, unsigned dpi,
+                      std::vector<FillRectCommand>& commands);
 }
 bool is_container(ui_node_kind kind);
 inline constexpr std::string_view expand_directions[] = {"Down", "Up", "Left", "Right"};
@@ -621,4 +625,4 @@ void render_tree_with_pick_order(ui_node& root, layout::Rect area, GalleryStyle 
                  std::vector<FillRectCommand>& commands,
                  std::vector<ui_node*>& interactive, std::vector<ui_node*>& scrollable,
                  std::vector<UiOverlay>* overlays, std::vector<ui_node*>* paint_order, drawing::CommandList* list=nullptr,
-                 const std::function<void(ui_node&)>& prepare_dock_content = {});
+                 const std::function<void(ui_node&)>& prepare_dock_content = {}, adorners::Hits* adorner_hits = nullptr);

@@ -251,6 +251,9 @@ static void compare_d3d11()
             const uint8_t rgba[] = {255,215,0,150};
             draw.drawImage({112,18,32,30}, rgba, 1, 1);
         });
+        auto mark = AdornerLayer::add(node, [](DrawingContext& draw) {
+            draw.fillRectangle({20,10,10,10}, red);
+        });
         std::vector<FillRectCommand> commands;
         std::vector<ui_node*> hits, scroll;
         render_tree(*node.nativeHandle(), {0,0,160,80}, builtin_palette(UI_BUILTIN_FLUENT_2,false,false),
@@ -259,6 +262,7 @@ static void compare_d3d11()
         std::vector<uint8_t> pixels;
         rasterize(pixels, 160, 80, commands);
         CHECK(pixels.size() == 160 * 80 * 4 && pixels[(12*160+10)*4] == 0 && pixels[(12*160+10)*4+2] == 255);
+        CHECK(pixels[(12*160+24)*4] == 255 && pixels[(12*160+24)*4+2] == 0);
         CHECK(gpu.present(160, 80, commands));
         CHECK(gpu.captured == pixels);
     }

@@ -93,7 +93,7 @@ ui_result ellipse(ui_drawing_context* draw, ui_layout_rect bounds, ui_color colo
 }
 }
 
-ui_result ui_node_set_render_callback(ui_node* node, const ui_render_callback* callback) {
+ui_result drawing::check_render_callback(ui_node* node, const ui_render_callback* callback) {
     if (!node) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
     if (callback && callback->struct_size != sizeof(*callback)) return UI_ERROR_INVALID_ARGUMENT;
@@ -103,6 +103,11 @@ ui_result ui_node_set_render_callback(ui_node* node, const ui_render_callback* c
     if (callback && (is_popup(node->kind) || node->kind == UI_TAB_ITEM ||
         node->kind == UI_RUN || node->kind == UI_SPAN || node->kind == UI_DOCK_SPLIT ||
         node->kind == UI_DOCK_GROUP || node->kind == UI_DATA_GRID_ROW)) return UI_ERROR_UNSUPPORTED;
+    return UI_OK;
+}
+
+ui_result ui_node_set_render_callback(ui_node* node, const ui_render_callback* callback) {
+    if (auto status = drawing::check_render_callback(node, callback); status != UI_OK) return status;
     try {
         std::shared_ptr<ui_render_callback> next;
         if (callback) {
@@ -128,8 +133,8 @@ ui_result ui_node_invalidate_visual(ui_node* node) {
     return UI_OK;
 }
 
-ui_result drawing::render_node(const ui_node& node, Rect clip, unsigned dpi, std::vector<FillRectCommand>& commands) {
-    const auto& callback = *node.render_callback;
+ui_result drawing::render_node(const ui_node& node, const ui_render_callback& callback, Rect clip, unsigned dpi,
+                               std::vector<FillRectCommand>& commands) {
     // Match toWindow/fromWindow. Rounding the origin before adding local
     // offsets would move some edges by a pixel at fractional DPI.
     const auto bounds = node.layout_cache.arranged;

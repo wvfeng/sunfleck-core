@@ -3,6 +3,46 @@
   "meaning": "Covered means used by the hosted path or representative acceptance, not exhaustive parameters/control parity. Missing interop is not proof of unsupported C ABI.",
   "apis": [
     {
+      "c": "ui_adorner_destroy",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AdornerLayer.cs"
+      ]
+    },
+    {
+      "c": "ui_adorner_invalidate",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AdornerLayer.cs"
+      ]
+    },
+    {
+      "c": "ui_adorner_is_attached",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AdornerLayer.cs"
+      ]
+    },
+    {
+      "c": "ui_adorner_layer_add",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AdornerLayer.cs"
+      ]
+    },
+    {
       "c": "ui_api_version",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],

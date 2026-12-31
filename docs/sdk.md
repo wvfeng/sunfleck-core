@@ -351,6 +351,78 @@ C 接口使用 `ui_node_set_render_callback`，传入大小为 `sizeof(ui_render
 
 弹层外壳、页签项、行内文本、Dock 分割与分组、DataGrid 生成行由专用流程绘制，直接注册返回 `UI_ERROR_UNSUPPORTED`。可在内容或模板中使用普通节点。既有 Dock 皮肤的 `ui_draw_context` 仍采用窗口像素坐标，与自绘的 `ui_drawing_context` 分开使用。
 
+## 装饰层 AdornerLayer
+
+当选框、操作手柄或校验提示需要盖住普通兄弟节点时，可以给目标添加装饰。装饰使用同一个 `DrawingContext`，跟随节点移动、滚动、DPI 和变换，不占布局空间，也不改变逻辑树、视觉树、焦点顺序或无障碍节点。普通内容绘制完毕后合成装饰，再绘制弹层。弹层内普通节点的装饰随所在弹层合成。同一目标可添加多项装饰，后添加的在上方，输入优先检查上方装饰。不同目标按节点完成绘制的顺序叠放。
+
+以下示例给页面中名为 `meter` 的普通节点增加一个外扩 2 DIP 的选择框。保存返回的注册对象，直到不再需要选择框时移除。
+
+```cpp
+auto target = app.findFleckNode("meter");
+auto outline = sunfleck::AdornerLayer::add(target, [](sunfleck::DrawingContext& draw) {
+    const auto size = draw.size();
+    draw.drawRectangle({-2, -2, size.width + 4, size.height + 4}, ui_color{0xff1769ca}, 2);
+}, {}, 2);
+```
+
+```csharp
+var target = app.FindFleckNode("meter");
+using var outline = AdornerLayer.Add(target, draw =>
+{
+    var size = draw.Size;
+    draw.DrawRectangle(new(-2, -2, size.Width + 4, size.Height + 4), new(0xff1769ca), 2);
+}, outset: 2);
+```
+
+### 输入与裁剪
+
+- 默认只绘制，输入穿透。可在绘制回调后传入可选的指针处理器。指针位置同样是目标的局部 DIP。外扩区域可能出现负坐标。
+- `outset` 默认 0，取值范围 0 至 4096 DIP，向四周等量扩大可绘制和可命中的区域。目标尺寸保持不变，祖先裁剪和滚动视口仍然生效。绘制中的 `PushClip` 只影响绘图。命中范围内究竟哪些点可以操作，由指针回调决定。
+- 处理器返回 `false` 可放行到下层。对 `Down` 返回 `true` 会捕获该手势，离开边界后仍可收到移动和抬起。抬起或取消后释放捕获。收到 `Cancel` 或 `CaptureLost` 时结束本地拖动状态。显式移除会停止回调并解除捕获。
+- 回调中需要的模型数据应提前准备好。只在指针或业务事件里更新状态并请求重绘。沿用自绘的 UI 线程、裁剪栈及错误处理约定，绘制失败的装饰不会覆盖下层，也不参与该帧命中。
+
+例如下面的 C# 手柄只处理左上角的按下，拖动时手柄跟随指针。实际编辑器可在移动时更新模型，在取消时恢复原值。
+
+```csharp
+var position = new Point(0, 0);
+var dragging = false;
+using var grip = AdornerLayer.Add(target, draw =>
+{
+    draw.FillEllipse(new(position.X - 4, position.Y - 4, 8, 8), new(0xff1769ca));
+}, (action, local) =>
+{
+    if (action == PointerAction.Down)
+    {
+        dragging = Math.Abs(local.X - position.X) <= 4 && Math.Abs(local.Y - position.Y) <= 4;
+        return dragging;
+    }
+    if (action == PointerAction.Move && dragging)
+    {
+        position = local;
+        target.InvalidateVisual();
+        return true;
+    }
+    if (action is PointerAction.Up or PointerAction.Cancel or PointerAction.CaptureLost)
+    {
+        dragging = false;
+    }
+    return false;
+}, outset: 4);
+```
+
+### 生命周期
+
+| 操作 | C++ | C# |
+| --- | --- | --- |
+| 注册 | `AdornerLayer::add` | `AdornerLayer.Add` |
+| 查询连接状态 | `isAttached()` | `IsAttached` |
+| 请求更新 | `invalidate()` | `Invalidate()` |
+| 主动移除 | `reset()` 或析构 | `Dispose()` 或退出 using 作用域 |
+
+C++ 注册对象只能移动。C# 建议使用 `using` 或将其保存在与界面同寿命的字段中，结束使用后主动释放。同一次换父、热刷新复用同一节点会保留装饰。显式摘下目标或其祖先、节点退役或应用销毁会解除注册并释放回调。重新挂接已摘下的节点需重新注册。失效后可安全清理注册对象，再次请求更新会报告 `InvalidState`。
+
+C 接口 `ui_adorner_layer_add` 复用版本 1 的 `ui_render_callback`。绘制与指针回调共享同一份 context，注册成功后框架负责调用一次 release。用 `ui_adorner_is_attached`、`ui_adorner_invalidate` 管理注册。无论目标是否已经退役，调用方都要在 UI 线程上对每个成功返回的句柄调用一次 `ui_adorner_destroy`。
+
 ## 动态资源
 
 内建元素可在局部属性、样式 Setter 和触发器 Setter 中写入 `{DynamicResource 键名}`。可用范围包括 `Text`、`Content`、`PlaceholderText`、`IsEnabled`、`Value`、尺寸与对齐、字体、颜色、边框、变换、`Dialog.OverlayOpacity`、`InfoBar.Severity` 和图形的坐标、描边、填充与路径数据。用 `fleckc --schema` 导出的 `dynamicResource` 字段检查具体标签与属性组合。

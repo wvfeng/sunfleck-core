@@ -95,11 +95,30 @@ inline ui_extended_property_metadata propertyMetadata(ui_binding_value value,
 // Borrowed only during the render callback. Coordinates are local to the node in DIPs.
 class DrawingContext {
     friend class Node;
+    friend class AdornerLayer;
     ui_drawing_context* draw_;
     ui_size size_;
     uint32_t dpi_;
     DrawingContext(ui_drawing_context* draw, ui_size size, uint32_t dpi) noexcept
         : draw_(draw), size_(size), dpi_(dpi) {}
+    template<class Callback>
+    static ui_render_callback registration(Callback* state) noexcept {
+        ui_render_callback result{};
+        result.struct_size = sizeof(result);
+        result.version = 1;
+        result.render = [](void* context, ui_drawing_context* draw, ui_size size, uint32_t dpi) noexcept -> ui_result {
+            try {
+                DrawingContext drawing(draw, size, dpi);
+                (*static_cast<Callback*>(context))(drawing);
+                return UI_OK;
+            } catch (const Error& error) { return error.result(); }
+              catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+              catch (...) { return UI_ERROR_INVALID_STATE; }
+        };
+        result.context = state;
+        result.release = [](void* context) noexcept { delete static_cast<Callback*>(context); };
+        return result;
+    }
 public:
     DrawingContext(const DrawingContext&) = delete;
     DrawingContext& operator=(const DrawingContext&) = delete;
@@ -204,22 +223,8 @@ public:
     // Paint over the node and its children. The node owns the callback until replaced, cleared or retired.
     void setRenderCallback(std::function<void(DrawingContext&)> callback) const {
         if (!callback) throw Error(UI_ERROR_INVALID_ARGUMENT);
-        using Callback = decltype(callback);
-        auto state = std::make_unique<Callback>(std::move(callback));
-        ui_render_callback registration{};
-        registration.struct_size = sizeof(registration);
-        registration.version = 1;
-        registration.render = [](void* context, ui_drawing_context* draw, ui_size size, uint32_t dpi) noexcept -> ui_result {
-            try {
-                DrawingContext drawing(draw, size, dpi);
-                (*static_cast<Callback*>(context))(drawing);
-                return UI_OK;
-            } catch (const Error& error) { return error.result(); }
-              catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
-              catch (...) { return UI_ERROR_INVALID_STATE; }
-        };
-        registration.context = state.get();
-        registration.release = [](void* context) noexcept { delete static_cast<Callback*>(context); };
+        auto state = std::make_unique<decltype(callback)>(std::move(callback));
+        const auto registration = DrawingContext::registration(state.get());
         detail::check(ui_node_set_render_callback(node_, &registration));
         state.release();
     }
@@ -645,6 +650,60 @@ private:
     explicit Node(ui_node* node) noexcept : node_(node) {}
 
     ui_node* node_;
+};
+
+// Keep this move-only token on the UI thread. It may be reset from its own callbacks.
+class Adorner {
+    friend class AdornerLayer;
+    struct Destroy {
+        void operator()(ui_adorner* token) const noexcept { (void)ui_adorner_destroy(token); }
+    };
+    std::unique_ptr<ui_adorner, Destroy> token_;
+    explicit Adorner(ui_adorner* token) noexcept : token_(token) {}
+public:
+    Adorner() = default;
+    bool isAttached() const {
+        uint32_t attached = 0;
+        if (token_) detail::check(ui_adorner_is_attached(token_.get(), &attached));
+        return attached != 0;
+    }
+    void invalidate() const {
+        if (!token_) throw Error(UI_ERROR_INVALID_STATE);
+        detail::check(ui_adorner_invalidate(token_.get()));
+    }
+    void reset() {
+        auto* token = token_.release();
+        if (!token) return;
+        if (const auto status = ui_adorner_destroy(token); status != UI_OK) {
+            token_.reset(token);
+            throw Error(status);
+        }
+    }
+};
+
+class AdornerLayer {
+    struct State {
+        std::function<void(DrawingContext&)> render;
+        std::function<bool(ui_pointer_action, ui_point)> pointer;
+        void operator()(DrawingContext& draw) const { render(draw); }
+    };
+    static int onPointer(void* context, ui_pointer_action action, ui_point local) noexcept {
+        try { return static_cast<State*>(context)->pointer(action, local) ? 1 : 0; }
+        catch (...) { return -1; }
+    }
+public:
+    // Outset expands the target's bounds in DIPs. Handling Down captures the pointer.
+    [[nodiscard]] static Adorner add(Node target, std::function<void(DrawingContext&)> render,
+        std::function<bool(ui_pointer_action, ui_point)> pointer = {}, double outset = 0) {
+        if (!render) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        auto state = std::make_unique<State>(State{std::move(render), std::move(pointer)});
+        const auto registration = DrawingContext::registration(state.get());
+        ui_adorner* token = nullptr;
+        detail::check(ui_adorner_layer_add(target.nativeHandle(), &registration, outset,
+            state->pointer ? onPointer : nullptr, &token));
+        state.release();
+        return Adorner(token);
+    }
 };
 
 struct RoutedEventArgs {

@@ -6,6 +6,7 @@
 #include "gallery.h"
 #include "dwrite_text.h"
 #include "ui_tree.h"
+#include "adorner_layer.h"
 #include "command_options.h"
 #include "template_states.h"
 #include "utf8_text.h"
@@ -166,6 +167,9 @@ struct ui_window_context {
     ui_node* hovered_control = nullptr;
     ui_node* pressed_control = nullptr;
     ui_node* captured_control = nullptr;
+    std::shared_ptr<adorners::Hits> adorner_hits;
+    bool repaint_after_draw = false;
+    std::shared_ptr<adorners::Entry> captured_adorner;
     bool changing_capture = false;
     std::wstring window_title = L"Sunfleck";
     std::string window_title_utf8 = "Sunfleck";
@@ -792,6 +796,13 @@ struct ui_app : ui_window_context, ui_window_session {
         return matched;
     }
 
+    struct DispatchGuard {
+        bool& flag;
+        bool previous;
+        explicit DispatchGuard(bool& state) : flag(state), previous(std::exchange(state,true)) {}
+        ~DispatchGuard() { flag = previous; }
+    };
+
     template<class Handler> bool route_event(ui_node& source, Handler handled, bool teardown = false)
     {
         std::vector<ui_node*> route;
@@ -802,11 +813,7 @@ struct ui_app : ui_window_context, ui_window_session {
             route.push_back(current);
             if (current == dialog) break;
         }
-        struct DispatchGuard {
-            bool& flag;
-            bool previous;
-            ~DispatchGuard() { flag = previous; }
-        } guard{dispatching,std::exchange(dispatching,true)};
+        DispatchGuard guard(dispatching);
         try {
             for (auto it = route.rbegin(); it != route.rend(); ++it)
                 if (handled(*it,UI_EVENT_PREVIEW)) return true;
@@ -824,9 +831,66 @@ struct ui_app : ui_window_context, ui_window_session {
         });
     }
 
+    // Pin the registration while user code runs. It can remove itself or
+    // detach its target, including during a captured gesture.
+    int send_adorner(std::shared_ptr<adorners::Entry> entry, ui_pointer_action action, int x, int y) {
+        const auto* node = entry->target;
+        if (!node) return 0;
+        const auto inverse = affine::inverse(node->world_transform);
+        if (!inverse) return 0;
+        const auto point = affine::map(*inverse,x,y);
+        const auto box = node->layout_cache.arranged;
+        const auto scale = dpi/96.;
+        int result = -1;
+        try {
+            result = entry->pointer(entry->callback.context,action,
+                                    {(point.x-box.left)/scale,(point.y-box.top)/scale});
+        } catch (...) {}
+        if (result < 0) binding_app_error(this,UI_ERROR_INVALID_STATE);
+        return result;
+    }
+
+    bool adorner_handled(ui_pointer_action action, int x, int y) {
+        if (!captured_adorner && (!adorner_hits || adorner_hits->items.empty())) return false;
+        DispatchGuard guard(dispatching);
+        if (captured_adorner) {
+            const auto* target = captured_adorner->target;
+            if (!target || !target->accepts_input() || !in_scope(target,modal_scope()) ||
+                !owns_input(target) || send_adorner(captured_adorner,action,x,y) < 0)
+                release_pointer(true);
+            return true;
+        }
+        if (captured_control || dragged_control || action == UI_POINTER_CANCEL) return false;
+        // BringIntoView can repaint synchronously inside a handler. Keep this
+        // event on its original hit list and let a nested paint build a new one.
+        const auto hits = adorner_hits;
+        for (auto it = hits->items.rbegin(); it != hits->items.rend(); ++it) {
+            if (!it->contains(x,y)) continue;
+            const auto entry = it->entry.lock();
+            auto* node = entry ? entry->target : nullptr;
+            if (!node || !node->accepts_input() || !owns_input(node) ||
+                !in_scope(node,modal_scope()) || node->overflow_hidden()) continue;
+            const auto* overlay = overlay_at(x,y);
+            if (overlay && !in_scope(node,overlay)) continue;
+            const auto handled = send_adorner(entry, action, x, y);
+            if (!handled && !captured_control) continue;
+            if (action == UI_POINTER_DOWN && handled > 0 && entry->target && !captured_control &&
+                node->accepts_input() && owns_input(node) && in_scope(node,modal_scope()) && !closing) {
+                const auto status = capture_pointer(node);
+                if (status == UI_OK) {
+                    captured_adorner = entry;
+                    entry->captured = true;
+                } else binding_app_error(this,status);
+            }
+            return true;
+        }
+        return false;
+    }
+
     bool pointer_handled(ui_pointer_action action, int x, int y) {
         pointer_x = x;
         pointer_y = y;
+        if (adorner_handled(action, x, y)) return true;
         const bool captured = captured_control != nullptr;
         auto* source = captured ? captured_control : dragged_control;
         if (action == UI_POINTER_CANCEL && !source) source = pressed_control;
@@ -868,6 +932,16 @@ struct ui_app : ui_window_context, ui_window_session {
     }
 
     void capture_notification(ui_node* source, ui_pointer_action action) {
+        if (captured_adorner) {
+            DispatchGuard guard(dispatching);
+            auto entry = captured_adorner;
+            if (action == UI_POINTER_CAPTURE_LOST) {
+                entry->captured = false;
+                captured_adorner.reset();
+            }
+            send_adorner(entry,action,pointer_x,pointer_y);
+            return;
+        }
         try { route_pointer(source, action, pointer_x, pointer_y); }
         catch (const std::bad_alloc&) { binding_app_error(this, UI_ERROR_OUT_OF_MEMORY); }
         catch (...) { binding_app_error(this, UI_ERROR_INVALID_STATE); }
@@ -2775,6 +2849,12 @@ struct ui_app : ui_window_context, ui_window_session {
 
     bool render([[maybe_unused]] bool notify_window = true)
     {
+        // A callback may dispose an adorner which painted earlier this frame.
+        // Keep its repaint request across all backend presentation paths.
+        struct RepaintGuard {
+            ui_window_context& window;
+            ~RepaintGuard() { if (std::exchange(window.repaint_after_draw,false)) window.dirty = true; }
+        } repaint{*this};
         binding_flush_focus(this);
         if (hosted_input) { host_text.observe(focused && focus && is_editor(focus->kind) && focus->is_enabled() ? focus : nullptr); }
         const auto palette = effective_palette();
@@ -2851,11 +2931,12 @@ struct ui_app : ui_window_context, ui_window_session {
 #ifdef _WIN32
             paint_shape.high_contrast = contrast_colors.has_value();
 #endif
+            if (!adorner_hits || adorner_hits.use_count() > 1) adorner_hits = std::make_shared<adorners::Hits>();
             render_tree_with_pick_order(*root, {padding, padding + caption, width - padding, height - padding},
                         palette, paint_shape, dpi, focused ? focus : nullptr, keyboard_focus, caret_visible,
                         hovered_control, pressed_control == hovered_control ? pressed_control : nullptr,
                         commands, interactive, scrollable, &overlays, (debug_picking || debug_highlight || track_drop_targets) ? &debug_paint_order : nullptr,recording,
-                        [&](ui_node& content) { clear(clear, content); });
+                        [&](ui_node& content) { clear(clear, content); }, adorner_hits.get());
             headless_button_id = 0;
             rendered_dialog_revision = dialog_revision;
             // Shrinking moves focus to More. Growing restores a reachable
@@ -5574,6 +5655,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 }
                 next.panel_callbacks = existing.panel_callbacks;
                 next.render_callback = existing.render_callback;
+                next.adorners = existing.adorners;
                 next.routed_handlers = existing.routed_handlers;
                 next.tree_selected = existing.tree_selected;
                 if (!next.component_scope) {
@@ -7962,6 +8044,9 @@ static ui_result edit_children(ui_node* from, ui_node* to, ui_node* child, uint3
             invalidate_layout(*source,UI_PROPERTY_AFFECTS_MEASURE);
             cancel_retired_capture(*app,[&](auto* node){ return detached.contains(node); });
             clear_visual_input(app,detached,true);
+            // A single move keeps decorations. A committed removal expires
+            // the whole subtree only after binding and resource updates succeed.
+            if (!destination) for (auto* node : detached) node->adorners.reset();
             previous.restore();
         }
         if (destination) {
@@ -8167,6 +8252,20 @@ ui_result ui_grid_set_tracks(ui_node* node, const ui_grid_track* rows, uint32_t 
         binding_app_dirty(node->owner);
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+void adorners::release_capture(ui_node& target, Entry& entry)
+{
+    auto& app = *target.owner;
+    SessionScope session(app, target.window_owner);
+    auto clear = [&](ui_window_context& window) {
+        if (window.captured_adorner.get() == &entry) cancel_window_capture(app, window);
+    };
+    clear(main_window(app));
+    for (auto& [id, window] : app.dock_windows) {
+        (void)id;
+        clear(window.get() == app.current ? static_cast<ui_window_context&>(app) : *window);
+    }
 }
 
 bool panel_drawing(ui_app* app, bool active) { return app && std::exchange(app->drawing, active); }
@@ -12304,6 +12403,7 @@ void queue_items_refresh(ui_node& node)
 
 void binding_app_dirty(ui_app* app)
 {
+    if (app->drawing) app->repaint_after_draw = true;
     app->dirty = true;
     const auto dirty = [](ui_window_session& session) {
         session.main_state->dirty = true;
@@ -12805,6 +12905,14 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
     if (const auto status = check_host(app); status != UI_OK) { return status; }
     if (action < UI_POINTER_DOWN || action > UI_POINTER_CANCEL ||
         x < -32768 || x > 32768 || y < -32768 || y > 32768) { return UI_ERROR_INVALID_ARGUMENT; }
+    // A hosted pointer call is synchronous. Report a callback failure here
+    // once and leave the next gesture ready for a fresh Down.
+    const auto previous_error = app->binding_error;
+    const auto finish = [&] {
+        if (previous_error != UI_OK || app->binding_error == UI_OK) return UI_OK;
+        if (app->captured_control || app->host_pointer_down) app->cancel_pointer(x,y);
+        return std::exchange(app->binding_error, UI_OK);
+    };
     try {
         if (action == UI_POINTER_CANCEL) {
             auto& frame = app->hosted_window;
@@ -12818,9 +12926,13 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
             frame.drag = 0; app->chrome_pressed = UI_DOCK_PART_COUNT;
             app->cancel_pointer(x, y);
             app->dirty = true;
-            return UI_OK;
+            return finish();
         }
-        if (app->dirty && !app->render(false)) { return UI_ERROR_PLATFORM; }
+        if (app->dirty && !app->render(false)) {
+            app->cancel_pointer(x,y);
+            return UI_ERROR_PLATFORM;
+        }
+        if (previous_error == UI_OK && app->binding_error != UI_OK) return finish();
         if (!app->captured_control && app->workspace && app->dock_window) {
             auto& windows = app->workspace->layout.floating;
             auto floating = std::find_if(windows.begin(), windows.end(), [&](const auto& w) { return w.id == app->dock_window; });
@@ -12875,17 +12987,17 @@ ui_result ui_host_pointer(ui_app* app, ui_pointer_action action, int32_t x, int3
             app->begin_drag(x, y);
             app->dirty = true;
         } else if (action == UI_POINTER_MOVE) {
-            if (app->pointer_handled(action,x,y)) return UI_OK;
+            if (app->pointer_handled(action,x,y)) return finish();
             if (app->dragged_control) { app->update_drag_value(*app->dragged_control, x, y); }
         } else if (std::exchange(app->host_pointer_down, false) || app->captured_control) {
-            if (app->end_pointer_event(x,y)) return UI_OK;
+            if (app->end_pointer_event(x,y)) return finish();
             auto* pressed = std::exchange(app->pressed_control, nullptr);
             app->dirty = true;
             if (app->dragged_control) { app->finish_drag(x, y); }
             else if ((app->workspace && app->workspace->drag.prepared) ||
                      (pressed && pressed == app->hovered_control) || !app->root) { app->click(x, y); }
         }
-        return UI_OK;
+        return finish();
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }

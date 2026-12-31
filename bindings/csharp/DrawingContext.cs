@@ -34,7 +34,29 @@ public sealed class DrawingContext
         }
     }
 
-    internal void Invalidate() => handle = 0;
+    internal static Result Invoke(App app, Action<DrawingContext> callback, nint draw, Size size, uint dpi)
+    {
+        DrawingContext? drawing = null;
+        app.EnterBindingCallback();
+        try
+        {
+            drawing = new DrawingContext(draw, size, dpi);
+            callback(drawing);
+            return Result.Ok;
+        }
+        catch (Exception error)
+        {
+            app.CaptureBindingError(error);
+            return Result.InvalidState;
+        }
+        finally
+        {
+            drawing?.Invalidate();
+            app.ExitBindingCallback();
+        }
+    }
+
+    private void Invalidate() => handle = 0;
     public Size Size { get { _ = Handle; return size; } }
     public uint Dpi { get { _ = Handle; return dpi; } }
 
@@ -110,24 +132,7 @@ public sealed partial class Node
     private static Result Render(nint context, nint draw, Size size, uint dpi)
     {
         var (app, callback) = ((App, Action<DrawingContext>))GCHandle.FromIntPtr(context).Target!;
-        DrawingContext? drawing = null;
-        app.EnterBindingCallback();
-        try
-        {
-            drawing = new DrawingContext(draw, size, dpi);
-            callback(drawing);
-            return Result.Ok;
-        }
-        catch (Exception error)
-        {
-            app.CaptureBindingError(error);
-            return Result.InvalidState;
-        }
-        finally
-        {
-            drawing?.Invalidate();
-            app.ExitBindingCallback();
-        }
+        return DrawingContext.Invoke(app, callback, draw, size, dpi);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

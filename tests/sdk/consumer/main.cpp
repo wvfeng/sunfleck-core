@@ -6,6 +6,7 @@
 #include <sunfleck/elements.hpp>
 #include <fstream>
 #include <stdexcept>
+#include <type_traits>
 class Counter {
 public:
     int Count = 0;
@@ -46,6 +47,57 @@ static bool custom_drawing()
     surface.clearRenderCallback();
     app.poll(0);
     return initial > 0 && repainted > initial && calls == repainted;
+}
+
+static bool adorner_layer()
+{
+    static_assert(!std::is_copy_constructible_v<sunfleck::Adorner>);
+    static_assert(std::is_nothrow_move_constructible_v<sunfleck::Adorner>);
+    sunfleck::App app(UI_SOFTWARE, true);
+    auto canvas = app.createNode(UI_CANVAS), target = app.createNode(UI_BORDER);
+    target.setCanvasPosition(32, 24);
+    target.setWidth(48);
+    target.setHeight(32);
+    canvas.append(target);
+    app.setRoot(canvas);
+    app.openWindow();
+    auto* host = app.nativeHandle();
+    if (ui_host_resize(host, 320, 200, 96) != UI_OK || ui_host_focus(host, 1) != UI_OK) return false;
+    app.poll(0);
+
+    unsigned paints = 0;
+    bool down = false, moved = false, up = false;
+    sunfleck::Adorner grip;
+    grip = sunfleck::AdornerLayer::add(target, [&](sunfleck::DrawingContext& draw) {
+        ++paints;
+        draw.fillRectangle({-4,4,8,8}, ui_color{0xff336699});
+    }, [&](ui_pointer_action action, ui_point local) {
+        if (action == UI_POINTER_DOWN) down = local.x >= -4 && local.x < 0 && local.y >= 4 && local.y < 12;
+        if (action == UI_POINTER_MOVE) moved = down && local.x > 52;
+        if (action == UI_POINTER_UP) {
+            grip.reset();
+            up = moved && local.x > 52;
+        }
+        return true;
+    }, 4);
+    auto outline = sunfleck::AdornerLayer::add(target, [](sunfleck::DrawingContext& draw) {
+        draw.drawRectangle({-4,-4,draw.size().width + 8,draw.size().height + 8}, ui_color{0xff336699});
+    }, {}, 4);
+    app.poll(0);
+    const auto initial = paints;
+    grip.invalidate();
+    app.poll(0);
+    if (!grip.isAttached() || !outline.isAttached() || !initial || paints <= initial) return false;
+    const auto start = target.toWindow({-2,8});
+    if (ui_host_pointer(host, UI_POINTER_DOWN, int(start.x), int(start.y)) != UI_OK ||
+        ui_host_pointer(host, UI_POINTER_MOVE, 200, 80) != UI_OK ||
+        ui_host_pointer(host, UI_POINTER_UP, 200, 80) != UI_OK || !up || grip.isAttached()) return false;
+
+    target.detach();
+    if (outline.isAttached()) return false;
+    try { outline.invalidate(); }
+    catch (const sunfleck::Error& error) { return error.result() == UI_ERROR_INVALID_STATE; }
+    return false;
 }
 
 static bool input_and_close()
@@ -102,6 +154,7 @@ int main(int argc, char** argv)
     if (!input_and_close()) return 22;
     if (!calendar_and_input()) return 25;
     if (!custom_drawing()) return 26;
+    if (!adorner_layer()) return 27;
     std::ifstream file(argv[1]);
     std::string xml{std::istreambuf_iterator<char>(file), {}};
     sunfleck::App app(UI_SOFTWARE, true);
