@@ -1986,6 +1986,13 @@ struct ui_app : ui_window_context, ui_window_session {
     void finish_edit(ui_node& node, text_editing::Selection selection, bool changed)
     {
         node.set_text_selection(selection.first,selection.last,selection.backward);
+        // After a hard break the insertion point belongs to the new line.
+        // Replay and IME commits must use the same edge as keyboard input.
+        if (selection.first == selection.last) {
+            node.clear_selection();
+            if (node.caret && (node.text[node.caret-1] == L'\n' || node.text[node.caret-1] == L'\r'))
+                node.caret_trailing = false;
+        }
         if (changed) publish_editor_text(node);
         if (focus == &node) reset_caret();
         else binding_app_dirty(this);

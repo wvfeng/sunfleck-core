@@ -143,6 +143,10 @@ int main(int argc,char** argv) {
         key(window,VK_END,false,true); check(multi->caret==multi->text.size(),"Ctrl End reaches document boundary");
         SendMessageW(window,WM_CHAR,13,0); app.poll(0);
         check(!multi->caret_trailing && multi->text.back()==L'\n',"Enter selects leading edge of new line");
+        const auto afterEnter = multi->text;
+        check(ui_node_undo(multi) == UI_OK && multi->text.size()+1 == afterEnter.size(),"Undo hard break");
+        check(ui_node_redo(multi) == UI_OK && multi->text == afterEnter && !multi->caret_trailing,
+              "Redo selects leading edge after hard break");
         const auto beforeComposition=multi->caret;
         SendMessageW(window,WM_IME_STARTCOMPOSITION,0,0);
         key(window,VK_LEFT); key(window,VK_DELETE);
