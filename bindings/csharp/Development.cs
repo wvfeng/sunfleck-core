@@ -357,6 +357,10 @@ public sealed partial class App
             if (Native.FindDebugNode(app,entry.Value.Id,out var current) != Result.Ok || current != entry.Key.Node)
                 { pointerHandlers.Remove(entry.Key); }
         }
+        foreach (var subscription in routedSubscriptions.ToArray())
+        {
+            if (subscription.IsRetired(app)) { subscription.Dispose(); }
+        }
         foreach (var entry in keyHandlers.ToArray())
         {
             if (Native.FindDebugNode(app, entry.Value.Id, out var current) != Result.Ok || current != entry.Key.Node)

@@ -19,22 +19,22 @@ public sealed partial class Node
         var descriptor = new Native.RegisteredPropertyDescriptor {
             Size = (uint)Marshal.SizeOf<Native.RegisteredPropertyDescriptor>(), Version = 1
         };
-        SunfleckException.Check(Native.DescribeRegisteredProperty(Handle, property.Id, ref descriptor));
+        App.CheckBindingResult(Native.DescribeRegisteredProperty(Handle, property.Id, ref descriptor));
         return new(new(descriptor.Id), Marshal.PtrToStringUTF8(descriptor.Name)!,
             Marshal.PtrToStringUTF8(descriptor.OwnerNamespace)!, Marshal.PtrToStringUTF8(descriptor.OwnerName)!,
             (PropertyValueType)descriptor.Kind, descriptor.Effects, descriptor.ReadOnly != 0,
             ComponentValues.Decode(descriptor.Default, null, App));
     }
     public object? GetProperty(RegisteredProperty property) {
-        SunfleckException.Check(Native.GetRegisteredProperty(Handle, property.Id, out var value));
+        App.CheckBindingResult(Native.GetRegisteredProperty(Handle, property.Id, out var value));
         return ComponentValues.Decode(value, null, App);
     }
     public object? GetBaseProperty(RegisteredProperty property) {
-        SunfleckException.Check(Native.GetRegisteredBaseProperty(Handle, property.Id, out var value));
+        App.CheckBindingResult(Native.GetRegisteredBaseProperty(Handle, property.Id, out var value));
         return ComponentValues.Decode(value, null, App);
     }
     public PropertyValueSource GetPropertySource(RegisteredProperty property) {
-        SunfleckException.Check(Native.GetRegisteredPropertySource(Handle, property.Id, out var source));
+        App.CheckBindingResult(Native.GetRegisteredPropertySource(Handle, property.Id, out var source));
         return source;
     }
     public void SetProperty(RegisteredProperty property, object? value)

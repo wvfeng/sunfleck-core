@@ -83,7 +83,7 @@ ui_window_invoke / C++ Window.withContext / C# Window.WithContext 在同步回�
 | ui_dock / ui_dock_item | App 持有工作区，工作区持有项目 | 项目借用内容节点，关闭项目不销毁节点 |
 | ui_draw_context | 绘制期间临时提供 | 不能保存、跨线程或在回调结束后使用 |
 
-ui_node_append 要求同一 App 和窗口会话、父类型允许子节点、子节点尚无父节点且不能形成环。父子关系不转移节点的内存所有权，也不是通用换父 API。Dock 使用专用移动操作维护布局与焦点，普通调用方不应放宽 append 的约束。
+`ui_node_append` 和 `ui_node_insert` 要求同一 App 和窗口会话、父类型允许子节点、子节点尚无父节点且不能形成环。使用 `ui_node_move_to` 重排或换父，使用 `ui_node_detach` 移除并保留子树。父子关系不转移节点的内存所有权。Dock 使用专用移动操作维护布局与焦点。详见[动态子节点与扩展机制](dynamic-controls.md)。
 
 普通程序节点脱离可见树后仍由 App 持有；Fleck 事务刷新会回收删除或替换的页面节点，销毁停用页面也会释放所属资源。Dock 装饰、目标指示器和模板直接产生绘制命令，不分配业务节点。
 

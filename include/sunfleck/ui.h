@@ -321,6 +321,17 @@ ui_result ui_app_get_fleck_root(ui_app* app, ui_node** out_root);
 /* Nodes and borrowed node handles live until app destruction. All calls use the UI thread. */
 ui_result ui_node_create(ui_app* app, ui_node_kind kind, ui_node** out_node);
 ui_result ui_node_append(ui_node* parent, ui_node* child);
+/* Indices address logical children. Insert requires an unattached child.
+   Move accepts attached or detached nodes in the same window; index is the
+   final position, UINT32_MAX means last. Removal preserves the App-owned
+   subtree and its handles. ItemsSource and generated visuals manage their
+   own children and cannot be edited through these operations. */
+ui_result ui_node_insert(ui_node* parent, uint32_t index, ui_node* child);
+ui_result ui_node_remove(ui_node* parent, ui_node* child);
+ui_result ui_node_remove_at(ui_node* parent, uint32_t index);
+ui_result ui_node_clear_children(ui_node* parent);
+ui_result ui_node_move_to(ui_node* child, ui_node* new_parent, uint32_t index);
+ui_result ui_node_detach(ui_node* child);
 typedef enum ui_tree_kind { UI_LOGICAL_TREE, UI_VISUAL_TREE } ui_tree_kind;
 /* Focus a visible interactive node, or restore the remembered node of a focus scope. */
 ui_result ui_node_focus(ui_node* node);
@@ -596,6 +607,36 @@ typedef struct ui_binding_value {
        Length uses number + integer unit, Enum uses integer. */
     union { ui_command* command; ui_model* model; const double* geometry; };
 } ui_binding_value;
+
+/* Custom events share one id per qualified name within an App. Names use
+   Fleck model identifier syntax (for example, "Editor.Saved"). Ids do not
+   survive their App. A raise snapshots the logical route and subscriptions:
+   preview from root to source, direct on source, bubble from source to root.
+   Class handlers run before instance handlers at each step. Returning nonzero
+   marks the event handled; only handled_events_too listeners then run. */
+typedef uint64_t ui_routed_event_id;
+typedef struct ui_routed_subscription ui_routed_subscription;
+typedef struct ui_routed_event_args {
+    ui_node* source;
+    ui_routed_event_id event_id;
+    ui_event_phase phase;
+    uint32_t handled;
+    const ui_binding_value* value; /* optional, borrowed during the callback */
+} ui_routed_event_args;
+typedef int (*ui_routed_event_handler)(ui_node* sender, const ui_routed_event_args* args, void* context);
+ui_result ui_app_register_routed_event(ui_app* app, const char* name, ui_routed_event_id* event_id);
+ui_result ui_node_add_handler(ui_node* node, ui_routed_event_id event_id, ui_event_phase phase,
+                              uint32_t handled_events_too, ui_routed_event_handler handler, void* context,
+                              ui_routed_subscription** subscription);
+ui_result ui_app_register_class_handler(ui_app* app, ui_node_kind kind, ui_routed_event_id event_id,
+                                        ui_event_phase phase, uint32_t handled_events_too,
+                                        ui_routed_event_handler handler, void* context, ui_routed_subscription** subscription);
+/* Destroy once on the UI thread. Safe after node/App destruction. Removed
+   handlers are skipped even during an active raise. */
+ui_result ui_routed_subscription_destroy(ui_routed_subscription* subscription);
+/* Optional value and handled output. The value is copied synchronously. */
+ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id event_id, const ui_binding_value* value, uint32_t* handled);
+
 static inline ui_binding_value ui_value_from_decimal(ui_decimal number) {
     ui_binding_value value = {UI_VALUE_DECIMAL};
     value.decimal_high = number.high;
@@ -758,6 +799,38 @@ ui_result ui_node_bind_element_property(ui_node* target, ui_node* source, const 
    Registered writes enforce read_only; component-owner setters remain available
    to publish read-only state. Unsupported binding options fail without mutation. */
 typedef uint64_t ui_property_id;
+/* Application-local extensions use the registered property API below. Owners
+   are (namespace, type) pairs; built-ins use "urn:sunfleck:v1". Register an
+   attached property to allow use on any node. Otherwise only the declaring
+   type and explicit additional owners accept the id. The qualified spelling
+   Owner.Name also works for attached properties. Always retain the id when
+   different namespaces use the same spelling.
+
+   Metadata is copied. Callback contexts must live until App destruction.
+   Validation follows coercion; either can reject an operation before publish.
+   The output of coerce is borrowed until the operation returns. Callbacks
+   must not modify the property being processed. The Inherits flag applies
+   across owners; inherited values are resolved through the logical tree.
+   AddOwner accepts NULL metadata to copy the original. OverrideMetadata
+   replaces metadata before the first value access for the target type.
+   These operations apply to extension ids, not the fixed built-in schema. */
+typedef struct ui_extended_property_metadata {
+    uint32_t struct_size, version, flags;
+    ui_binding_mode default_mode;
+    ui_binding_value default_value;
+    ui_result (*validate)(ui_node*, const ui_binding_value*, void*);
+    ui_result (*coerce)(ui_node*, const ui_binding_value*, ui_binding_value*, void*);
+    void (*changed)(ui_node*, ui_property_id, const ui_binding_value* previous, const ui_binding_value* current, void*);
+    void* context;
+} ui_extended_property_metadata;
+ui_result ui_app_register_property(ui_app* app, const char* owner_namespace, const char* owner_name,
+    const char* name, const ui_extended_property_metadata* metadata, ui_property_id* property);
+ui_result ui_app_register_attached_property(ui_app* app, const char* owner_namespace, const char* owner_name,
+    const char* name, const ui_extended_property_metadata* metadata, ui_property_id* property);
+ui_result ui_app_add_property_owner(ui_app* app, ui_property_id property, const char* owner_namespace,
+    const char* owner_name, const ui_extended_property_metadata* metadata);
+ui_result ui_app_override_property_metadata(ui_app* app, ui_property_id property, const char* owner_namespace,
+    const char* owner_name, const ui_extended_property_metadata* metadata);
 typedef struct ui_registered_property_descriptor {
     uint32_t struct_size, version;
     ui_property_id id;
@@ -890,6 +963,9 @@ ui_result ui_component_unsubscribe(ui_component* component, uint64_t subscriptio
    While the component is alive, destroy on the owning UI thread. */
 ui_result ui_component_subscribe_scoped(ui_component* component, const char* event_name, ui_component_event_handler handler, void* context, ui_component_subscription** subscription);
 ui_result ui_component_subscription_destroy(ui_component_subscription* subscription);
+/* Opt a declared component event into routing, per registered component type.
+   ui_component_raise keeps local subscribers and then routes from the host. */
+ui_result ui_component_get_routed_event(ui_component* component, const char* event_name, ui_routed_event_id* event_id);
 ui_result ui_component_raise(ui_component* component, const char* event_name, const ui_binding_value* value);
 
 /* A model may expose a UI-thread text collection. Enabling adds the read-only

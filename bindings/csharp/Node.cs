@@ -123,7 +123,7 @@ public sealed partial class Node
     {
         ArgumentNullException.ThrowIfNull(child);
         App.CheckOwner(child.App);
-        SunfleckException.Check(Native.Append(Handle, child.Handle));
+        App.CheckBindingResult(Native.Append(Handle, child.Handle));
     }
 
     public void SetLayout(double spacing, double padding)

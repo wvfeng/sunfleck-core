@@ -55,7 +55,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Sunfleck.IconInstall.cmake")
 # linked to one another, and resolve source references against the SDK tag.
 set(core_source "https://github.com/wvfeng/sunfleck-core/blob/v${PROJECT_VERSION}")
 set(guide_source "https://github.com/wvfeng/sunfleck-docs/blob/v1.3.3/guides")
-foreach(manual IN ITEMS sdk sdk-migration distribution performance)
+foreach(manual IN ITEMS sdk sdk-migration distribution performance dynamic-controls)
   set(source "${PROJECT_SOURCE_DIR}/docs/${manual}.md")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
   file(READ "${source}" content)

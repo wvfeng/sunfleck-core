@@ -562,6 +562,7 @@ public sealed partial class App : IDisposable
         gridCallbacks.Clear();
         itemSelectors.Clear();
         activationHandlers.Clear();
+        foreach (var subscription in routedSubscriptions.ToArray()) { subscription.Dispose(); }
         keyHandlers.Clear();
         focusHandlers.Clear();
         dropHandlers.Clear();
@@ -573,6 +574,7 @@ public sealed partial class App : IDisposable
         componentInstances.Clear();
         foreach (var registration in componentRegistrations) { registration.Dispose(); }
         componentRegistrations.Clear();
+        ReleasePropertyCallbacks();
         componentLibraries.Clear();
         foreach (var state in browserCommands.Values) { state.Free(); }
         browserCommands.Clear();

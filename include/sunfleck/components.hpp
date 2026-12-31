@@ -124,6 +124,11 @@ class FrameworkElement {
         std::function<void(FrameworkElement, const ui_binding_value *)> handler) {
         return Subscription(component_, event, std::move(handler));
     }
+    RoutedEvent getRoutedEvent(const char* name) const {
+        RoutedEvent event;
+        detail::check(ui_component_get_routed_event(component_, name, &event.id));
+        return event;
+    }
     template <class T> void raise(const char *event, T &&value) {
         ui_binding_value encoded{};
         std::string text;

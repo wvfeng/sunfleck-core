@@ -86,10 +86,21 @@ struct RegisteredProperty {
     bool operator==(const RegisteredProperty&) const = default;
 };
 
+inline ui_extended_property_metadata propertyMetadata(ui_binding_value value,
+    uint32_t flags = UI_PROPERTY_BINDABLE | UI_PROPERTY_TWO_WAY, ui_binding_mode mode = UI_BIND_ONE_WAY) {
+    return {sizeof(ui_extended_property_metadata), 1, flags, mode, value, nullptr, nullptr, nullptr, nullptr};
+}
+
 class Binding;
 class PriorityBinding;
 class BindingGroup;
 class BindingExpression;
+struct RoutedEvent {
+    ui_routed_event_id id = 0;
+    bool operator==(const RoutedEvent&) const = default;
+};
+class RoutedSubscription;
+struct RoutedEventArgs;
 class Node {
 public:
     using Action = void (*)(ui_node*, void*) noexcept;
@@ -512,6 +523,14 @@ public:
     void setActivationHandler(ui_event_phase phase, ui_activation_handler handler, void* context = nullptr) const {
         detail::check(ui_node_set_activation_handler(node_,phase,handler,context));
     }
+    using RoutedHandler = std::function<bool(Node, const RoutedEventArgs&)>;
+    [[nodiscard]] RoutedSubscription addHandler(RoutedEvent event, ui_event_phase phase,
+        RoutedHandler handler, bool handledEventsToo = false) const;
+    bool raiseEvent(RoutedEvent event, const ui_binding_value* value = nullptr) const {
+        uint32_t handled = 0;
+        detail::check(ui_node_raise_event(node_, event.id, value, &handled));
+        return handled != 0;
+    }
     void beginStoryboard() const { detail::check(ui_node_begin_storyboard(node_)); }
     void registerVisualState(const char* group, const char* name, const char* storyboardXml) const {
         detail::check(ui_node_register_visual_state(node_, group, name, storyboardXml));
@@ -532,6 +551,12 @@ public:
     }
 
     void append(Node child) const { detail::check(ui_node_append(node_, child.node_)); }
+    void insert(uint32_t index, Node child) const { detail::check(ui_node_insert(node_, index, child.node_)); }
+    void remove(Node child) const { detail::check(ui_node_remove(node_, child.node_)); }
+    void removeAt(uint32_t index) const { detail::check(ui_node_remove_at(node_, index)); }
+    void clearChildren() const { detail::check(ui_node_clear_children(node_)); }
+    void moveTo(Node parent, uint32_t index = UINT32_MAX) const { detail::check(ui_node_move_to(node_, parent.node_, index)); }
+    void detach() const { detail::check(ui_node_detach(node_)); }
 
     void setAction(Action action, void* context = nullptr,
                    ActionConcurrency concurrency = ActionConcurrency::SingleFlight) const
@@ -552,10 +577,58 @@ private:
     friend class DatePicker;
     friend class Control;
     friend class DataContext;
+    friend class RoutedSubscription;
     explicit Node(ui_node* node) noexcept : node_(node) {}
 
     ui_node* node_;
 };
+
+struct RoutedEventArgs {
+    Node source;
+    RoutedEvent event;
+    ui_event_phase phase;
+    bool handled;
+    const ui_binding_value* value;
+};
+
+// Keep this move-only token on the UI thread while subscribed.
+class RoutedSubscription {
+    friend class App;
+    friend class Node;
+    struct State : std::enable_shared_from_this<State> {
+        Node::RoutedHandler handler;
+        explicit State(Node::RoutedHandler callback) : handler(std::move(callback)) {}
+    };
+    static int invoke(ui_node* sender, const ui_routed_event_args* args, void* context) {
+        // A callback may destroy its own subscription.
+        auto state = static_cast<State*>(context)->shared_from_this();
+        return state->handler(Node(sender), {Node(args->source), {args->event_id}, args->phase, args->handled != 0, args->value});
+    }
+    std::shared_ptr<State> state_;
+    ui_routed_subscription* token_ = nullptr;
+    explicit RoutedSubscription(Node::RoutedHandler handler) {
+        if (!handler) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        state_ = std::make_shared<State>(std::move(handler));
+    }
+public:
+    RoutedSubscription(RoutedSubscription&& other) noexcept
+        : state_(std::move(other.state_)), token_(std::exchange(other.token_, nullptr)) {}
+    RoutedSubscription(const RoutedSubscription&) = delete;
+    void reset() {
+        detail::check(ui_routed_subscription_destroy(token_));
+        token_ = nullptr;
+        state_.reset();
+    }
+    ~RoutedSubscription() { (void)ui_routed_subscription_destroy(token_); }
+};
+
+inline RoutedSubscription Node::addHandler(RoutedEvent event, ui_event_phase phase,
+    RoutedHandler handler, bool handledEventsToo) const {
+    RoutedSubscription token(std::move(handler));
+    detail::check(ui_node_add_handler(node_, event.id, phase, handledEventsToo, RoutedSubscription::invoke,
+        token.state_.get(), &token.token_));
+    return token;
+}
 
 inline void setDocumentFont(uint32_t role, const void* bytes, size_t size) { detail::check(ui_document_set_font(role,bytes,size)); }
 
@@ -719,6 +792,38 @@ public:
     App& operator=(const App&) = delete;
 
     ui_app* nativeHandle() const noexcept { return app_.get(); }
+    RegisteredProperty registerProperty(const char* owner, const char* name,
+            const ui_extended_property_metadata& metadata, const char* ns = "urn:sunfleck:v1") {
+        RegisteredProperty property;
+        detail::check(ui_app_register_property(nativeHandle(), ns, owner, name, &metadata, &property.id));
+        return property;
+    }
+    RegisteredProperty registerAttachedProperty(const char* owner, const char* name,
+            const ui_extended_property_metadata& metadata, const char* ns = "urn:sunfleck:v1") {
+        RegisteredProperty property;
+        detail::check(ui_app_register_attached_property(nativeHandle(), ns, owner, name, &metadata, &property.id));
+        return property;
+    }
+    void addPropertyOwner(RegisteredProperty property, const char* owner,
+            const ui_extended_property_metadata* metadata = nullptr, const char* ns = "urn:sunfleck:v1") {
+        detail::check(ui_app_add_property_owner(nativeHandle(), property.id, ns, owner, metadata));
+    }
+    void overridePropertyMetadata(RegisteredProperty property, const char* owner,
+            const ui_extended_property_metadata& metadata, const char* ns = "urn:sunfleck:v1") {
+        detail::check(ui_app_override_property_metadata(nativeHandle(), property.id, ns, owner, &metadata));
+    }
+    RoutedEvent registerRoutedEvent(const char* name) {
+        RoutedEvent event;
+        detail::check(ui_app_register_routed_event(app_.get(), name, &event.id));
+        return event;
+    }
+    [[nodiscard]] RoutedSubscription registerClassHandler(ui_node_kind kind, RoutedEvent event,
+        ui_event_phase phase, Node::RoutedHandler handler, bool handledEventsToo = false) {
+        RoutedSubscription token(std::move(handler));
+        detail::check(ui_app_register_class_handler(app_.get(), kind, event.id, phase, handledEventsToo,
+            RoutedSubscription::invoke, token.state_.get(), &token.token_));
+        return token;
+    }
     void advanceAnimationClock(uint32_t elapsedMs) { detail::check(ui_app_advance_animation_clock(app_.get(),elapsedMs)); }
     void setReducedMotion(bool enabled) { detail::check(ui_app_set_reduced_motion(app_.get(),enabled)); }
     void setAnimationCompleted(ui_animation_completed callback,void* context = nullptr) {

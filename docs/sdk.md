@@ -1,5 +1,7 @@
 # 安装式 SDK 与独立消费
 
+开发版新增[自定义属性、路由事件与动态子节点](dynamic-controls.md)，包含从 WPF 迁移的 C# 示例和 C、C++ 接口对照。
+
 **1.3.4 升级提示**　请先核对[迁移清单](sdk-migration.md#从-133-升级到-134)。表单可从 [NumericBox](#numericbox)、[日期选择](date-picker.md)、[可编辑选择](editable-choice.md) 和 [C++ 文本转换](text-converters.md) 开始。桌面交互见[键盘与焦点](#键盘焦点与文本选区)、[窗口状态](window-interop.md) 和[关闭确认](#窗口关闭确认)。
 
 模型、队列配置与各入口的边界见[容量与资源限制](limits.md)。

@@ -2429,9 +2429,14 @@ ui_result prepare_context(ui_node& node, ui_model* inherited, ContextPlan& updat
         if (releasing && effective == releasing) effective = update.value.value.model = nullptr;
         updates.nodes.push_back(std::move(update));
     }
-    if (node.component) {
+    if (node.component || node.extended_properties || (node.owner && !components::registry(node.owner).extensions.empty())) {
         if (auto status = components::prepare_inherited_values(node, updates.components); status != UI_OK) return status;
-        if (auto status = components::prepare_context_bindings(*node.component, effective, updates.components); status != UI_OK) return status;
+        if (node.component) {
+            if (auto status = components::prepare_context_bindings(*node.component, effective, updates.components); status != UI_OK) return status;
+        }
+        if (node.extended_properties) {
+            if (auto status = components::prepare_context_bindings(*node.extended_properties, effective, updates.components); status != UI_OK) return status;
+        }
     }
     if (auto status = prepare_node_context(node, effective, updates); status != UI_OK) return status;
     for (auto* child : node.children) {
@@ -2520,6 +2525,24 @@ ui_result binding_initialize_data_triggers(ui_node& node)
 ui_result binding_refresh_data_context(ui_node& root)
 {
     return change_context(&root, root.local_data_context, root.has_local_data_context, true);
+}
+// Preflight all detached siblings before publishing any new binding sources.
+ui_result binding_refresh_data_contexts(const std::vector<ui_node*>& roots)
+{
+    if (roots.size() == 1) return binding_refresh_data_context(*roots.front());
+    if (changing_context) return UI_ERROR_INVALID_STATE;
+    struct Guard { ~Guard() { changing_context = false; } } guard;
+    changing_context = true;
+    try {
+        ContextPlan updates;
+        for (auto* root : roots) {
+            auto* parent = root->inheritance_parent();
+            if (auto status = prepare_context(*root, parent ? binding_data_context(*parent) : nullptr, updates); status != UI_OK) return status;
+        }
+        if (auto status = commit_context(updates); status != UI_OK) return status;
+        for (auto* source : updates.routed) source->refresh_command();
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 ui_result binding_set_data_context(ui_node* node, ui_model* model, bool has_value)
 {

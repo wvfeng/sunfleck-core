@@ -140,6 +140,7 @@ ui_result binding_read_command(ui_node& node,const std::string& path,ui_command*
 ui_model* binding_data_context(const ui_node& node);
 ui_result binding_initialize_data_triggers(ui_node& node);
 ui_result binding_refresh_data_context(ui_node& root);
+ui_result binding_refresh_data_contexts(const std::vector<ui_node*>& roots);
 ui_result binding_release_data_context(ui_model& model);
 bool binding_releasing_model();
 ui_result binding_set_data_context(ui_node* node, ui_model* model, bool has_value);

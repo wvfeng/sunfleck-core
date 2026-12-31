@@ -1,4 +1,5 @@
 #include "components.h"
+#include "tree_edit_scope.h"
 #include "resource_limits.h"
 #include <sunfleck/ui.h>
 #include "raster.h"
@@ -433,6 +434,7 @@ struct ui_app : ui_window_context, ui_window_session {
     bool reading_cell = false;
     std::vector<Posted> posted;
     bool dispatching = false;
+    bool changing_tree = false;
     struct ActionDispatch {
         ui_node* node;
         bool deferred = false;
@@ -1335,12 +1337,13 @@ struct ui_app : ui_window_context, ui_window_session {
         if (target) {
             auto& node = *target;
             if (node.kind == UI_LABEL && node.anchor) {
-                if (!node.anchor->is_visible() || !node.anchor->is_enabled() || !in_scope(node.anchor,modal_scope())) return;
+                if (!owns_input(node.anchor) || !node.anchor->is_visible() || !node.anchor->is_enabled() || !in_scope(node.anchor,modal_scope())) return;
                 assign_focus(node.anchor);
                 reset_caret();
                 return;
             }
             assign_focus(&node);
+            if (!owns_input(&node)) return;
             reset_caret();
             if (is_editor(node.kind) || node.text_selectable) {
                 const auto font = text_format::effective(node);
@@ -1512,13 +1515,19 @@ struct ui_app : ui_window_context, ui_window_session {
 #ifdef _WIN32
             extend=GetKeyState(VK_SHIFT)<0;
 #endif
-            click(x,y); node->selection_anchor=extend?anchor:node->caret;
+            click(x,y);
+            if (focus != node || !owns_input(node)) return;
+            node->selection_anchor=extend?anchor:node->caret;
             node->anchor_trailing=extend?anchor_trailing:node->caret_trailing;
             dragged_control=node; node->dragging=true; return;
         }
         if (hit != interactive.rend() && (*hit)->kind == UI_DOCUMENT_VIEW) {
-            dragged_control = *hit; assign_focus(dragged_control); dragged_control->dragging = true;
-            document::pointer(**hit, 0, x, y); dirty = true; return;
+            auto* document_node = *hit;
+            dragged_control = document_node;
+            assign_focus(document_node);
+            if (dragged_control != document_node || !owns_input(document_node)) return;
+            document_node->dragging = true;
+            document::pointer(*document_node, 0, x, y); dirty = true; return;
         }
         if (hit == interactive.rend() || ((*hit)->kind != UI_SLIDER && (*hit)->kind != UI_SPLIT_VIEW)) {
             return;
@@ -1533,15 +1542,20 @@ struct ui_app : ui_window_context, ui_window_session {
         }
     }
 
+    static void end_drag(ui_node& node)
+    {
+        node.dragging = node.clearing_text = false;
+        if (node.table) node.table->resizing_column = -1;
+        if (node.kind == UI_DOCUMENT_VIEW) document::pointer(node,3,0,0);
+    }
+
     void cancel_drag()
     {
         if (workspace && (!workspace->drag.window_move || workspace->drag.window == dock_window)) {
             docking::cancel(*workspace);
         }
         if (auto* node = std::exchange(dragged_control, nullptr)) {
-            node->dragging = node->clearing_text = false;
-            if (node->table) node->table->resizing_column=-1;
-            if(node->kind == UI_DOCUMENT_VIEW) document::pointer(*node,3,0,0);
+            end_drag(*node);
             dirty = true;
         }
     }
@@ -3026,6 +3040,15 @@ struct ui_app : ui_window_context, ui_window_session {
     }
 };
 
+TreeEditScope::TreeEditScope(ui_app& a) : app(a), dispatching(std::exchange(a.dispatching, true)),
+    changing(std::exchange(a.changing_tree, true)) {}
+
+TreeEditScope::~TreeEditScope()
+{
+    app.changing_tree = changing;
+    app.dispatching = dispatching;
+}
+
 namespace {
 // Session slots own stable context addresses used by native window callbacks.
 // Park the currently dispatched context before exchanging session ownership.
@@ -3372,7 +3395,7 @@ ui_result apply_resource_value(ui_node& node, ui_property property, ui_value_pre
 ui_result lookup_resource(ui_node& node, const std::string& key, const ResourceChange& change,
                           std::optional<BindingValue>& result)
 {
-    for (auto* owner = &node; owner; owner = owner == change.attaching && !owner->content_owner ? change.parent : owner->inheritance_parent()) {
+    for (auto* owner = &node; owner; owner = owner == change.attaching ? change.parent : owner->inheritance_parent()) {
         if (!owner->resources) continue;
         if (auto value = change.find(owner->resources->overrides,key)) { result = *value; return UI_OK; }
         auto found = owner->resources->declarations.find(key);
@@ -5106,7 +5129,8 @@ ui_result fleck::can_load(ui_app* app)
     if (const auto status = check(app); status != UI_OK) {
         return status;
     }
-    return app->opened || app->closing || (app->workspace && app->workspace->notifying) ? UI_ERROR_INVALID_STATE : UI_OK;
+    return app->opened || app->closing || app->changing_tree || (app->workspace && app->workspace->notifying)
+        ? UI_ERROR_INVALID_STATE : UI_OK;
 }
 
 static bool accepts_text(ui_node_kind kind);
@@ -5148,6 +5172,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
 static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string_view input, ui_fleck_diagnostic& result,
                                     bool resolve_bindings, const ui_fleck_data_context* context, ui_model* model, bool refresh)
 {
+    if (app->changing_tree) return UI_ERROR_INVALID_STATE;
     if (model && model->owner != app) { return UI_ERROR_INVALID_ARGUMENT; }
     if (context && (!valid_fleck_exports(app, context->text_sources, context->text_source_count,
                                          &ui_fleck_text_export::source) ||
@@ -5332,6 +5357,10 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                     throw std::range_error("Live refresh matched an existing node more than once");
                 }
                 remap.emplace(next, existing ? existing : next);
+            }
+            std::function<ui_result()> commit_extensions;
+            if (auto status = components::prepare_extension_refresh(staged, remap, commit_extensions); status != UI_OK) {
+                return status;
             }
             std::optional<docking::Layout> updated_layout;
             std::vector<std::unique_ptr<ui_dock_item>> refreshed_items;
@@ -5544,6 +5573,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                     }
                 }
                 next.panel_callbacks = existing.panel_callbacks;
+                next.routed_handlers = existing.routed_handlers;
                 next.tree_selected = existing.tree_selected;
                 if (!next.component_scope) {
                     next.action = existing.action;
@@ -5593,6 +5623,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 }
             }
             static_assert(std::is_nothrow_move_assignable_v<ui_node>);
+            std::optional<TreeEditScope> edit(std::in_place, *app);
             if (app->drop_active) leave_drop(*app,*app);
             for (auto& [id, window] : app->dock_windows) {
                 (void)id;
@@ -5660,6 +5691,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 } else {
                     *page_nodes[i] = std::move(*staged[i]);
                     if (auto& source=page_nodes[i]->element_property_source) source->node=page_nodes[i];
+                    if (auto& holder=page_nodes[i]->extended_properties) holder->host=page_nodes[i];
                 }
             }
             app->fleck_page.named = std::move(named.ordered);
@@ -5696,6 +5728,9 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
             } else if (declared_dock) {
                 app->workspace = std::move(declared_dock);
             }
+            if (commit_extensions) binding_app_error(app, commit_extensions());
+            // Mounted controls may add children once the live tree is complete.
+            edit.reset();
             for (auto* node : app->fleck_page.nodes) {
                 if (!node->routed_command.empty()) node->refresh_command();
                 try { components::mount(*node); } catch (...) { binding_app_error(app, UI_ERROR_INVALID_STATE); }
@@ -5971,6 +6006,7 @@ ui_result ui_app_discard_fleck_page(ui_app* app, ui_node* root)
         [&](const auto& entry) { return entry.root == root; });
     if (page == app->inactive_fleck_pages.end() || (page->workspace && page->workspace->notifying)) { return UI_ERROR_INVALID_STATE; }
     const auto owns = [&](const ui_node* node) { return node && node->source == page->source; };
+    if (owns(app->root)) return UI_ERROR_INVALID_STATE;
     for (auto* node : page->nodes) {
         if ((node->parent && !owns(node->parent)) ||
             std::any_of(node->children.begin(), node->children.end(), [&](auto* child) { return !owns(child); }) ||
@@ -5982,6 +6018,7 @@ ui_result ui_app_discard_fleck_page(ui_app* app, ui_node* root)
     if (page->exported_model) {
         if (const auto status = ui_model_destroy(page->exported_model); status != UI_OK) { return status; }
     }
+    TreeEditScope edit(*app);
     cancel_retired_capture(*app, owns);
     page->workspace.reset();
     for (auto& node : app->nodes) {
@@ -7769,57 +7806,211 @@ ui_result ui_node_create(ui_app* app, ui_node_kind kind, ui_node** out_node)
     }
 }
 
-ui_result ui_node_append(ui_node* parent, ui_node* child)
+namespace {
+bool can_edit_children(const ui_node& node)
 {
-    if (!parent || !child || parent->owner != child->owner || parent->window_owner != child->window_owner || (!is_container(parent->kind) && !inline_container(parent->kind))) {
-        return UI_ERROR_INVALID_ARGUMENT;
+    if (node.is_items_presenter || node.items_source || node.items_refresh_pending ||
+        node.content_template || node.tree_header || (node.component && !node.items_presenter)) return false;
+    // A generated row owns all its visuals, including nested layout panels.
+    for (auto* n = &node; n; n = n->parent) {
+        if (n->collection_item_id || n->content_template || binding_group_busy(*n)) return false;
     }
-    if (!accepts_child(*parent, child->kind)) {
-        return UI_ERROR_INVALID_ARGUMENT;
+    return true;
+}
+
+bool owns_child_parts(const ui_node& parent, const ui_node& child)
+{
+    return child.is_items_presenter || child.collection_item_id || child.presented_button ||
+        (child.component_scope && child.component_scope == parent.component_scope) ||
+        (child.content_owner && parent.items_presenter != child.parent) ||
+        (child.date_picker && child.date_picker == parent.date_picker) ||
+        (child.editable_choice && child.editable_choice == parent.editable_choice) ||
+        (parent.kind >= UI_DOCK_HOST && parent.kind <= UI_DOCK_GROUP);
+}
+
+struct StaticSelection {
+    ui_node* parent;
+    ui_node* selected = nullptr;
+    explicit StaticSelection(ui_node* node) : parent(node) {
+        if (node && is_selector(node->kind) && node->value < node->children.size())
+            selected = node->children[node->value];
     }
+    void restore() const {
+        if (!selected) return;
+        const auto& children = parent->children;
+        const auto found = std::find(children.begin(), children.end(), selected);
+        const auto value = found != children.end() ? uint32_t(found - children.begin()) :
+            children.empty() ? 0u : std::min(parent->value, uint32_t(children.size()-1));
+        if (parent->value != value) {
+            parent->value = value;
+            properties::capture(*parent, UI_PROPERTY_VALUE);
+        }
+        if (children.empty()) parent->expanded = false;
+    }
+};
+}
+
+static void clear_visual_input(ui_app* app, const std::set<ui_node*>& old, bool detach);
+
+// A null source attaches a new child. A null destination detaches it. With
+// neither child nor destination, clear the source as one context change.
+static ui_result edit_children(ui_node* from, ui_node* to, ui_node* child, uint32_t index)
+{
+    auto* parent = from ? from : to;
+    if (!parent || (!child && to)) return UI_ERROR_INVALID_ARGUMENT;
     auto* app = parent->owner;
-    if (const auto status = check(app); status != UI_OK) {
-        return status;
+    if (auto status = check(app); status != UI_OK) return status;
+    for (auto* node : {from, to, child}) {
+        if (node && (node->owner != app || node->window_owner != parent->window_owner)) return UI_ERROR_INVALID_ARGUMENT;
     }
-    SessionScope scope(*app, parent->window_owner);
-    if (parent->is_items_presenter || parent->content_template || parent->items_source || parent->items_refresh_pending || parent->collection_item_id || app->closing || child->parent || app->root == child) {
-        return UI_ERROR_INVALID_STATE;
+    SessionScope session(*app, parent->window_owner);
+    if (app->changing_tree || app->closing || (app->workspace && app->workspace->notifying)) return UI_ERROR_INVALID_STATE;
+    for (auto* container : {from, to}) {
+        if (!container) continue;
+        if (!is_container(container->kind) && !inline_container(container->kind)) return UI_ERROR_INVALID_ARGUMENT;
+        if (!can_edit_children(*container)) return UI_ERROR_INVALID_STATE;
     }
-    if (app->workspace && app->workspace->notifying) { return UI_ERROR_INVALID_STATE; }
-    for (auto* node = parent; node; node = node->parent) {
-        if (node == child) {
-            return UI_ERROR_INVALID_ARGUMENT;
+    auto* source = from ? &from->item_panel() : nullptr;
+    auto* destination = to ? &to->item_panel() : nullptr;
+    size_t position = 0;
+    if (child) {
+        if (child->parent != source || child->inheritance_parent() != from || app->root == child ||
+            app->fleck_page.root == child || std::any_of(app->inactive_fleck_pages.begin(), app->inactive_fleck_pages.end(),
+                [child](const auto& page) { return page.root == child; })) return UI_ERROR_INVALID_STATE;
+        if (source) {
+            auto found = std::find(source->children.begin(),source->children.end(),child);
+            if (found == source->children.end() || owns_child_parts(*from,*child)) return UI_ERROR_INVALID_STATE;
+            position = size_t(found - source->children.begin());
         }
     }
+    if (destination) {
+        for (auto* n = destination; n; n = n->parent) if (n == child) return UI_ERROR_INVALID_ARGUMENT;
+        if (source != destination && !accepts_child(*to,child->kind)) return UI_ERROR_INVALID_ARGUMENT;
+        const auto last = destination->children.size() - (source == destination ? 1 : 0);
+        if (index == UINT32_MAX) index = uint32_t(last);
+        if (index > last) return UI_ERROR_INVALID_ARGUMENT;
+    }
+
+    TreeEditScope guard(*app);
     try {
-        std::vector<ResourceUpdate> changes;
-        const ResourceChange attachment{nullptr,nullptr,child,parent};
-        auto prepare = [&](auto& self, ui_node& descendant) -> ui_result {
-            if (auto status = prepare_resource_updates(descendant,attachment,changes); status != UI_OK) return status;
-            for (auto* item : descendant.children) if (auto status = self(self,*item); status != UI_OK) return status;
+        StaticSelection previous(from), next(to);
+        if (source && source == destination) {
+            if (position == index) return UI_OK;
+            auto start = source->children.begin();
+            if (position < index) std::rotate(start+position, start+position+1, start+index+1);
+            else std::rotate(start+index, start+position, start+position+1);
+            previous.restore();
+            invalidate_layout(*source,UI_PROPERTY_AFFECTS_MEASURE);
+            binding_app_dirty(app);
             return UI_OK;
+        }
+
+        std::vector<ui_node*> roots;
+        if (child) roots.push_back(child);
+        else roots = source->children;
+        if (roots.empty()) return UI_OK;
+        std::vector<ResourceUpdate> changes;
+        std::set<ui_node*> detached;
+        for (auto* root : roots) {
+            if (from && owns_child_parts(*from,*root)) return UI_ERROR_INVALID_STATE;
+            const ResourceChange attachment{nullptr,nullptr,root,to};
+            auto prepare = [&](auto& self, ui_node& descendant) -> ui_result {
+                if (binding_group_busy(descendant)) return UI_ERROR_INVALID_STATE;
+                if (source) detached.insert(&descendant);
+                if (auto status = prepare_resource_updates(descendant,attachment,changes); status != UI_OK) return status;
+                for (auto* item : descendant.children) if (auto status = self(self,*item); status != UI_OK) return status;
+                return UI_OK;
+            };
+            if (auto status = prepare(prepare,*root); status != UI_OK) return status;
+        }
+
+        // Allocate at the destination first. Erasing pointers from the old
+        // vector retains enough capacity to undo even a full Clear.
+        if (destination) destination->children.insert(destination->children.begin()+index,child);
+        if (source) source->children.erase(source->children.begin()+position, source->children.begin()+position+roots.size());
+        auto link = [&](ui_node* panel, ui_node* logical) {
+            for (auto* root : roots) {
+                root->parent = panel;
+                root->content_owner = panel != logical ? logical : nullptr;
+            }
         };
-        if (auto status = prepare(prepare,*child); status != UI_OK) return status;
-        auto& destination = parent->item_panel();
-        destination.children.push_back(child);
-        child->parent = &destination;
-        if (parent->items_presenter) child->content_owner = parent;
-        auto status = apply_resource_updates(changes);
-        if (status == UI_OK) {
-            status = binding_refresh_data_context(*child);
-            if (status != UI_OK) undo_resource_updates(changes,changes.size());
+        link(destination,to);
+        auto restore = [&] {
+            link(source,from);
+            if (destination) destination->children.erase(destination->children.begin()+index);
+            if (source) source->children.insert(source->children.begin()+position,roots.begin(),roots.end());
+        };
+        ui_result status;
+        try {
+            status = apply_resource_updates(changes);
+            if (status == UI_OK) {
+                status = binding_refresh_data_contexts(roots);
+                if (status != UI_OK) undo_resource_updates(changes,changes.size());
+            }
+        } catch (...) {
+            restore();
+            throw;
         }
         if (status != UI_OK) {
-            child->parent = nullptr;
-            if (parent->items_presenter) child->content_owner = nullptr;
-            destination.children.pop_back();
+            restore();
             return status;
         }
+        for (auto* root : roots) root->attached_by_app = destination != nullptr;
+        if (source) {
+            source->layout_children.clear();
+            invalidate_layout(*source,UI_PROPERTY_AFFECTS_MEASURE);
+            cancel_retired_capture(*app,[&](auto* node){ return detached.contains(node); });
+            clear_visual_input(app,detached,true);
+            previous.restore();
+        }
+        if (destination) {
+            invalidate_layout(*destination,UI_PROPERTY_AFFECTS_MEASURE);
+            if (child->kind == UI_RADIO_BUTTON && child->value) ui_app::clear_radio_peers(*child,false);
+            next.restore();
+        }
+        for (auto* root : roots) invalidate_layout(*root,UI_PROPERTY_AFFECTS_MEASURE);
         binding_app_dirty(app);
         return UI_OK;
-    } catch (const std::bad_alloc&) {
-        return UI_ERROR_OUT_OF_MEMORY;
-    }
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+ui_result ui_node_append(ui_node* parent, ui_node* child)
+{
+    return edit_children(nullptr,parent,child,UINT32_MAX);
+}
+ui_result ui_node_insert(ui_node* parent, uint32_t index, ui_node* child)
+{
+    if (index == UINT32_MAX) return UI_ERROR_INVALID_ARGUMENT;
+    return edit_children(nullptr,parent,child,index);
+}
+ui_result ui_node_remove(ui_node* parent, ui_node* child)
+{
+    if (!child) return UI_ERROR_INVALID_ARGUMENT;
+    return edit_children(parent,nullptr,child,0);
+}
+ui_result ui_node_remove_at(ui_node* parent, uint32_t index)
+{
+    ui_node* child = nullptr;
+    if (auto status = ui_node_get_child(parent,UI_LOGICAL_TREE,index,&child); status != UI_OK) return status;
+    return ui_node_remove(parent,child);
+}
+ui_result ui_node_clear_children(ui_node* parent)
+{
+    return edit_children(parent,nullptr,nullptr,0);
+}
+ui_result ui_node_move_to(ui_node* child, ui_node* new_parent, uint32_t index)
+{
+    if (!child || !new_parent) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(child->owner); status != UI_OK) return status;
+    return edit_children(child->inheritance_parent(),new_parent,child,index);
+}
+ui_result ui_node_detach(ui_node* child)
+{
+    if (!child) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(child->owner); status != UI_OK) return status;
+    if (!child->parent) return UI_ERROR_INVALID_STATE;
+    return ui_node_remove(child->inheritance_parent(),child);
 }
 
 ui_result ui_node_set_layout_value(ui_node* node, ui_property property, const ui_binding_value* value)
@@ -8210,6 +8401,7 @@ ui_result ui_app_set_root(ui_app* app, ui_node* root)
     if (const auto status = check(app); status != UI_OK) {
         return status;
     }
+    if (app->changing_tree) return UI_ERROR_INVALID_STATE;
     if (!root || root->owner != app || root->window_owner != app->active_session || root->parent || is_inline(root->kind)) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
@@ -8435,13 +8627,20 @@ ui_result ui_node_select_all(ui_node* node)
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
-static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_window_session::FleckPageSession* page, std::vector<std::unique_ptr<ui_node>>* pool = nullptr)
+static void clear_visual_input(ui_app* app, const std::set<ui_node*>& old, bool detach)
 {
     auto clear_window = [&](ui_window_context& window) {
+        std::erase_if(window.interactive,[&](auto* node){return old.contains(node);});
+        if (detach && window.headless_button_id &&
+            std::any_of(old.begin(),old.end(),[&](auto* node){return node->debug_id == window.headless_button_id;}))
+            window.headless_button_id = 0;
         if (window.drop_hover.target && old.contains(drag_node(*app,window.drop_hover.target)))
             leave_drop(*app,window,false);
         if (old.contains(window.focus)) {
-            window.focus = nullptr;
+            if (detach) {
+                WindowScope scope(*app,&window == app ? app->current : &window);
+                app->assign_focus(nullptr);
+            } else window.focus = nullptr;
             window.keyboard_focus = false;
             window.host_text.observe(nullptr);
             window.ime_composing = false;
@@ -8457,7 +8656,10 @@ static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_w
         if (old.contains(window.hovered_control)) { window.hovered_control = nullptr; }
         const bool cancelled = old.contains(window.pressed_control) || old.contains(window.dragged_control);
         if (old.contains(window.pressed_control)) { window.pressed_control = nullptr; }
-        if (old.contains(window.dragged_control)) { window.dragged_control = nullptr; }
+        if (old.contains(window.dragged_control)) {
+            if (detach) ui_app::end_drag(*window.dragged_control);
+            window.dragged_control = nullptr;
+        }
         if (cancelled) {
             window.host_pointer_down = false;
             window.pointer_down_handled = true;
@@ -8468,7 +8670,6 @@ static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_w
 #if defined(SUNFLECK_X11)
         if (old.contains(window.paste_target)) { window.paste_target = nullptr; }
 #endif
-        std::erase_if(window.interactive,[&](auto* node){return old.contains(node);});
         std::erase_if(window.scrollable,[&](auto* node){return old.contains(node);});
         std::erase_if(window.debug_paint_order,[&](auto* node){return old.contains(node);});
         std::erase_if(window.overlays,[&](const auto& overlay){return old.contains(overlay.owner);});
@@ -8481,11 +8682,22 @@ static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_w
     }
     for (auto* node : old) {
         if (node->debug_id == app->debug_selection) app->debug_selection = 0;
+        if (detach) {
+            if (node->kind == UI_DIALOG && node->value) ++app->dialog_revision;
+            node->visible = {};
+            node->bounds = {};
+            node->layout_cache.invalidate_measure();
+            continue;
+        }
         for (const auto& binding : node->bindings)
             if (binding.invalid) devtools::recover(*node,binding.property,binding.path);
     }
     if (old.contains(app->hovered_control)) { app->hovered_control = nullptr; }
+}
 
+static void retire_visual_nodes(ui_app* app, const std::set<ui_node*>& old, ui_window_session::FleckPageSession* page, std::vector<std::unique_ptr<ui_node>>* pool = nullptr)
+{
+    clear_visual_input(app,old,false);
     for (auto& node : app->nodes) { if (old.contains(node->anchor)) { node->anchor = nullptr; } }
     if (page) {
         std::erase_if(page->nodes, [&](auto* node) { return old.contains(node); });
@@ -9186,9 +9398,12 @@ static ui_result refresh_content(ui_node& host)
     app->nodes.reserve(app->nodes.size()+staged.size());
     if (page) page->nodes.reserve(page->nodes.size()+staged.size());
     destination.layout_children.clear();
-    cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
-    for (auto* node : retired) components::shutdown(*node);
-    if (!retired.empty()) retire_visual_nodes(app,retired,page);
+    if (!retired.empty()) {
+        TreeEditScope edit(*app);
+        cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
+        for (auto* node : retired) components::shutdown(*node);
+        retire_visual_nodes(app,retired,page);
+    }
     destination.children.swap(children);
     host.text=std::move(text);
     state.visual=std::move(visual);
@@ -9213,6 +9428,7 @@ static ui_result refresh_content(ui_node& host)
 static ui_result refresh_items(ui_node& host, ui_model* source, bool update_selection, bool validate_only)
 {
     auto* app = host.owner;
+    if (app->changing_tree) return UI_ERROR_INVALID_STATE;
     SessionScope scope(*app, host.window_owner);
     try {
         if (host.content_template) return refresh_content(host);
@@ -9699,9 +9915,12 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         if (page) page->nodes.reserve(page->nodes.size()+additions.size()+descendant_count);
         app->nodes.reserve(app->nodes.size()+additions.size()+descendant_count);
         panel.layout_children.clear();
-        cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
-        for (auto* n : retired) components::shutdown(*n);
-        if (!retired.empty()) retire_visual_nodes(app,retired,page,&pool);
+        if (!retired.empty()) {
+            TreeEditScope edit(*app);
+            cancel_retired_capture(*app, [&](ui_node* node) { return retired.contains(node); });
+            for (auto* n : retired) components::shutdown(*n);
+            retire_visual_nodes(app,retired,page,&pool);
+        }
         // Commit only after every replacement subtree has been staged successfully.
         auto attach_content = [&](ui_node& container, TemplateContent& parts) {
             if (container.cell_edit) {
@@ -10035,7 +10254,7 @@ ui_result ui_node_set_items(ui_node* node, const char* const* labels, uint32_t c
     }
     SessionScope scope(*app, node->window_owner);
     auto& destination = node->item_panel();
-    if (node->is_items_presenter || node->items_source || node->items_refresh_pending || !destination.children.empty() || app->closing) {
+    if (app->changing_tree || node->is_items_presenter || node->items_source || node->items_refresh_pending || !destination.children.empty() || app->closing) {
         return UI_ERROR_INVALID_STATE;
     }
     if (count > app->nodes.max_size() - app->nodes.size() || count > destination.children.max_size()) {
@@ -13235,6 +13454,9 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
     ui_fleck_diagnostic local{}; if (!diagnostic) { diagnostic = &local; } *diagnostic = {};
     auto* host = component->host;
     SessionScope session(*app, host->window_owner);
+    // Template callbacks can see staged parts. Attaching live children to
+    // them would leave dangling parent links if the template is rejected.
+    TreeEditScope edit(*app);
     decltype(host->children) saved_children;
     bool saved = false, callback_started = false;
     try {
@@ -13265,6 +13487,15 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         };
         bind(bind, declaration.children.front());
         auto* new_presenter = items_destination(*host,*root);
+        std::set<ui_node*> old;
+        const bool transfer = new_presenter && host->items_presenter && new_presenter->children.empty();
+        auto collect = [&](auto& self, ui_node* node) -> void {
+            if (node->attached_by_app) throw std::range_error("Detach programmatic children before replacing their template");
+            old.insert(node);
+            if (transfer && node == host->items_presenter) return;
+            for (auto* child : node->children) self(self,child);
+        };
+        for (auto* child : saved_children) { collect(collect, child); }
         host->children = {root};
         if (host->content_template && !content_destination(*host)->children.empty())
             throw std::range_error("Static child conflicts with ContentTemplate");
@@ -13280,14 +13511,6 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             callback_started = true;
             if (component->type->lifecycle(component, UI_COMPONENT_TEMPLATE_APPLIED, component->type->context) != UI_OK) { throw std::range_error("Template callback failed"); }
         }
-        std::set<ui_node*> old;
-        const bool transfer = new_presenter && host->items_presenter && new_presenter->children.empty();
-        auto collect = [&](auto& self, ui_node* node) -> void {
-            old.insert(node);
-            if (transfer && node == host->items_presenter) return;
-            for (auto* child : node->children) self(self,child);
-        };
-        for (auto* child : saved_children) { collect(collect, child); }
         auto* page = &app->fleck_page;
         if (std::find(page->nodes.begin(), page->nodes.end(), host) == page->nodes.end()) {
             auto found = std::find_if(app->inactive_fleck_pages.begin(), app->inactive_fleck_pages.end(), [&](const auto& candidate) { return std::find(candidate.nodes.begin(), candidate.nodes.end(), host) != candidate.nodes.end(); });

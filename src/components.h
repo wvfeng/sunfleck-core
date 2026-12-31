@@ -2,10 +2,13 @@
 #include "binding.h"
 #include "property.h"
 #include "fleck.h"
+#include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 
+namespace routed_events { struct Registry; }
 namespace components {
 using Key = std::pair<std::string, std::string>;
 struct Property : BindingValue {
@@ -22,6 +25,7 @@ struct Type {
     Key key, default_template;
     std::vector<Property> properties;
     std::vector<std::string> events;
+    std::map<std::string, ui_routed_event_id, std::less<>> routed_events;
     struct Part {
         std::string name;
         ui_node_kind kind;
@@ -32,7 +36,20 @@ struct Type {
     ui_component_changed changed = nullptr;
     void *context = nullptr;
 };
+struct ExtendedMetadata {
+    Property defaults;
+    ui_extended_property_metadata callbacks{};
+};
+struct ExtendedProperty {
+    Key declaring;
+    std::string name, qualified_name;
+    bool attached = false;
+    std::map<Key, ExtendedMetadata> owners;
+    std::set<Key> sealed;
+};
 struct Registry {
+    std::shared_ptr<routed_events::Registry> routed_events;
+    std::map<ui_property_id, ExtendedProperty> extensions;
     std::map<Key, std::shared_ptr<Type>> types;
     std::map<Key, fleck::Page> documents;
     fleck::DictionarySources dictionaries;
@@ -66,6 +83,7 @@ struct ui_component : std::enable_shared_from_this<ui_component> {
     struct Value : components::Property {
         properties::Slot layers;
         ui_component *component = nullptr;
+        const components::ExtendedMetadata* extension = nullptr;
     };
     std::map<std::string, Value> values;
     bool initialized = false, mounted = false, destroyed = false,
@@ -93,6 +111,11 @@ struct ui_component : std::enable_shared_from_this<ui_component> {
 };
 
 namespace components {
+bool valid_metadata(const ui_component_property_metadata& metadata, ui_value_kind kind, bool read_only);
+const ExtendedMetadata* extension_metadata(const ui_node& node, ExtendedProperty& entry);
+ui_result initialize_extension(ui_node& node, const ExtendedMetadata& metadata, bool read_inherited = true);
+ui_result prepare_extension_refresh(const std::vector<std::unique_ptr<ui_node>>& staged,
+    const std::map<const ui_node*, ui_node*>& remap, std::function<ui_result()>& commit);
 struct ContextBindingUpdate {
     ui_component* component = nullptr;
     std::string name;

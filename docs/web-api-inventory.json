@@ -21,6 +21,16 @@
       ]
     },
     {
+      "c": "ui_app_add_property_owner",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ExtendedProperties.cs"
+      ]
+    },
+    {
       "c": "ui_app_advance_animation_clock",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -343,6 +353,16 @@
       ]
     },
     {
+      "c": "ui_app_override_property_metadata",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ExtendedProperties.cs"
+      ]
+    },
+    {
       "c": "ui_app_pixels",
       "status": "hosted-covered",
       "cppWrappers": [],
@@ -406,6 +426,26 @@
       ]
     },
     {
+      "c": "ui_app_register_attached_property",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ExtendedProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_app_register_class_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
+      ]
+    },
+    {
       "c": "ui_app_register_component_manifest",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
@@ -464,6 +504,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_app_register_property",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/ExtendedProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_app_register_routed_event",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
       ]
     },
     {
@@ -1221,6 +1281,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/PropertySystem.cs"
+      ]
+    },
+    {
+      "c": "ui_component_get_routed_event",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/components.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
       ]
     },
     {
@@ -2609,6 +2679,16 @@
       ]
     },
     {
+      "c": "ui_node_add_handler",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
+      ]
+    },
+    {
       "c": "ui_node_append",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2797,6 +2877,16 @@
       ]
     },
     {
+      "c": "ui_node_clear_children",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
+      ]
+    },
+    {
       "c": "ui_node_clear_data_context",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -2884,6 +2974,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/RegisteredProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_node_detach",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
       ]
     },
     {
@@ -3199,10 +3299,40 @@
       ]
     },
     {
+      "c": "ui_node_insert",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
+      ]
+    },
+    {
+      "c": "ui_node_move_to",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
+      ]
+    },
+    {
       "c": "ui_node_preview_source",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_node_raise_event",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
+      ]
     },
     {
       "c": "ui_node_register_visual_state",
@@ -3222,6 +3352,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/PointerCapture.cs"
+      ]
+    },
+    {
+      "c": "ui_node_remove",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
+      ]
+    },
+    {
+      "c": "ui_node_remove_at",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/NodeChildren.cs"
       ]
     },
     {
@@ -3858,6 +4008,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_routed_subscription_destroy",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/RoutedEvents.cs"
       ]
     },
     {

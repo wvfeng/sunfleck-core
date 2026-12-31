@@ -179,6 +179,41 @@ static ui_result selected_value(ui_app* app)
     return result;
 }
 
+static int on_saved(ui_node* sender, const ui_routed_event_args* args, void* context)
+{
+    return sender != args->source && args->source == context && args->phase == UI_EVENT_BUBBLE;
+}
+
+static int dynamic_controls(ui_app* app)
+{
+    ui_node *panel = NULL, *button = NULL;
+    ui_routed_subscription* subscription = NULL;
+    ui_routed_event_id saved = 0;
+    ui_property_id level = 0;
+    ui_extended_property_metadata metadata = {0};
+    metadata.struct_size = sizeof(metadata);
+    metadata.version = 1;
+    metadata.default_mode = UI_BIND_ONE_WAY;
+    metadata.default_value.kind = UI_VALUE_INT;
+    metadata.flags = UI_PROPERTY_INHERITS | UI_PROPERTY_BINDABLE;
+    ui_binding_value value = metadata.default_value;
+    value.integer = 3;
+    uint32_t handled = 0;
+    int result = ui_node_create(app, UI_PANEL, &panel) == UI_OK &&
+        ui_node_create(app, UI_BUTTON, &button) == UI_OK &&
+        ui_app_register_attached_property(app, "urn:example", "Section", "Level", &metadata, &level) == UI_OK &&
+        ui_node_set_registered_property(panel, level, UI_PRECEDENCE_LOCAL, &value) == UI_OK &&
+        ui_app_register_routed_event(app, "Order.Saved", &saved) == UI_OK &&
+        ui_node_add_handler(panel, saved, UI_EVENT_BUBBLE, 0, on_saved, button, &subscription) == UI_OK &&
+        ui_node_insert(panel, 0, button) == UI_OK &&
+        ui_node_get_registered_property(button, level, &value) == UI_OK && value.integer == 3 &&
+        ui_node_raise_event(button, saved, NULL, &handled) == UI_OK && handled &&
+        ui_node_detach(button) == UI_OK &&
+        ui_node_get_registered_property(button, level, &value) == UI_OK && value.integer == 0 &&
+        ui_node_raise_event(button, saved, NULL, &handled) == UI_OK && !handled;
+    return ui_routed_subscription_destroy(subscription) == UI_OK && result;
+}
+
 int main(void)
 {
     const ui_app_options options = {sizeof(options), UI_API_VERSION, UI_SOFTWARE, UI_HEADLESS};
@@ -187,8 +222,10 @@ int main(void)
     ui_app* app = NULL;
     if (ui_app_create(&options, &app) != UI_OK) return 1;
     const int decimal_ok = decimal_binding(app);
+    const int controls_ok = dynamic_controls(app);
     ui_app_destroy(app);
     if (!decimal_ok) return 21;
+    if (!controls_ok) return 24;
     if (ui_app_create(&options, &app) != UI_OK) return 1;
     ui_TabView tabs;
     ui_binding_value mode = {0};

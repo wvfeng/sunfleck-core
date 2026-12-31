@@ -125,6 +125,7 @@ struct SharedGridSizes {
     std::map<std::string,double> columns, rows;
 };
 struct ui_component;
+namespace routed_events { struct Handlers; }
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
@@ -134,6 +135,9 @@ struct ui_node {
     ui_node& operator=(ui_node&&) noexcept = default;
     ~ui_node();
     std::shared_ptr<ui_component> component;
+    // Allocated on first extension access. Kept separate from a Fleck
+    // component so an attached property never changes the node's identity.
+    std::shared_ptr<ui_component> extended_properties;
     std::shared_ptr<struct EditableChoiceState> editable_choice;
     std::shared_ptr<struct DatePickerState> date_picker;
     std::shared_ptr<char> animation_lifetime;
@@ -160,6 +164,7 @@ struct ui_node {
     }
     struct ActivationHandler { ui_activation_handler callback = nullptr; void* context = nullptr; };
     std::array<ActivationHandler,3> activation_handlers{};
+    std::shared_ptr<routed_events::Handlers> routed_handlers;
     struct InputHandlers {
         struct Key { ui_key_handler callback = nullptr; void* context = nullptr; };
         struct Focus { ui_focus_handler callback = nullptr; void* context = nullptr; };
@@ -185,6 +190,7 @@ struct ui_node {
     std::shared_ptr<document::State> document;
     ui_node_kind kind;
     ui_node* parent = nullptr;
+    bool attached_by_app = false; // Do not retire external children with a template.
     std::shared_ptr<ui_panel_callbacks> panel_callbacks;
     mutable ui_size panel_desired{};
     mutable std::vector<ui_layout_rect> panel_slots;
