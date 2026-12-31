@@ -37,6 +37,10 @@ internal static unsafe partial class Native
     internal static extern Result SetGridCallback(nint grid, GridCallback? handler, nint context);
     [DllImport(Library, EntryPoint="ui_data_grid_set_columns", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result GridColumns(nint grid,GridColumn[] columns,uint count);
+    [DllImport(Library, EntryPoint = "ui_data_grid_set_frozen_column_count", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetFrozenColumnCount(nint grid, uint count);
+    [DllImport(Library, EntryPoint = "ui_data_grid_get_frozen_column_count", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result GetFrozenColumnCount(nint grid, out uint count);
     [DllImport(Library, EntryPoint="ui_data_grid_set_column_width", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result GridWidth(nint grid,uint column,double width);
     [DllImport(Library, EntryPoint="ui_data_grid_sort_column", CallingConvention=CallingConvention.Cdecl)]
@@ -134,6 +138,15 @@ public sealed partial class Node
         SunfleckException.Check(Native.GridColumns(Handle,native,(uint)native.Length));
     }
     public void SetColumnWidth(uint column,double width) => App.CheckBindingResult(Native.GridWidth(Handle,column,width));
+    public uint FrozenColumnCount
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetFrozenColumnCount(Handle, out var count));
+            return count;
+        }
+        set => SunfleckException.Check(Native.SetFrozenColumnCount(Handle, value));
+    }
     public void SortColumn(uint column,bool descending=false) => App.CheckBindingResult(Native.SortColumn(Handle,column,descending ? 1u : 0u));
     public bool IsRowSelected(ulong identity)
     {

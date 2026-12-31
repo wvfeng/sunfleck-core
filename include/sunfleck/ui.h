@@ -460,6 +460,10 @@ typedef struct ui_data_grid_column {
 typedef const char* (*ui_data_grid_cell_provider)(void* context, uint64_t identity, uint32_t index, const char* path);
 ui_result ui_data_grid_set_cell_provider(ui_node* grid, ui_data_grid_cell_provider provider, void* context);
 ui_result ui_data_grid_set_columns(ui_node* grid, const ui_data_grid_column* columns, uint32_t count);
+/* Freeze the first count logical columns. Hidden columns retain their indices.
+   The effective prefix is limited to the available columns. Zero disables freezing. */
+ui_result ui_data_grid_set_frozen_column_count(ui_node* grid, uint32_t count);
+ui_result ui_data_grid_get_frozen_column_count(const ui_node* grid, uint32_t* count);
 ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t descending);
 /* Begin a template edit on a realized row, using an absolute zero-based column.
    The returned input is borrowed until the next row refresh or edit completion. */

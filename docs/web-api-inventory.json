@@ -1454,6 +1454,16 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_data_grid_get_frozen_column_count",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
+    },
+    {
       "c": "ui_data_grid_is_selected",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1534,6 +1544,16 @@
         "include/sunfleck/ui.hpp"
       ],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_data_grid_set_frozen_column_count",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextCollection.cs"
+      ]
     },
     {
       "c": "ui_data_grid_set_row_expanded",

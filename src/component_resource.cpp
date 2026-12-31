@@ -391,6 +391,12 @@ struct Reader {
                  }
                  if (property.first == ".SelectedValuePath")
                      return (!is_selector(n.kind) && n.kind!=UI_DATA_GRID) || !binding_path(property.second);
+                 if (property.first == ".FrozenColumnCount") {
+                     uint32_t count;
+                     const auto end = property.second.data()+property.second.size();
+                     const auto parsed = std::from_chars(property.second.data(),end,count);
+                     return n.kind != UI_DATA_GRID || parsed.ec != std::errc{} || parsed.ptr != end || count > INT32_MAX;
+                 }
                  if (property.first == ".RowDepthPath")
                      return n.kind != UI_DATA_GRID || !binding_path(property.second);
                  if (property.first == ".SelectionMode")

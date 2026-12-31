@@ -2494,14 +2494,20 @@ struct Painter {
                         widths.push_back(col.hidden() ? 0.0 : std::max(16.0,col.width));
                 }
                 const auto width_at = [&](uint32_t i) { return scaled(has_auto ? widths[i] : table.columns[i].width); };
-                struct Span { uint32_t first, end; double left; };
+                const auto frozen_count = std::min(table.frozen_count,static_cast<uint32_t>(table.columns.size()));
+                const auto body_right = frozen_count ? area.left + body_width : area.right;
+                struct Span { uint32_t frozen, first, end; double divider, left; };
                 const auto visible_columns = [&](double offset) {
-                    Span span{0,0,area.left-offset};
-                    while (span.first < table.columns.size() && span.left+width_at(span.first) <= area.left)
+                    Span span{0,frozen_count,frozen_count,area.left,area.left};
+                    while (span.frozen < frozen_count && span.divider < body_right)
+                        span.divider += width_at(span.frozen++);
+                    span.left = span.divider-offset;
+                    if (span.divider >= body_right) return span;
+                    while (span.first < table.columns.size() && span.left+width_at(span.first) <= span.divider)
                         span.left += width_at(span.first++);
                     span.end = span.first;
                     double right = span.left;
-                    while (span.end < table.columns.size() && right < area.right) right += width_at(span.end++);
+                    while (span.end < table.columns.size() && right < body_right) right += width_at(span.end++);
                     return span;
                 };
                 auto resize = [&](uint32_t i, double value) {
@@ -2524,7 +2530,7 @@ struct Painter {
                     // the resulting widths expose more columns or change the scrollbar.
                     const bool bar = limit > 0;
                     if (has_auto) {
-                        prepare_grid_columns(node,span.first,span.end-span.first);
+                        prepare_grid_columns(node,span.frozen,span.first,span.end-span.first);
                         if (!realize(std::max(0.0,auto_overscan_height-(bar ? scaled(12) : 0.)),false)) return;
                     }
                     double width = 0, stars = 0;
@@ -2533,16 +2539,17 @@ struct Painter {
                         if (col.size.unit == grid_layout::Unit::star) { stars += col.size.value; continue; }
                         if (automatic(col)) {
                             double natural = metric_width(col.header.c_str(),dpi) + scaled(16);
-                            if (i >= span.first && i < span.end) {
+                            const auto slot = table.column_slot(i);
+                            if (slot != UINT32_MAX) {
                                 for (auto* row : node.children) {
                                     auto* cells = presenter(*row);
-                                    if (!cells || i-span.first >= cells->children.size()) continue;
-                                    natural = std::max(natural,measure_width(*cells->children[i-span.first])+scaled(8));
+                                    if (!cells || slot >= cells->children.size()) continue;
+                                    natural = std::max(natural,measure_width(*cells->children[slot])+scaled(8));
                                 }
                             }
                             // Retain previous logical widths outside the viewport without
                             // round-tripping through pixel sizes at fractional DPI.
-                            const double keep = i < span.first || i >= span.end ? widths[i] : 0;
+                            const double keep = slot == UINT32_MAX ? widths[i] : 0;
                             propose(i,std::max(keep,std::ceil(natural*96.0/dpi)));
                         }
                         width += width_at(i);
@@ -2557,42 +2564,52 @@ struct Painter {
                             width += width_at(i);
                         }
                     }
-                    limit = std::max(0.0,width-body_width);
-                    grid_width = body_width;
-                    grid_extent = width;
-                    if (reveal_column != UINT32_MAX) {
+                    double frozen_width = 0;
+                    for (uint32_t i = 0; i < frozen_count; ++i) frozen_width += width_at(i);
+                    grid_width = std::max(0.0,body_width-frozen_width);
+                    grid_extent = std::max(0.0,width-frozen_width);
+                    limit = grid_width > 0 ? std::max(0.0,grid_extent-grid_width) : 0;
+                    if (reveal_column != UINT32_MAX && reveal_column >= frozen_count) {
                         double left = 0;
-                        for (uint32_t i = 0; i < reveal_column; ++i) left += width_at(i);
-                        const double room = std::max(0.0, body_width-width_at(reveal_column));
+                        for (uint32_t i = frozen_count; i < reveal_column; ++i) left += width_at(i);
+                        const double room = std::max(0.0, grid_width-width_at(reveal_column));
                         node.horizontal_offset = std::clamp(node.horizontal_offset, left-room, left);
                     }
                     const auto previous = span;
                     span = visible_columns(std::clamp(node.horizontal_offset,0.0,limit));
-                    if (!has_auto || (previous.first == span.first && previous.end == span.end && bar == (limit > 0))) break;
+                    if (!has_auto || (previous.frozen == span.frozen && previous.first == span.first &&
+                        previous.end == span.end && bar == (limit > 0))) break;
                 }
                 for (uint32_t i=0; i<widths.size(); ++i) resize(i,widths[i]);
                 node.horizontal_limit=limit;
                 node.horizontal_offset=std::clamp(node.horizontal_offset,0.0,limit);
                 if (limit) {
                     area.bottom=std::max(area.top,area.bottom-scaled(12));
-                    node.horizontal_bar=Box{area.left,area.bottom,area.right-scaled(14),bounds.bottom};
+                    node.horizontal_bar=Box{span.divider,area.bottom,area.right-scaled(14),bounds.bottom};
                 }
                 const double header_bottom=std::min(area.bottom,area.top+row_height);
-                table.header=Box{area.left,area.top,area.right,header_bottom};
-                double x=span.left;
-                column_origin=x;
-                table.left=x;
-                for (uint32_t i=span.first; i<span.end; ++i) {
+                table.header=Box{area.left,area.top,body_right,header_bottom};
+                table.left=area.left;
+                table.divider=span.divider;
+                table.scroll_left=span.left;
+                column_origin=span.frozen ? area.left : span.left;
+                if (!table.columns.empty()) prepare_grid_columns(node,span.frozen,span.first,span.end-span.first);
+                double x=area.left;
+                auto header_clip = intersect(clip, table.header);
+                for (uint32_t slot=0; slot<table.visible; ++slot) {
+                    if (slot == table.frozen) {
+                        x = span.left;
+                        header_clip.left = std::max(header_clip.left, int(std::round(span.divider)));
+                    }
+                    const auto i = table.logical_column(slot);
                     const auto& col=table.columns[i];
                     if (!col.width) continue;
                     double right=x+scaled(col.width);
                     Box head{x,area.top,right,header_bottom};
-                    const auto header_clip = intersect(clip, table.header);
                     fill(commands,head,header_clip,color(node,UI_THEME_CONTROL));
                     append_text(commands,inset(head,scaled(3)),intersect(header_clip,head),color(node,UI_THEME_TEXT),dpi,col.header.c_str());
                     x=right;
                 }
-                if (!table.columns.empty()) prepare_grid_columns(node,span.first,span.end-span.first);
                 area.top=header_bottom;
                 if (!realize(std::max(0.0,area.bottom-area.top),true)) return;
                 // Changing only generated tracks need not tear down live cell editors,
@@ -2603,7 +2620,8 @@ struct Painter {
                     bool changed = false;
                     for (uint32_t j=0; j<cells->grid.columns.size() && j<table.visible; ++j) {
                         auto& track = cells->grid.columns[j];
-                        const double desired = table.columns[table.first+j].width;
+                        const auto column = table.logical_column(j);
+                        const double desired = table.columns[column].width;
                         if (track.value == desired) continue;
                         track.value = desired;
                         changed = true;
@@ -2622,8 +2640,10 @@ struct Painter {
         }
         std::vector<Box> children(node.layout_children.size());
         Rect child_clip = clip;
+        const DataGridState* frozen_grid = nullptr;
         if (fixed_rows) {
             child_clip=intersect(child_clip,area);
+            if (node.table && node.table->frozen) child_clip.right = std::min(child_clip.right,node.table->header.right);
             for (size_t i=0;i<children.size();++i) {
                 const auto index = virtual_list ? node.first_realized+i : i;
                 const double top = area.top+(index/node.items_columns)*row_step-node.offset;
@@ -2799,13 +2819,26 @@ struct Painter {
                 children[1] = {split + spacing, area.top, area.right, area.bottom};
             }
         } else if (node.kind == UI_GRID) {
+            // Only the generated cells presenter scrolls. Row-template overlays
+            // and frozen cells retain the row origin and their complete bounds.
+            auto* row = node.parent;
+            if (row && row->kind == UI_GRID) row = row->parent;
+            if (row && row->kind == UI_DATA_GRID_ROW && row->parent && row->parent->table && !row->children.empty()) {
+                const auto& table = *row->parent->table;
+                auto* root = row->children.front();
+                if (row->parent->item_template)
+                    root = table.presenter < root->children.size() ? root->children[table.presenter] : nullptr;
+                if (root == &node && table.frozen) frozen_grid = &table;
+            }
             const auto columns = grid_columns(node,area.right-area.left,spacing);
             const auto rows = grid_rows(node,columns,area.bottom-area.top,spacing);
             for (size_t i=0; i<children.size(); ++i) {
                 const auto& cell = node.layout_children[i]->grid.cell;
                 const auto [left,right] = columns.range(cell.column,cell.columns);
                 const auto [top,bottom] = rows.range(cell.row,cell.rows);
-                children[i] = {area.left+left,area.top+top,area.left+right,area.top+bottom};
+                const auto origin = frozen_grid && cell.column >= frozen_grid->frozen
+                    ? area.left + frozen_grid->scroll_left - frozen_grid->divider : area.left;
+                children[i] = {origin+left,area.top+top,origin+right,area.top+bottom};
             }
         } else if (node.kind == UI_FLEX ||
                    node.kind == UI_TOOL_BAR || node.kind == UI_MENU_BAR) {
@@ -2864,7 +2897,14 @@ struct Painter {
                 children[i].top += std::max(0.0, (children[i].bottom - children[i].top - height) / 2);
                 children[i].bottom = children[i].top + height;
             }
-            draw(*node.layout_children[i], children[i], child_clip);
+            auto cell_clip = child_clip;
+            if (frozen_grid) {
+                const int divider = int(std::round(frozen_grid->divider));
+                if (node.layout_children[i]->grid.cell.column < frozen_grid->frozen)
+                    cell_clip.right = std::min(cell_clip.right,divider);
+                else cell_clip.left = std::max(cell_clip.left,divider);
+            }
+            draw(*node.layout_children[i], children[i], cell_clip);
         }
         if (!empty(node.horizontal_bar)) {
             const auto bar = node.horizontal_bar;

@@ -1704,6 +1704,10 @@ private:
                 node.properties[".RowDepthPath"] = a.value;
                 continue;
             }
+            if (a.name == "FrozenColumnCount" && node.kind == UI_DATA_GRID) {
+                node.properties.emplace(".FrozenColumnCount",std::to_string(number(a,0,INT32_MAX)));
+                continue;
+            }
             if (a.name == "SelectionMode") {
                 if (a.value != "Single" && a.value != "Multiple")
                     throw Failure{a.offset,UI_FLECK_VALUE,"SelectionMode requires Single or Multiple"};

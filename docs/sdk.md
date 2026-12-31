@@ -482,6 +482,14 @@ C 接口 `ui_adorner_layer_add` 复用版本 1 的 `ui_render_callback`。绘制
 - `SelectedItems` 默认双向同步可修改的集合内容，可以绑定只读的集合引用。按行模型实例匹配，纯文本行按标签匹配。要区分同名行，请为每行提供不同模型实例。C++ `selectedItems()` 和 `setSelectedItems(ids)` 使用源集合内的行身份，与排序后的索引无关。
 - 普通表格省略 `RowDepthPath`。层级行使用先序排列的扁平集合，首行深度 0，往下最多增加一级，最大深度 128。点击箭头或调用 `setRowExpanded(identity, false)` 折叠子树。排序只重排同级行，折叠时多选集合保留隐藏行。
 
+### 冻结列
+
+在绑定集合的 `DataGrid` 上设置 `FrozenColumnCount="2"` 可固定左侧前两列。默认值为 0。也可在运行时使用 C++ 的 `grid.setFrozenColumnCount(2)` 和 `grid.frozenColumnCount()`、C# 的 `grid.FrozenColumnCount`，或 C 的 `ui_data_grid_set_frozen_column_count` 和 `ui_data_grid_get_frozen_column_count`。
+
+- 冻结数量按逻辑列顺序计算，宽度为 0 的列占一个列号，不占空间。替换列集合时保留请求值。超出当前列数时冻结全部现有列。
+- 层级行的展开按钮仍在冻结区左侧。表头、单元格和编辑器共用列宽与分界位置。横向滚动和调整列宽时，仍在冻结区且行未被回收的活动编辑器保留焦点和草稿。
+- 水平滚动指标仅计算可滚动区。定位冻结列保持当前水平偏移。冻结区占满视口时暂停横向滚动，可减小列宽或冻结数量来显示后续列。
+
 ### 虚拟行列定位
 
 定位屏幕外的单元格时，保存集合项的身份和从零开始的绝对列号。例如 `grid.RevealItem(identity, 20, RevealMode.Edit)` 会在布局时按最新顺序查找行，生成第 21 列并尝试聚焦编辑器。后续轮询可读取 `RevealStatus`。筛掉或移除的行返回 `Unavailable`，不会把焦点移交给占用旧索引的行。

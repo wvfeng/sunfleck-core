@@ -42,7 +42,7 @@ inline constexpr const char* visual_attributes[] = {
     "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility", "Source", "Stretch", "Fill", "Stroke",
     "StrokeThickness", "Data", "X1", "Y1", "X2", "Y2",
     "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "Header", "IsExpanded", "ExpandDirection",
-    "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled",
+    "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled", "FrozenColumnCount",
 };
 
 struct Attribute {

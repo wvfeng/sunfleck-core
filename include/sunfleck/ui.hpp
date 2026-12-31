@@ -458,6 +458,12 @@ public:
     void updateSource(ui_property property) const { detail::check(ui_node_update_source(node_, property)); }
 
     void setGridColumns(const ui_data_grid_column* columns,uint32_t count) const { detail::check(ui_data_grid_set_columns(node_,columns,count)); }
+    void setFrozenColumnCount(uint32_t count) const { detail::check(ui_data_grid_set_frozen_column_count(node_,count)); }
+    uint32_t frozenColumnCount() const {
+        uint32_t count = 0;
+        detail::check(ui_data_grid_get_frozen_column_count(node_, &count));
+        return count;
+    }
     void setColumnHeader(uint32_t column, const char* header) const { detail::check(ui_data_grid_set_column_header(node_, column, header)); }
     void setColumnSize(uint32_t column, const char* width) const { detail::check(ui_data_grid_set_column_size(node_, column, width)); }
     double columnWidth(uint32_t column) const {

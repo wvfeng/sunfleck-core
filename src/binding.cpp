@@ -544,10 +544,12 @@ void refresh_selectors(ui_model& model, const std::string& path, ui_node* node)
     }
     if (node->parent && node->parent->table && node->local_data_context == &model && node->collection_item_id) {
         const auto& table = *node->parent->table;
-        const auto first = table.columns.begin() + std::min<size_t>(table.first,table.columns.size());
-        if (std::any_of(first,first + std::min<size_t>(table.visible, table.columns.end() - first),[&](const auto& col) { return col.width && (col.selector ? node->parent->selector_depends_on(path) : col.selector_path == path); })) {
+        for (uint32_t slot = 0; slot < table.visible; ++slot) {
+            const auto& col = table.columns[table.logical_column(slot)];
+            if (!col.width || !(col.selector ? node->parent->selector_depends_on(path) : col.selector_path == path)) continue;
             node->item_selector_dirty = true;
             queue_items_refresh(*node->inheritance_parent());
+            break;
         }
     }
 }

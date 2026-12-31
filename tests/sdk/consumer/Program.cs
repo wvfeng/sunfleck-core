@@ -12,6 +12,7 @@ AdornerChecks.Run();
 NativeControlChecks.Run();
 SelectionChecks.Run();
 GridCommitChecks.Run();
+GridFrozenChecks.Run();
 ClosingChecks.Run();
 KeyboardChecks.Run();
 WindowStateChecks.Run();

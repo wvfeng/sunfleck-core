@@ -101,9 +101,35 @@ struct DataGridState {
     std::set<uint64_t> selected_rows;
     uint64_t selection_source = 0;
     int64_t selection_revision = -1;
-    uint32_t first = 0, visible = 0;
+    // A row realizes a fixed prefix followed by one virtualized scrolling range.
+    // Keep the requested count independent of the current column source and viewport.
+    uint32_t frozen_count = 0, frozen = 0, realized_frozen = 0, first = 0, visible = 0;
     layout::Rect header{};
-    double left = 0;
+    double left = 0, divider = 0, scroll_left = 0;
+    uint32_t logical_column(uint32_t slot) const {
+        return slot < frozen ? slot : first + (slot - frozen);
+    }
+    uint32_t column_slot(uint32_t column) const {
+        if (column < frozen) return column;
+        return column >= first && column-first < visible-frozen ? frozen + (column-first) : UINT32_MAX;
+    }
+    uint32_t column_at(double x, double scale, double resize_margin = 0, bool* resizing = nullptr) const {
+        if (resizing) *resizing = false;
+        if (x < header.left || x >= header.right) return UINT32_MAX;
+        double right = left;
+        for (uint32_t slot = 0; slot < visible; ++slot) {
+            if (slot == frozen) right = scroll_left;
+            const auto index = logical_column(slot);
+            if (!columns[index].width) continue;
+            right += columns[index].width * scale;
+            if (resizing && std::abs(right-x) <= resize_margin) {
+                *resizing = true;
+                return index;
+            }
+            if (x < std::round(right)) return index;
+        }
+        return UINT32_MAX;
+    }
     std::string sort_path;
     bool descending = false;
     int resizing_column = -1;
@@ -571,7 +597,7 @@ struct UiOverlay {
 void queue_items_refresh(ui_node& node);
 const GalleryImage& resolved_image(const ui_node& node);
 const GalleryImage& resolved_icon_image(const ui_node& node);
-void prepare_grid_columns(ui_node& host, uint32_t first, uint32_t count);
+void prepare_grid_columns(ui_node& host, uint32_t frozen, uint32_t first, uint32_t count);
 ui_result refresh_grid_bindings(ui_node& node, ui_model* model, std::string_view path = {}, const BindingValue* value = nullptr);
 void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column = UINT32_MAX);
 ui_result realize_list_range(ui_node& host, uint32_t first, uint32_t count);
