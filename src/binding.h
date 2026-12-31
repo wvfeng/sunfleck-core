@@ -56,8 +56,14 @@ struct TextCollection {
     std::string filter;
     bool read_only = false;
     bool group_by_label = false;
-    struct Group { uint32_t first, count; };
+    std::vector<std::string> group_paths;
+    struct Group {
+        uint32_t first, count, level;
+        std::string key;
+        bool operator==(const Group&) const = default;
+    };
     std::vector<Group> groups;
+    int64_t label_revision = -1;
     uint64_t next_identity = 1;
     int64_t revision = 0;
 };

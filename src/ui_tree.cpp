@@ -4,6 +4,7 @@
 #include "native_control_host.h"
 #include "control_glyphs.h"
 #include "fluent_icons.h"
+#include "utf8_text.h"
 #include <numeric>
 #include "dwrite_text.h"
 #include "dock.h"
@@ -2441,6 +2442,25 @@ struct Painter {
         auto& panel = node.item_panel();
         const bool virtual_list = (node.kind == UI_LIST_VIEW || node.kind == UI_DATA_GRID) && node.items_source;
         const bool fixed_rows = virtual_list || (node.kind == UI_LIST_VIEW && node.items_columns > 1);
+        // Headers occupy slots in the scroll extent, never collection indices
+        // or row containers. A grid's own sort/hierarchy can break group ranges.
+        const auto* groups = virtual_list && node.items_columns == 1 && (!node.table || node.table->order.empty()) &&
+            !node.items_source->collection->groups.empty() ? &node.items_source->collection->groups : nullptr;
+        const auto row_slot = [&](size_t index) {
+            size_t slot = index / node.items_columns;
+            if (groups) slot += std::upper_bound(groups->begin(),groups->end(),index,
+                [](size_t row,const auto& group) { return row < group.first; }) - groups->begin();
+            return slot;
+        };
+        const auto headers_before = [&](size_t slot) {
+            size_t low = 0, high = groups ? groups->size() : 0;
+            while (low < high) {
+                const auto mid = low+(high-low)/2;
+                if ((*groups)[mid].first + mid < slot) low = mid+1;
+                else high = mid;
+            }
+            return low;
+        };
         auto record_scroll = [&](double width, double height, double extent_width, double extent_height) {
             const double unit = 96. / dpi;
             node.scrolling().metrics = {
@@ -2480,13 +2500,13 @@ struct Painter {
             row_step = std::max(1.0,row_height+spacing);
             const auto total = static_cast<uint32_t>(virtual_list ? node.item_count() : panel.layout_children.size());
             const auto columns = node.items_columns;
-            const auto rows = total / columns + (total % columns != 0);
+            const auto rows = total / columns + (total % columns != 0) + (groups ? groups->size() : 0);
             double auto_overscan_height = 0;
             auto realize = [&](double height, bool commit) {
                 const double limit = std::max(0.0, rows*row_step - spacing - height);
                 double offset = node.offset;
                 if (node.reveal_index < total) {
-                    const double top = (node.reveal_index / columns) * row_step;
+                    const double top = row_slot(node.reveal_index) * row_step;
                     offset = std::clamp(offset, top - std::max(0.0, height - row_height), top);
                 }
                 offset = std::clamp(offset,0.0,limit);
@@ -2496,7 +2516,8 @@ struct Painter {
                     node.scroll_limit = limit;
                 }
                 if (!virtual_list) return true;
-                uint32_t first = static_cast<uint32_t>(std::min<double>(rows,offset/row_step));
+                const auto slot = static_cast<size_t>(std::min<double>(rows,offset/row_step));
+                uint32_t first = static_cast<uint32_t>(slot - headers_before(slot));
                 if (first) --first;
                 first *= columns;
                 const auto slots = std::ceil(std::max(height,auto_overscan_height)/row_step)+3;
@@ -2691,9 +2712,25 @@ struct Painter {
         if (fixed_rows) {
             child_clip=intersect(child_clip,area);
             if (node.table && node.table->frozen) child_clip.right = std::min(child_clip.right,node.table->header.right);
+            if (groups) {
+                for (auto i = headers_before(static_cast<size_t>(node.offset/row_step)); i < groups->size(); ++i) {
+                    const auto& group = (*groups)[i];
+                    const double top = area.top + (group.first+i)*row_step - node.offset;
+                    if (top >= area.bottom) break;
+                    Box header{area.left,top,area.right,top+row_height};
+                    const auto background = color(node,group.level ? UI_THEME_PANEL : UI_THEME_CONTROL);
+                    fill(commands,header,child_clip,background);
+                    fill(commands,{area.left,header.bottom-scaled(1),area.right,header.bottom},
+                         child_clip,color(node,UI_THEME_DIVIDER));
+                    header.left += scaled(8.0+16.0*group.level);
+                    if (header.left >= header.right) continue;
+                    const auto label = utf8_text::decode(group.key) + L"  (" + std::to_wstring(group.count) + L")";
+                    append_text(commands,header,intersect(child_clip,header),color(node,UI_THEME_TEXT),dpi,label.c_str());
+                }
+            }
             for (size_t i=0;i<children.size();++i) {
                 const auto index = virtual_list ? node.first_realized+i : i;
-                const double top = area.top+(index/node.items_columns)*row_step-node.offset;
+                const double top = area.top+row_slot(index)*row_step-node.offset;
                 if (node.items_columns > 1) {
                     const double width = std::max(0.0,(area.right-area.left-spacing*(node.items_columns-1))/node.items_columns);
                     const double left = area.left+(index%node.items_columns)*(width+spacing);

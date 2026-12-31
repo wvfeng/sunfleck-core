@@ -10583,6 +10583,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             std::unique_ptr<ui_node::CellTemplates> cells;
             bool retain_primary = false;
             const ContainerStyle* frame = nullptr;
+            bool relabeled = false;
         };
         std::vector<ui_node*> unchanged_templates;
         std::vector<NewRow> additions;
@@ -10625,7 +10626,10 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 const auto& item = items[source_index(first+i)];
                 const auto found = existing.find(item.identity);
                 const bool current = first+i == index && (host.kind == UI_COMBO_BOX || host.selection_templates);
-                if (found != existing.end() && !found->second->item_selector_dirty &&
+                const bool relabeled = found != existing.end() &&
+                    source->collection->label_revision > host.realized_items_revision &&
+                    found->second->text != utf8_text::decode(item.text);
+                if (found != existing.end() && !relabeled && !found->second->item_selector_dirty &&
                     !current && !found->second->realized_selection) {
                     next.push_back(found->second);
                     retired.erase(found->second);
@@ -10782,7 +10786,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 const bool same_frame = found != existing.end() && (frame
                     ? found->second->component && found->second->component->selected_template == frame->control_template
                     : !found->second->component);
-                if (same_frame && found->second->realized_template == visual && found->second->realized_selection == selection && same_cells) {
+                if (same_frame && !relabeled && found->second->realized_template == visual && found->second->realized_selection == selection && same_cells) {
                     next.push_back(found->second);
                     retired.erase(found->second);
                     unchanged_templates.push_back(found->second);
@@ -10792,7 +10796,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     const bool retain_primary = reuse && (visual || frame) && reuse->realized_template == visual &&
                         (host.kind == UI_COMBO_BOX || tab_host(host.kind));
                     additions.push_back({next.size(),item.identity,utf8_text::decode(item.text),item.model,first+i,
-                                         visual,selection,reuse,std::move(selected),retain_primary,frame});
+                                         visual,selection,reuse,std::move(selected),retain_primary,frame,relabeled});
                     next.push_back(nullptr);
                 }
             }
@@ -11121,6 +11125,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         for (auto& row : additions) {
             if (row.reuse) {
                 attach_content(*row.reuse, templates[template_index++]);
+                if (row.relabeled) row.reuse->text = std::move(row.text);
                 row.reuse->realized_template = row.visual;
                 row.reuse->realized_selection = row.selection;
                 row.reuse->realized_cells = std::move(row.cells);

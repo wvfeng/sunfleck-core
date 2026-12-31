@@ -24,6 +24,7 @@ TextEditingChecks.Run();
 ReverseBindingChecks.Run();
 ControlTemplateChecks.Run();
 ItemTypeChecks.Run();
+CollectionGroupChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

@@ -18,6 +18,8 @@ internal static partial class Native
 
     [DllImport(Library, EntryPoint = "ui_collection_reconcile", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result ReconcileRows(nint model, [In] CollectionEntry[] rows, uint count);
+    [DllImport(Library, EntryPoint = "ui_collection_reconcile_labeled", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result ReconcileLabeledRows(nint model, [In] CollectionEntry[] rows, uint count);
 
     [DllImport(Library, EntryPoint = "ui_model_release_when_idle", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result ReleaseModelWhenIdle(nint model, nint release, nint context);
@@ -459,7 +461,7 @@ public sealed partial class PropertyModel
 
         internal void Reset()
         {
-            if (contexts.Count != 0 && label is null)
+            if (contexts.Count != 0)
             {
                 Reconcile();
             }
@@ -494,16 +496,21 @@ public sealed partial class PropertyModel
                     next.Add(row);
                     int old = previous.GetValueOrDefault(key, -1);
                     if (old >= 0) { previous[key] = following[old]; }
+                    var text = label?.Invoke(item) ?? (old < 0 ? key.Text : null);
                     entries.Add(new Native.CollectionEntry
                     {
                         Previous = old < 0 ? uint.MaxValue : (uint)old,
-                        Label = old < 0 && !string.IsNullOrEmpty(key.Text)
-                            ? Marshal.StringToCoTaskMemUTF8(Sunfleck.App.Utf8(key.Text)) : empty,
+                        Label = string.IsNullOrEmpty(text)
+                            ? empty : Marshal.StringToCoTaskMemUTF8(Sunfleck.App.Utf8(text)),
                         Model = row?.Handle ?? 0
                     });
                 }
                 contexts.EnsureCapacity(next.Count);
-                owner.App.CheckBindingResult(Native.ReconcileRows(owner.Handle, entries.ToArray(), (uint)entries.Count));
+                var rows = entries.ToArray();
+                owner.App.CheckBindingResult(label is null
+                    ? Native.ReconcileRows(owner.Handle, rows, (uint)rows.Length)
+                    : Native.ReconcileLabeledRows(owner.Handle, rows, (uint)rows.Length));
+                (source as IGroupedRows)?.PublishGroups(owner);
                 ++owner.App.Reconciliations;
                 Release(contexts);
                 contexts.Clear();
@@ -542,6 +549,7 @@ public sealed partial class PropertyModel
                 }
                 contexts.EnsureCapacity(contexts.Count - previous.Count + inserted.Count);
                 owner.WriteItems((uint)index, (uint)removed, labels, inserted.Select(m => m?.Handle ?? 0).ToArray());
+                (source as IGroupedRows)?.PublishGroups(owner);
                 contexts.RemoveRange(index, previous.Count);
                 contexts.InsertRange(index, inserted);
                 inserted.Clear();

@@ -107,6 +107,9 @@ class ObservableCollection {
         ~Mutation() { active = false; }
     };
     std::vector<Item> items_;
+    // A projection can publish its header ranges in the same native update
+    // as the row permutation, before any observer sees the new order.
+    std::function<void(PropertyModel&)> publishGroups_;
     mutable std::vector<std::weak_ptr<Adapter>> adapters_;
     mutable bool changing_ = false;
     CollectionChangedEvent changes_;
@@ -268,6 +271,7 @@ class ObservableCollection {
         };
         publish(views,[&](PropertyModel& source, size_t i) {
             source.spliceModels(index(at),index(removed),labels,inserts[i].contexts);
+            if (publishGroups_) publishGroups_(source);
         },[&] {
             apply(items_,added);
             for (size_t i = 0; i < views.size(); ++i) { apply(views[i]->rows,inserts[i].rows); }
@@ -360,6 +364,7 @@ public:
         };
         publish(views,[&](PropertyModel& source, size_t) {
             source.moveItems(index(from),index(count),index(destination));
+            if (publishGroups_) publishGroups_(source);
         },[&] {
             rotate(items_);
             for (const auto& view : views) { rotate(view->rows); }
@@ -412,6 +417,7 @@ public:
             contexts.push_back(adapter->rows.back()->handle());
         }
         adapter->source.spliceModels(0,0,labels,contexts);
+        if (publishGroups_) publishGroups_(adapter->source);
         adapter->source.moveCurrentToPosition(position_);
         if (!owner_) owner_ = std::make_shared<Owner>(Owner{this});
         adapter->owner = owner_;
@@ -555,7 +561,13 @@ class CollectionView {
     using Item = typename Source::Item;
     using Binding = typename Source::Binding;
 public:
-    struct Group { std::string key; size_t first, count; };
+    using GroupKey = std::function<std::string(const T&)>;
+    struct Group {
+        std::string key;
+        size_t first, count;
+        std::vector<Group> children{};
+        bool operator==(const Group&) const = default;
+    };
     explicit CollectionView(Source& source) : source_(source),
         subscription_(source.subscribeCollectionChanged([this](const auto& change) { updateSource(change); })),
         edits_(source.edits_.subscribe([this](const auto& items) {
@@ -569,7 +581,12 @@ public:
             auto item = std::exchange(modified_,{});
             if (pending_) refresh();
             else if (item && tracked_.contains(&item->value)) update(item);
-        })) { refresh(); }
+        })) {
+        rows_.publishGroups_ = [this](PropertyModel& model) {
+            if (!groups_.empty()) writeGroups(model,groups_);
+        };
+        refresh();
+    }
     CollectionView(const CollectionView&) = delete;
     CollectionView& operator=(const CollectionView&) = delete;
 
@@ -610,7 +627,16 @@ public:
     const auto& groups() const { return groups_; }
     void setFilter(std::function<bool(const T&)> filter) { filter_ = std::move(filter); refresh(); }
     void setSort(std::function<bool(const T&,const T&)> less) { less_ = std::move(less); refresh(); }
-    void setGroupBy(std::function<std::string(const T&)> key) { key_ = std::move(key); refresh(); }
+    void setGroupBy(GroupKey key) {
+        keys_.clear();
+        if (key) keys_.push_back(std::move(key));
+        refresh();
+    }
+    void setGroupLevels(std::vector<GroupKey> keys) {
+        for (const auto& key : keys) if (!key) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        keys_ = std::move(keys);
+        refresh();
+    }
     [[nodiscard]] CollectionChangedConnection subscribeCollectionChanged(CollectionChangedHandler handler) {
         return rows_.subscribeCollectionChanged(std::move(handler));
     }
@@ -644,22 +670,31 @@ public:
             return less_(a->value,b->value);
         });
         std::vector<Group> groups;
-        if (key_) {
-            std::map<std::string,std::vector<Item>> buckets;
+        if (!keys_.empty()) {
+            std::map<GroupPath,std::vector<Item>> buckets;
             for (const auto& item : next) {
                 auto& group = tracked_.at(&item->value).group;
-                group = key_(item->value);
+                group = groupPath(item->value);
                 buckets[group].push_back(item);
             }
             next.clear();
-            for (auto& [key,items] : buckets) {
-                groups.push_back({key,next.size(),items.size()});
+            for (auto& [path,items] : buckets) {
+                auto* siblings = &groups;
+                for (const auto& key : path) {
+                    if (siblings->empty() || siblings->back().key != key)
+                        siblings->push_back({key,next.size(),0});
+                    siblings->back().count += items.size();
+                    siblings = &siblings->back().children;
+                }
                 next.insert(next.end(),items.begin(),items.end());
             }
         }
         for (size_t i = 0; i < next.size(); ++i) tracked_.at(&next[i]->value).visible = i;
         if (next == rows_.items_) {
-            groups_.swap(groups);
+            if (groups != groups_) {
+                Source::publish(rows_.live(),[&](PropertyModel& model,size_t) { writeGroups(model,groups); },
+                    [&] { groups_.swap(groups); });
+            }
             pending_ = false;
             return;
         }
@@ -678,6 +713,7 @@ public:
         Source::publish(views,[&](PropertyModel& model, size_t j) {
             for (size_t i = 0; i < order.size(); ++i) order[i].model = staged[j][i]->handle();
             detail::check(ui_collection_reconcile(model.nativeHandle(),order.data(),Source::index(order.size())));
+            if (!groups.empty()) writeGroups(model,groups);
         },[&] {
             rows_.items_.swap(next);
             groups_.swap(groups);
@@ -694,12 +730,13 @@ private:
     std::vector<Group> groups_;
     std::function<bool(const T&)> filter_;
     std::function<bool(const T&,const T&)> less_;
-    std::function<std::string(const T&)> key_;
+    using GroupPath = std::vector<std::string>;
+    std::vector<GroupKey> keys_;
     unsigned depth_ = 0;
     bool pending_ = false;
     struct Tracked {
         size_t index = 0, visible = SIZE_MAX;
-        std::string group;
+        GroupPath group;
         std::vector<PropertyChangedConnection> connections;
     };
     std::unordered_map<const T*,Tracked> tracked_;
@@ -731,20 +768,43 @@ private:
         auto it = tracked_.find(&item->value);
         if (it != tracked_.end() && it->second.visible < size()) rows_.notify(it->second.visible);
     }
-    void countGroup(const std::string& key, bool add) {
-        if (!key_) return;
-        auto it = std::lower_bound(groups_.begin(),groups_.end(),key,
-            [](const Group& group, const auto& value) { return group.key < value; });
-        if (add && (it == groups_.end() || it->key != key)) {
-            const size_t first = it == groups_.begin() ? 0 : (it-1)->first + (it-1)->count;
-            it = groups_.insert(it,Group{key,first,0});
-        }
-        if (add) ++it->count;
-        else --it->count;
-        auto next = it->count ? it+1 : groups_.erase(it);
-        for (; next != groups_.end(); ++next) {
-            if (add) ++next->first;
-            else --next->first;
+    GroupPath groupPath(const T& item) const {
+        GroupPath path;
+        path.reserve(keys_.size());
+        for (const auto& key : keys_) path.push_back(key(item));
+        return path;
+    }
+    static void writeGroups(PropertyModel& model, const std::vector<Group>& groups) {
+        std::vector<ui_collection_group_range> ranges;
+        auto append = [&](auto& self, const auto& siblings, uint32_t level) -> void {
+            for (const auto& group : siblings) {
+                ranges.push_back({group.key.c_str(),Source::index(group.first),Source::index(group.count),level});
+                self(self,group.children,level+1);
+            }
+        };
+        append(append,groups,0);
+        detail::check(ui_collection_set_group_ranges(model.nativeHandle(),ranges.data(),Source::index(ranges.size())));
+    }
+    void countGroup(const GroupPath& path, bool add) {
+        auto shift = [&](auto& self, Group& group) -> void {
+            if (add) ++group.first;
+            else --group.first;
+            for (auto& child : group.children) self(self,child);
+        };
+        auto* siblings = &groups_;
+        size_t start = 0;
+        for (const auto& key : path) {
+            auto it = std::lower_bound(siblings->begin(),siblings->end(),key,
+                [](const Group& group, const auto& value) { return group.key < value; });
+            if (add && (it == siblings->end() || it->key != key)) {
+                if (it != siblings->begin()) start = (it-1)->first + (it-1)->count;
+                it = siblings->insert(it,Group{key,start,0});
+            }
+            for (auto next = it+1; next != siblings->end(); ++next) shift(shift,*next);
+            if (add) ++it->count;
+            else if (!--it->count) { siblings->erase(it); return; }
+            start = it->first;
+            siblings = &it->children;
         }
     }
     void updateSource(const CollectionChangedEventArgs& e) {
@@ -789,7 +849,7 @@ private:
             if (visible) hide(slot);
             return;
         }
-        auto group = key_ ? key_(item->value) : std::string{};
+        auto group = groupPath(item->value);
         // Search the sorted sequence with this row virtually removed.
         size_t low = 0, high = size() - size_t(visible);
         while (low < high) {
@@ -818,6 +878,7 @@ private:
             reindex(std::min(low,before),std::max(low,before)+1);
         } else if (regroup) {
             typename Source::Mutation guard(rows_.changing_);
+            for (const auto& view : rows_.live()) writeGroups(view->source,groups_);
             rows_.changed(CollectionChangedEventArgs::replace(low),items,low);
         }
     }

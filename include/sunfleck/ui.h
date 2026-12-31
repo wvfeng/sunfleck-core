@@ -1158,6 +1158,17 @@ ui_result ui_date_picker_finish(ui_node* root, uint32_t commit);
 /* Group a view by exact UTF-8 item label, keeping the first occurrence order of groups.
    The returned key is borrowed until the next collection change. */
 ui_result ui_collection_set_group_by_label(ui_model* view, uint32_t enabled);
+/* Model property paths, outermost first. Zero paths clears grouping. Flat
+   range queries use preorder, all offsets count data rows, never headers. */
+typedef struct ui_collection_group_range {
+    const char* key;
+    uint32_t first, count, level;
+} ui_collection_group_range;
+ui_result ui_collection_set_group_paths(ui_model* view, const char* const* paths, uint32_t count);
+ui_result ui_collection_group_at(ui_model* view, uint32_t index, ui_collection_group_range* range);
+/* For typed projections that already order their own rows. The ranges are
+   copied and must partition their parent. Structural row edits clear them. */
+ui_result ui_collection_set_group_ranges(ui_model* model, const ui_collection_group_range* ranges, uint32_t count);
 ui_result ui_collection_group_count(ui_model* view, uint32_t* count);
 ui_result ui_collection_group(ui_model* view, uint32_t index, const char** key, uint32_t* first, uint32_t* count);
 ui_result ui_model_enable_text_collection(ui_model* model);
@@ -1208,6 +1219,9 @@ typedef struct ui_collection_entry {
     ui_model* model;
 } ui_collection_entry;
 ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* entries, uint32_t count);
+/* Also update the UTF-8 labels of surviving entries without replacing their
+   identities or model handles. Each entry must supply a label. */
+ui_result ui_collection_reconcile_labeled(ui_model* model, const ui_collection_entry* entries, uint32_t count);
 /* Called on the UI thread after a DataGrid writes a TwoWay SelectedItems
    collection. The callback may read this collection but must not edit it. */
 ui_result ui_collection_set_selection_handler(ui_model* model, void (*changed)(void*), void* context);

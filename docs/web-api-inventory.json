@@ -971,6 +971,16 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_collection_group_at",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionGroups.cs"
+      ]
+    },
+    {
       "c": "ui_collection_group_count",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1073,6 +1083,14 @@
       ]
     },
     {
+      "c": "ui_collection_reconcile_labeled",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/ObservableCollection.cs"
+      ]
+    },
+    {
       "c": "ui_collection_set_current_handlers",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1097,6 +1115,26 @@
         "include/sunfleck/property_model.hpp"
       ],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_collection_set_group_paths",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionGroups.cs"
+      ]
+    },
+    {
+      "c": "ui_collection_set_group_ranges",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/observable_collection.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/CollectionGroups.cs"
+      ]
     },
     {
       "c": "ui_collection_set_selection_handler",

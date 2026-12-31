@@ -1092,15 +1092,75 @@ ui_result order_decimals(std::vector<CollectionItem>& items, const std::string& 
     return UI_OK;
 }
 
-ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool grouped, bool reset=false)
+// Materialize once per distinct row, keeping user code out of the comparator.
+// Equal keys preserve the projected sort order and every source occurrence.
+ui_result group_items(std::vector<CollectionItem>& items, const std::vector<std::string>& paths,
+                      std::vector<TextCollection::Group>& groups)
+{
+    if (paths.empty()) return UI_OK;
+    std::unordered_map<ui_model*,std::vector<std::string>> keys;
+    for (const auto& item : items) {
+        if (!item.model) return UI_ERROR_INVALID_ARGUMENT;
+        auto [entry,inserted] = keys.try_emplace(item.model);
+        if (!inserted) continue;
+        for (const auto& path : paths) {
+            BindingValue field;
+            if (auto status = binding_read_value(*item.model,path,field); status != UI_OK) return status;
+            const auto& property = item.model->properties.at(path);
+            const auto& value = field.value;
+            auto& key = entry->second.emplace_back();
+            if (property.is_null || property.unresolved) continue;
+            if (value.kind == UI_VALUE_STRING) key = field.text;
+            else if (value.kind == UI_VALUE_BOOL) key = value.integer ? "true" : "false";
+            else if (value.kind == UI_VALUE_INT || value.kind == UI_VALUE_ENUM) key = std::to_string(value.integer);
+            else if (value.kind == UI_VALUE_DOUBLE) {
+                char buffer[64];
+                auto converted = std::to_chars(buffer,buffer+sizeof(buffer),value.number);
+                if (converted.ec != std::errc{}) return UI_ERROR_INVALID_ARGUMENT;
+                key.assign(buffer,converted.ptr);
+            } else if (value.kind == UI_VALUE_DECIMAL) {
+                const auto decimal = ui_value_as_decimal(value);
+                char buffer[UI_DECIMAL_TEXT_CAPACITY];
+                if (auto status = ui_decimal_format(&decimal,buffer,sizeof(buffer),nullptr); status != UI_OK) return status;
+                key = buffer;
+            } else return UI_ERROR_INVALID_ARGUMENT;
+        }
+    }
+    std::stable_sort(items.begin(),items.end(),[&](const auto& a,const auto& b) {
+        return keys.at(a.model) < keys.at(b.model);
+    });
+    std::vector<size_t> active(paths.size());
+    for (uint32_t i=0; i<items.size(); ++i) {
+        const auto& key = keys.at(items[i].model);
+        bool changed = i == 0;
+        for (uint32_t level=0; level<key.size(); ++level) {
+            changed = changed || groups[active[level]].key != key[level];
+            if (changed) {
+                active[level] = groups.size();
+                groups.push_back({i,0,level,key[level]});
+            }
+            ++groups[active[level]].count;
+        }
+    }
+    return UI_OK;
+}
+
+ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool grouped, bool reset=false,
+                       std::optional<std::vector<std::string>> paths={},
+                       std::optional<std::vector<TextCollection::Group>> staged={})
 {
     auto& view = *model.collection;
-    if (!view.decimal_key.empty()) {
+    const auto& levels = paths ? *paths : view.group_paths;
+    std::vector<TextCollection::Group> groups;
+    if (staged) groups = std::move(*staged);
+    else if (auto status = group_items(items,levels,groups); status != UI_OK) return status;
+    if (!view.decimal_key.empty() || !levels.empty()) {
         auto subscription = std::make_shared<ModelObserver>();
         subscription->notify = [&model](const std::string& changed, bool destroyed) {
             auto& self = *model.collection;
-            if (destroyed || !self.source || (!changed.empty() && changed != self.decimal_key)) return UI_OK;
-            auto next = project_items(self.source, UI_COLLECTION_SOURCE_ORDER, self.filter);
+            if (destroyed || !self.source || (!changed.empty() && changed != self.decimal_key &&
+                std::find(self.group_paths.begin(),self.group_paths.end(),changed) == self.group_paths.end())) return UI_OK;
+            auto next = project_items(self.source, self.decimal_key.empty() ? self.sort : UI_COLLECTION_SOURCE_ORDER, self.filter);
             if (auto status = order_decimals(next, self.decimal_key, self.sort); status != UI_OK) return status;
             return publish_view(model, std::move(next), self.group_by_label);
         };
@@ -1113,7 +1173,6 @@ ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool 
         }
         view.sort_subscription = std::move(subscription);
     } else view.sort_subscription.reset();
-    std::vector<TextCollection::Group> groups;
     if (grouped) {
         std::map<std::string, size_t> indices;
         std::vector<std::vector<CollectionItem>> buckets;
@@ -1124,7 +1183,7 @@ ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool 
         }
         items.clear();
         for (auto& bucket : buckets) {
-            groups.push_back({static_cast<uint32_t>(items.size()), static_cast<uint32_t>(bucket.size())});
+            groups.push_back({static_cast<uint32_t>(items.size()), static_cast<uint32_t>(bucket.size()),0,bucket.front().text});
             for (auto& item : bucket) items.push_back(std::move(item));
         }
     }
@@ -1132,6 +1191,8 @@ ui_result publish_view(ui_model& model, std::vector<CollectionItem> items, bool 
     if (view.items.size() != items.size()) changed.emplace("Count");
     view.items.swap(items);
     view.groups.swap(groups);
+    if (view.source && view.source->collection->label_revision >= 0) view.label_revision = view.revision+1;
+    if (paths) view.group_paths = std::move(*paths);
     view.group_by_label = grouped;
     ++view.revision;
     model.pending.merge(changed);
@@ -1153,6 +1214,12 @@ static ui_result set_view(ui_model* model, ui_model* source, ui_collection_sort 
         std::string decimal_key(key);
         auto result = project_items(source, decimal_key.empty() ? sort : UI_COLLECTION_SOURCE_ORDER, match);
         if (auto status = order_decimals(result, decimal_key, sort); status != UI_OK) return status;
+        // Validate the existing grouping against a replacement source before
+        // switching subscriptions or invalidating any surviving selection.
+        std::vector<TextCollection::Group> groups;
+        if (model->collection) {
+            if (auto status = group_items(result,model->collection->group_paths,groups); status != UI_OK) return status;
+        }
         auto subscription = std::make_shared<ModelObserver>();
         subscription->notify = [model,source](const std::string& path,bool destroyed) {
             auto& view = *model->collection;
@@ -1177,7 +1244,7 @@ static ui_result set_view(ui_model* model, ui_model* source, ui_collection_sort 
         view.sort = sort;
         view.filter = std::move(match);
         view.read_only = true;
-        return publish_view(*model,std::move(result),view.group_by_label,reset);
+        return publish_view(*model,std::move(result),view.group_by_label,reset,{},std::move(groups));
     } catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
       catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
@@ -1196,14 +1263,85 @@ ui_result ui_collection_set_group_by_label(ui_model* model, uint32_t enabled) {
     if (auto status = collection_access(model,false); status != UI_OK) return status;
     auto& view = *model->collection;
     if (!view.read_only || model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
-    if (view.group_by_label == (enabled != 0)) return UI_OK;
+    if (view.group_by_label == (enabled != 0) && view.group_paths.empty()) return UI_OK;
     try {
         auto items = project_items(view.source, view.decimal_key.empty() ? view.sort : UI_COLLECTION_SOURCE_ORDER, view.filter);
         if (auto status = order_decimals(items, view.decimal_key, view.sort); status != UI_OK) return status;
-        return publish_view(*model, std::move(items), enabled != 0);
+        return publish_view(*model, std::move(items), enabled != 0, false, std::vector<std::string>{});
     }
     catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
+ui_result ui_collection_set_group_paths(ui_model* model, const char* const* paths, uint32_t count)
+{
+    if (count && !paths) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = collection_access(model,false); status != UI_OK) return status;
+    auto& view = *model->collection;
+    if (!view.read_only || model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
+    try {
+        std::vector<std::string> levels;
+        for (uint32_t i=0; i<count; ++i) {
+            if (!paths[i] || !binding_path(paths[i])) return UI_ERROR_INVALID_ARGUMENT;
+            levels.emplace_back(paths[i]);
+        }
+        if (!view.group_by_label && view.group_paths == levels) return UI_OK;
+        auto items = project_items(view.source,view.decimal_key.empty() ? view.sort : UI_COLLECTION_SOURCE_ORDER,view.filter);
+        if (auto status = order_decimals(items,view.decimal_key,view.sort); status != UI_OK) return status;
+        return publish_view(*model,std::move(items),false,false,std::move(levels));
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::exception&) { return UI_ERROR_INVALID_ARGUMENT; }
+}
+
+ui_result ui_collection_set_group_ranges(ui_model* model, const ui_collection_group_range* ranges, uint32_t count)
+{
+    if (count && !ranges) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = collection_access(model,true); status != UI_OK) return status;
+    auto& view = *model->collection;
+    try {
+        std::vector<TextCollection::Group> groups;
+        // Each sibling list must cover the entire parent exactly once.
+        struct Partition { uint32_t next, end; };
+        std::vector<Partition> stack;
+        if (count) stack.push_back({0,static_cast<uint32_t>(view.items.size())});
+        for (uint32_t i=0; i<count; ++i) {
+            const auto& range = ranges[i];
+            if (!range.key || !range.count || range.level > stack.size()) return UI_ERROR_INVALID_ARGUMENT;
+            while (stack.size() > size_t(range.level)+1) {
+                if (stack.back().next != stack.back().end) return UI_ERROR_INVALID_ARGUMENT;
+                stack.pop_back();
+            }
+            if (range.level == stack.size()) {
+                if (groups.empty()) return UI_ERROR_INVALID_ARGUMENT;
+                const auto& parent = groups.back();
+                stack.push_back({parent.first,parent.first+parent.count});
+            }
+            auto& partition = stack.back();
+            if (partition.next != range.first || range.count > partition.end-partition.next) return UI_ERROR_INVALID_ARGUMENT;
+            partition.next += range.count;
+            (void)utf8_text::decode(range.key);
+            groups.push_back({range.first,range.count,range.level,range.key});
+        }
+        for (const auto& part : stack) if (part.next != part.end) return UI_ERROR_INVALID_ARGUMENT;
+        if (view.groups == groups) return UI_OK;
+        if (view.revision == INT64_MAX) return UI_ERROR_INVALID_STATE;
+        model->pending.emplace("Revision");
+        view.groups.swap(groups);
+        ++view.revision;
+        return drain(*model);
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (const std::exception&) { return UI_ERROR_INVALID_ARGUMENT; }
+}
+
+ui_result ui_collection_group_at(ui_model* model, uint32_t index, ui_collection_group_range* range)
+{
+    if (!range) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = collection_access(model,false); status != UI_OK) return status;
+    const auto& groups = model->collection->groups;
+    if (index >= groups.size()) return UI_ERROR_INVALID_ARGUMENT;
+    const auto& group = groups[index];
+    *range = {group.key.c_str(),group.first,group.count,group.level};
+    return UI_OK;
+}
+
 ui_result ui_collection_group_count(ui_model* model, uint32_t* count) {
     if (!count) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = collection_access(model,false); status != UI_OK) return status;
@@ -1215,10 +1353,10 @@ ui_result ui_collection_group(ui_model* model, uint32_t index, const char** key,
     if (auto status = collection_access(model,false); status != UI_OK) return status;
     auto& view = *model->collection;
     if (index >= view.groups.size()) return UI_ERROR_INVALID_ARGUMENT;
-    const auto group = view.groups[index];
+    const auto& group = view.groups[index];
     *first = group.first;
     *count = group.count;
-    *key = view.items[group.first].text.c_str();
+    *key = group.key.c_str();
     return UI_OK;
 }
 
@@ -1280,6 +1418,7 @@ ui_result ui_collection_splice_models(ui_model* model, uint32_t index, uint32_t 
         auto at = items.erase(items.begin()+index,items.begin()+index+removed);
         items.insert(at,std::make_move_iterator(added.begin()),std::make_move_iterator(added.end()));
         collection.next_identity += count;
+        collection.groups.clear();
         ++collection.revision;
         model->pending.merge(changes);
         return refresh_current(*model);
@@ -1296,7 +1435,7 @@ ui_result ui_collection_set_selection_handler(ui_model* model, void (*changed)(v
     return UI_OK;
 }
 
-ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* entries, uint32_t count)
+static ui_result reconcile_rows(ui_model* model, const ui_collection_entry* entries, uint32_t count, bool relabel)
 {
     if (auto status = collection_access(model,true); status != UI_OK) return status;
     if (count && !entries) return UI_ERROR_INVALID_ARGUMENT;
@@ -1306,6 +1445,7 @@ ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* en
         // observer can see temporarily missing rows or receive intermediate moves.
         const auto& previous = collection.items;
         bool changed = previous.size() != count;
+        bool labels_changed = false;
         std::vector<bool> used(previous.size());
         std::vector<CollectionItem> items;
         items.reserve(count);
@@ -1323,6 +1463,14 @@ ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* en
                 if (index >= previous.size() || used[index]) return UI_ERROR_INVALID_ARGUMENT;
                 used[index] = true;
                 items.push_back(previous[index]);
+                if (relabel) {
+                    if (!entry.label) return UI_ERROR_INVALID_ARGUMENT;
+                    if (items.back().text != entry.label) {
+                        (void)utf8_text::decode(entry.label);
+                        items.back().text = entry.label;
+                        labels_changed = changed = true;
+                    }
+                }
             }
             changed |= index != i;
         }
@@ -1332,12 +1480,24 @@ ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* en
         if (previous.size() != count) changes.emplace("Count");
         collection.items.swap(items);
         collection.next_identity = identity;
+        collection.groups.clear();
         ++collection.revision;
+        if (labels_changed) collection.label_revision = collection.revision;
         model->pending.merge(changes);
         return refresh_current(*model);
     } catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
       catch (const std::length_error&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_collection_reconcile(ui_model* model, const ui_collection_entry* entries, uint32_t count)
+{
+    return reconcile_rows(model,entries,count,false);
+}
+
+ui_result ui_collection_reconcile_labeled(ui_model* model, const ui_collection_entry* entries, uint32_t count)
+{
+    return reconcile_rows(model,entries,count,true);
 }
 
 ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, uint32_t destination) {
@@ -1353,6 +1513,7 @@ ui_result ui_collection_move(ui_model* model, uint32_t index, uint32_t count, ui
         auto begin = items.begin();
         if (destination < index) std::rotate(begin+destination,begin+index,begin+index+count);
         else std::rotate(begin+index,begin+index+count,begin+destination+count);
+        collection.groups.clear();
         ++collection.revision;
         model->pending.merge(changes);
         return refresh_current(*model);

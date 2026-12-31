@@ -3,6 +3,7 @@
 #include <sunfleck/notifications.hpp>
 #include <exception>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <span>
@@ -74,6 +75,13 @@ public:
         detail::check(ui_collection_set_decimal_view(model_, source.nativeHandle(), path, sort, filter));
     }
     void setGroupByLabel(bool enabled) { detail::check(ui_collection_set_group_by_label(model_,enabled)); }
+    void setGroupPaths(std::span<const char* const> paths) {
+        if (paths.size() > UINT32_MAX) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        detail::check(ui_collection_set_group_paths(model_,paths.data(),static_cast<uint32_t>(paths.size())));
+    }
+    void setGroupPaths(std::initializer_list<const char*> paths) {
+        setGroupPaths(std::span<const char* const>(paths.begin(),paths.size()));
+    }
     ui_collection_current current() const {
         ui_collection_current state{};
         detail::check(ui_collection_get_current(model_,&state));
@@ -117,6 +125,12 @@ public:
         return count;
     }
     struct Group { std::string key; uint32_t first, count; };
+    struct GroupRange { std::string key; uint32_t first, count, level; };
+    GroupRange groupRange(uint32_t index) const {
+        ui_collection_group_range range{};
+        detail::check(ui_collection_group_at(model_,index,&range));
+        return {range.key,range.first,range.count,range.level};
+    }
     Group group(uint32_t index) const {
         const char* key{};
         uint32_t first{}, count{};
