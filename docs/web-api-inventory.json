@@ -3481,6 +3481,14 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_node_get_items_presenter",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_node_get_layout_value",
       "status": "not-in-web-acceptance",
       "cppWrappers": [

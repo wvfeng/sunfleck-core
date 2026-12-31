@@ -1,5 +1,22 @@
 # 控件模板、样式与触发器
 
+## 集合控件的整体模板
+
+`ComboBox`、`TreeView`、`DataGrid` 和 `ItemsControl` 都支持 `Template` 及样式中的 `Template` Setter。将下面的模板注册为 Fleck 资源，在页面声明 `xmlns:v="urn:views"` 后即可使用 `<DataGrid Template="v:FramedGrid"/>`。
+
+```xml
+<ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:views"
+                 Class="FramedGrid" TargetType="DataGrid">
+  <Border Id="frame" Padding="6" IsEnabled="{TemplateBinding IsEnabled}">
+    <ItemsPresenter/>
+  </Border>
+</ControlTemplate>
+```
+
+每份模板必须有且只有一个空的 `<ItemsPresenter/>`。模板决定外框、附加内容和集合区域的位置。组合框仍负责选中项与弹出列表，树仍负责展开和折叠，表格仍负责滚动、虚拟化、表头与编辑。行和单元格外观沿用各控件的项、行和单元格模板。组合框模板可用 `{TemplateBinding IsExpanded}` 反映下拉状态。
+
+逻辑树从控件直接访问项，视觉树从模板根经 `ItemsPresenter` 访问已实现的项。可通过 C 的 `ui_node_get_items_presenter`、C++ 的 `Node::itemsPresenter()` 或 C# 的 `Node.ItemsPresenter` 查询当前承载节点，未使用集合模板时返回空。用 `ApplyTemplate` 更换同类型模板后需重新查询承载节点。原有项、选择和正在编辑的输入保留，替换失败时原模板继续生效。
+
 ## 自定义类型样式
 
 在 `Window` 声明组件命名空间，例如 `xmlns:c="urn:styles"`。样式按命名空间 URI 和类型名匹配。同一类型可以使用不同前缀，同名但不同命名空间的类型各自匹配。

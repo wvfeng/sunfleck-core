@@ -409,7 +409,9 @@ public:
         if (root_tag == "ControlTemplate") {
             auto qualified = qualify(target);
             page.target_namespace = qualified.first; page.target_name = qualified.second;
-            items_control_template_ = page.target_namespace == "urn:sunfleck:v1" && page.target_name == "ItemsControl";
+            items_control_template_ = page.target_namespace == "urn:sunfleck:v1" &&
+                (page.target_name == "ItemsControl" || page.target_name == "ComboBox" ||
+                 page.target_name == "TreeView" || page.target_name == "DataGrid");
         }
         std::map<std::string,std::string> page_literals;
         Element page_resources;
@@ -420,7 +422,7 @@ public:
             for (auto& item : page_resources.scope->templates) target.push_back(std::move(item));
         }
         if (items_control_template_ && !found_items_presenter_)
-            fail(UI_FLECK_ELEMENT,"ItemsControl template requires exactly one ItemsPresenter");
+            fail(UI_FLECK_ELEMENT,"Collection template requires exactly one ItemsPresenter");
         if (!window_corner_mode.empty()) page.root.properties[".WindowCornerMode"] = window_corner_mode;
         for (const auto& [key,value] : page_literals) page.root.properties.try_emplace(key.starts_with(".ItemType.") ? key : ".Resource."+key,value);
         if (is_inline(page.root.kind)) fail(UI_FLECK_ELEMENT,"Run and Span require a TextBlock or Span parent");
@@ -1647,7 +1649,7 @@ private:
         }
         if (!custom && qualified.second == "ItemsPresenter") {
             if (!items_control_template_ || found_items_presenter_ || !attrs.empty() || !take("/>"))
-                fail(UI_FLECK_ELEMENT,"Expected one empty ItemsPresenter in an ItemsControl template");
+                fail(UI_FLECK_ELEMENT,"Expected one empty ItemsPresenter in a collection template");
             found_items_presenter_ = true;
             node.kind = UI_ITEMS_CONTROL;
             node.properties.emplace(".ItemsPresenter","1");

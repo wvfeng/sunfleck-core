@@ -553,8 +553,8 @@ void refresh_selectors(ui_model& model, const std::string& path, ui_node* node)
             queue_items_refresh(*node->inheritance_parent());
         }
     }
-    if (node->parent && node->parent->table && node->local_data_context == &model && node->collection_item_id) {
-        const auto& table = *node->parent->table;
+    if (node->parent && node->item_owner()->table && node->local_data_context == &model && node->collection_item_id) {
+        const auto& table = *node->item_owner()->table;
         for (uint32_t slot = 0; slot < table.visible; ++slot) {
             const auto& col = table.columns[table.logical_column(slot)];
             if (!col.width || !(col.selector ? node->parent->selector_depends_on(path) : col.selector_path == path)) continue;
@@ -1370,7 +1370,7 @@ ui_result ui_model_set_data_type(ui_model* model, const char* type)
                 queue_items_refresh(*node);
             if (node->local_data_context == model && node->collection_item_id && node->parent &&
                 node->inheritance_parent()->items_source && node->parent->tree_header != node.get() &&
-                (node->parent->table || supports_item_selector(node->inheritance_parent()->template_owner()->kind))) {
+                (node->item_owner()->table || supports_item_selector(node->inheritance_parent()->template_owner()->kind))) {
                 node->item_selector_dirty = true;
                 queue_items_refresh(*node->inheritance_parent());
             }

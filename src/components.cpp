@@ -406,7 +406,7 @@ void expand_node(components::Registry &registry, fleck::Element &node,
             node.supplied_content = std::move(node.children);
             node.children = {definition->root};
             fleck::Element* presenter = nullptr;
-            const bool items = button && node.kind == UI_ITEMS_CONTROL;
+            const bool items = button && fleck::items_template(node.kind);
             if (items || !node.supplied_content.empty()) {
                 auto locate = [&](auto& self, fleck::Element& visual) -> void {
                     if (!visual.type_name.empty() || fleck::native_template(visual)) return;
@@ -418,7 +418,7 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                     for (auto& child : visual.children) self(self, child);
                 };
                 locate(locate, node.children.front());
-                if (!presenter) throw std::range_error(items ? "ItemsControl template requires ItemsPresenter" : "Component has no ContentPresenter");
+                if (!presenter) throw std::range_error(items ? "Collection template requires ItemsPresenter" : "Component has no ContentPresenter");
                 presenter->children.clear();
             }
             stack.push_back(key);
@@ -1057,6 +1057,14 @@ ui_result ui_node_get_component(ui_node *node, ui_component **result) {
     *result = node->component.get();
     return *result ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
 }
+ui_result ui_node_get_items_presenter(ui_node* node, ui_node** presenter) {
+    if (!node || !presenter) return UI_ERROR_INVALID_ARGUMENT;
+    *presenter = nullptr;
+    if (auto status = binding_app_check(node->owner); status != UI_OK) return status;
+    *presenter = node->items_presenter;
+    return UI_OK;
+}
+
 ui_result ui_component_get_node(ui_component *c, ui_node **result) {
     if (!result) {
         return UI_ERROR_INVALID_ARGUMENT;

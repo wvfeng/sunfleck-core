@@ -1142,7 +1142,7 @@ struct ui_app : ui_window_context, ui_window_session {
             dirty = true;
         } else if (is_list_item_or_row(node.kind) || node.kind == UI_TAB_ITEM) {
             if (node.parent) {
-                auto& parent = *node.parent;
+                auto& parent = *node.item_owner();
                 if (parent.editable_choice && parent.kind == UI_LIST_VIEW) {
                     if (auto* editor = editable_choice::activate(parent, node.collection_item_id)) {
                         assign_focus(editor);
@@ -1151,9 +1151,10 @@ struct ui_app : ui_window_context, ui_window_session {
                     }
                     return;
                 }
-                const auto item = std::find(parent.children.begin(), parent.children.end(), &node);
-                if (item == parent.children.end()) return;
-                const auto index = parent.first_realized + static_cast<unsigned>(item - parent.children.begin());
+                const auto& rows = parent.item_panel().children;
+                const auto item = std::find(rows.begin(), rows.end(), &node);
+                if (item == rows.end()) return;
+                const auto index = parent.first_realized + static_cast<unsigned>(item - rows.begin());
                 invoke(parent, index, [&] {
                     if (!select_grid_row(parent, node, true)) return false;
                     parent.expanded = false;
@@ -1427,7 +1428,7 @@ struct ui_app : ui_window_context, ui_window_session {
         for (const auto& node : nodes) {
             if (!owns_input(node.get())) { continue; }
             if (node->kind == UI_COMBO_BOX && node->expanded &&
-                target != node.get() && (!target || target->parent != node.get())) {
+                target != node.get() && (!target || target->item_owner() != node.get())) {
                 node->expanded = false;
                 dirty = true;
             }
@@ -1555,7 +1556,7 @@ struct ui_app : ui_window_context, ui_window_session {
         if (is_editor(row->kind) && !row->grid_cell_editor) {
             while (row && row->kind != UI_DATA_GRID_ROW && row->kind != UI_DATA_GRID) row = row->parent;
         }
-        auto* grid = row && row->kind == UI_DATA_GRID_ROW ? row->parent : nullptr;
+        auto* grid = row && row->kind == UI_DATA_GRID_ROW ? row->item_owner() : nullptr;
         if (!grid || !grid->table || !grid->table->cell_selection) return false;
         auto& selection = *grid->table->cell_selection;
         const auto column = grid->table->column_at(layout_point(*grid,x,y).x,dpi/96.);
@@ -1814,9 +1815,9 @@ struct ui_app : ui_window_context, ui_window_session {
                 invoke(*focus, focus->step_value(delta));
             } else if (adjustment && (focus->kind == UI_COMBO_BOX || focus->kind == UI_TAB_ITEM ||
                                       is_list_item_or_row(focus->kind))) {
-                auto* selection = focus->kind == UI_COMBO_BOX ? focus : focus->parent;
-                if (!selection || selection->children.empty()) return;
-                const auto& rows = selection->children;
+                auto* selection = focus->kind == UI_COMBO_BOX ? focus : focus->item_owner();
+                if (!selection || selection->item_panel().children.empty()) return;
+                const auto& rows = selection->item_panel().children;
                 const bool virtual_list = selection->items_source &&
                     (selection->kind == UI_LIST_VIEW || selection->kind == UI_DATA_GRID);
                 int64_t current = selection->value;
@@ -2137,7 +2138,7 @@ struct ui_app : ui_window_context, ui_window_session {
             }
             if (source != focus) return false;
             if (source->kind == UI_DATA_GRID || source->kind == UI_DATA_GRID_ROW) {
-                auto* grid = source->kind == UI_DATA_GRID ? source : source->parent;
+                auto* grid = source->kind == UI_DATA_GRID ? source : source->item_owner();
                 if (grid && grid->table && grid->table->cell_selection && !(modifiers & ~UI_KEY_SHIFT) &&
                     ((code >= UI_KEY_LEFT && code <= UI_KEY_END) || code == UI_KEY_PAGE_UP ||
                      code == UI_KEY_PAGE_DOWN || code == UI_KEY_ENTER || code == UI_KEY_F2 || code == UI_KEY_SPACE)) {
@@ -3570,7 +3571,7 @@ static ui_result apply_column_size(ui_node& grid, uint32_t index, const grid_lay
     auto& col = grid.table->columns[index];
     if (size == col.size) return UI_OK;
     if (size.unit == grid_layout::Unit::pixels && !size.value)
-        for (const auto* row : grid.children)
+        for (const auto* row : grid.item_panel().children)
             if (row->cell_edit && row->cell_edit->column == index) return UI_ERROR_INVALID_STATE;
     col.size = size;
     if (size.unit == grid_layout::Unit::pixels) {
@@ -3820,7 +3821,7 @@ static ui_node::TriggerSetter decode_trigger(ui_node& node,const fleck::Element&
 
 static ui_node* items_destination(ui_node& host, ui_node& root)
 {
-    if (host.kind != UI_ITEMS_CONTROL || !host.component || !fleck::native_template(host.component->declaration))
+    if (!fleck::items_template(host.kind) || !host.component || !fleck::native_template(host.component->declaration))
         return nullptr;
     ui_node* presenter = nullptr;
     auto visit = [&](auto& self, ui_node& node) -> void {
@@ -3833,7 +3834,7 @@ static ui_node* items_destination(ui_node& host, ui_node& root)
         for (auto* child : node.children) self(self,*child);
     };
     visit(visit,root);
-    if (!presenter) throw std::range_error("ItemsControl template requires ItemsPresenter");
+    if (!presenter) throw std::range_error("Collection template requires ItemsPresenter");
     presenter->orientation = host.orientation;
     presenter->wrap_items = host.wrap_items;
     presenter->spacing = host.spacing;
@@ -3936,13 +3937,17 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->equal_width = element.kind == UI_TAB_VIEW;
     node->enabled = element.enabled;
     const bool template_root = scope && scope->host == parent && fleck::native_template(scope->declaration);
-    if (parent && !(template_root ? devtools::accepts_child(UI_PANEL, 0, node->kind) : accepts_child(*parent, node->kind))) {
+    if (parent && !(template_root ? devtools::accepts_child(UI_PANEL, 0, node->kind) :
+        parent->is_items_presenter && node->content_owner ?
+            devtools::accepts_child(node->content_owner->kind, parent->children.size(), node->kind) :
+            accepts_child(*parent, node->kind))) {
         throw std::range_error("Invalid child for parent");
     }
     const bool collection_bound = is_selector(node->kind) && std::any_of(element.bindings.begin(),element.bindings.end(),
         [](const auto& binding){ return binding.property == UI_PROPERTY_ITEMS_SOURCE; });
     if (element.has_value && (!has_value(node->kind) || (indexed(node->kind)
-        ? !collection_bound && element.value >= std::max<size_t>(1,element.children.size())
+        ? !collection_bound && element.value >= std::max<size_t>(1, fleck::native_template(element) ?
+            element.supplied_content.size() : element.children.size())
         : !devtools::range_control(node->kind) && element.value > devtools::value_maximum(node->kind)))) {
         throw std::range_error("Invalid initial value for component");
     }
@@ -4216,8 +4221,8 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
             continue;
         }
         if (name == ".ItemsPresenter") {
-            if (!scope || scope->host->kind != UI_ITEMS_CONTROL || !fleck::native_template(scope->declaration))
-                throw std::range_error("ItemsPresenter requires an ItemsControl template");
+            if (!scope || !fleck::items_template(scope->host->kind) || !fleck::native_template(scope->declaration))
+                throw std::range_error("ItemsPresenter requires a collection template");
             node->is_items_presenter = true;
             continue;
         }
@@ -4429,7 +4434,7 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     for (const auto& child : element.children) {
         result->children.push_back(stage_fleck_node(app, child, result, staged, named, anchors, offset, model, result->component ? result->component : scope));
     }
-    if (result->kind == UI_ITEMS_CONTROL && result->component && !result->children.empty())
+    if (fleck::items_template(result->kind) && result->component && !result->children.empty())
         result->items_presenter = items_destination(*result,*result->children.front());
     if (result->content_template && !content_destination(*result)->children.empty())
         throw std::range_error("Static child conflicts with ContentTemplate");
@@ -5823,17 +5828,18 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 if (next.fleck_value == existing.fleck_value) {
                     next.expanded = existing.expanded;
                     if (!value_bound(next) && !value_bound(existing)) {
-                        if (is_selector(next.kind) && existing.value < existing.children.size()) {
-                            auto* selected = existing.children[existing.value];
-                            const auto found = std::find_if(next.children.begin(), next.children.end(), [&](auto* candidate) {
+                        if (is_selector(next.kind) && existing.value < existing.item_panel().children.size()) {
+                            auto* selected = existing.item_panel().children[existing.value];
+                            const auto& rows = next.item_panel().children;
+                            const auto found = std::find_if(rows.begin(), rows.end(), [&](auto* candidate) {
                                 if (candidate == selected) return true;
                                 // Template hosts are recreated on refresh. Match a named item within its selector.
                                 return selected->kind == UI_LIST_ITEM && candidate->kind == UI_LIST_ITEM &&
                                     !selected->fleck_id.empty() && selected->fleck_id == candidate->fleck_id &&
                                     selected->scope_path == candidate->scope_path;
                             });
-                            if (found != next.children.end()) {
-                                next.value = static_cast<unsigned>(found - next.children.begin());
+                            if (found != rows.end()) {
+                                next.value = static_cast<unsigned>(found - rows.begin());
                             }
                         } else if ((next.kind == UI_RADIO_BUTTON && retained_radio_groups.contains(next.parent)) ||
                             next.kind == UI_TREE_ITEM || next.kind == UI_CHECK_BOX || next.kind == UI_SWITCH || next.kind == UI_TOGGLE_BUTTON ||
@@ -8451,12 +8457,12 @@ struct StaticSelection {
     ui_node* parent;
     ui_node* selected = nullptr;
     explicit StaticSelection(ui_node* node) : parent(node) {
-        if (node && is_selector(node->kind) && node->value < node->children.size())
-            selected = node->children[node->value];
+        if (node && is_selector(node->kind) && node->value < node->item_panel().children.size())
+            selected = node->item_panel().children[node->value];
     }
     void restore() const {
         if (!selected) return;
-        const auto& children = parent->children;
+        const auto& children = parent->item_panel().children;
         const auto found = std::find(children.begin(), children.end(), selected);
         const auto value = found != children.end() ? uint32_t(found - children.begin()) :
             children.empty() ? 0u : std::min(parent->value, uint32_t(children.size()-1));
@@ -9448,7 +9454,7 @@ void prepare_grid_columns(ui_node& host, uint32_t frozen, uint32_t first, uint32
     table.first = first;
     table.visible = count+frozen;
     table.visible_cells = std::move(visual);
-    for (auto* row : host.children) row->item_selector_dirty = true;
+    for (auto* row : host.item_panel().children) row->item_selector_dirty = true;
     host.items_refresh_pending = true;
 }
 
@@ -9624,10 +9630,11 @@ ui_result ui_data_grid_set_selected_items(ui_node* grid, const uint64_t* items, 
         // index. Reuse it for sorted grids instead of scanning from row zero.
         uint32_t realized = UINT32_MAX;
         if (count == 1 && grid->realized_source_id == grid->items_source->debug_id && !grid->items_refresh_pending) {
-            const auto found = std::find_if(grid->children.begin(), grid->children.end(),
+            const auto& visible = grid->item_panel().children;
+            const auto found = std::find_if(visible.begin(), visible.end(),
                 [&](const auto* row) { return row->collection_item_id == items[0]; });
-            if (found != grid->children.end()) {
-                const auto index = grid->first_realized + static_cast<uint32_t>(found - grid->children.begin());
+            if (found != visible.end()) {
+                const auto index = grid->first_realized + static_cast<uint32_t>(found - visible.begin());
                 const auto source = table.source_index(index);
                 if (source < rows.size() && rows[source].identity == items[0]) realized = index;
             }
@@ -9708,9 +9715,9 @@ ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input
 {
     if (!input) return UI_ERROR_INVALID_ARGUMENT;
     *input = nullptr;
-    if (!row || !row->parent || !row->parent->table || row->kind != UI_DATA_GRID_ROW || !row->collection_item_id)
+    if (!row || !row->item_owner() || !row->item_owner()->table || row->kind != UI_DATA_GRID_ROW || !row->collection_item_id)
         return UI_ERROR_INVALID_ARGUMENT;
-    auto& grid = *row->parent;
+    auto& grid = *row->item_owner();
     auto& table = *grid.table;
     auto* app = row->owner;
     if (auto status = check(app); status != UI_OK) return status;
@@ -9830,7 +9837,7 @@ static ui_result finish_grid_inputs(std::span<ui_node* const> inputs, ui_node* r
         const bool focused = std::find(inputs.begin(), inputs.end(), app->focus) != inputs.end();
         row->cell_edit.reset();
         row->item_selector_dirty = true;
-        queue_items_refresh(*row->parent);
+        queue_items_refresh(*row->item_owner());
         if (focused) app->assign_focus(row);
     }
     return UI_OK;
@@ -9849,7 +9856,7 @@ ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
 
 ui_result binding_finish_grid_row(ui_node* row, bool commit, bool on_blur)
 {
-    if (!row || row->kind != UI_DATA_GRID_ROW || !row->parent || !row->parent->table)
+    if (!row || row->kind != UI_DATA_GRID_ROW || !row->item_owner() || !row->item_owner()->table)
         return UI_ERROR_INVALID_ARGUMENT;
     auto& app = *row->owner;
     if (auto status = check(&app); status != UI_OK) return status;
@@ -10022,9 +10029,9 @@ static uint32_t grid_cell_index(const ui_node& grid, uint64_t id)
         const auto source = grid.table->source_index(index);
         return source < rows.size() && rows[source].identity == id;
     };
-    for (uint32_t i = 0; i < grid.children.size(); ++i) {
+    for (uint32_t i = 0; i < grid.item_panel().children.size(); ++i) {
         const auto index = grid.first_realized + i;
-        if (grid.children[i]->collection_item_id == id && index < grid.item_count() && matches(index)) return index;
+        if (grid.item_panel().children[i]->collection_item_id == id && index < grid.item_count() && matches(index)) return index;
     }
     for (uint32_t index = 0; index < grid.item_count(); ++index)
         if (matches(index)) return index;
@@ -10099,7 +10106,7 @@ static ui_result grid_cell_key(ui_node& grid, ui_node* row, unsigned key, unsign
                                   key == UI_KEY_PAGE_UP || key == UI_KEY_PAGE_DOWN)) {
         uint32_t step = 1;
         if (key == UI_KEY_PAGE_UP || key == UI_KEY_PAGE_DOWN) {
-            const auto visible = std::count_if(grid.children.begin(), grid.children.end(), [](const auto* child) {
+            const auto visible = std::count_if(grid.item_panel().children.begin(), grid.item_panel().children.end(), [](const auto* child) {
                 return child->visible.bottom > child->visible.top;
             });
             if (visible > 1) step = static_cast<uint32_t>(visible-1);
@@ -10123,7 +10130,7 @@ static ui_result extend_grid_drag(ui_node& grid, int x, int y, unsigned dpi)
     if (!grid.items_source || !grid.is_enabled() || !grid.is_visible()) return UI_OK;
     const auto p = ui_app::layout_point(grid,x,y);
     const auto column = table.column_at(p.x, dpi/96.);
-    for (const auto* row : grid.children) {
+    for (const auto* row : grid.item_panel().children) {
         if (column == UINT32_MAX || !row->accepts_input() || !ui_app::contains(row->visible,x,y)) continue;
         if (selection.range.active_identity == row->collection_item_id &&
             selection.range.active_column == column) return UI_OK;
@@ -10226,7 +10233,7 @@ static ui_result change_column_size(ui_node& grid, uint32_t column, grid_layout:
     const auto target = model->properties.find(col.width_path);
     if (target == model->properties.end() || !target->second.set || model->callbacks) return UI_ERROR_INVALID_STATE;
     if (size.unit == grid_layout::Unit::pixels && !size.value)
-        for (const auto* row : grid.children)
+        for (const auto* row : grid.item_panel().children)
             if (row->cell_edit && row->cell_edit->column == column) return UI_ERROR_INVALID_STATE;
     ui_binding_value value{};
     value.kind = target->second.kind;
@@ -10961,7 +10968,8 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 }
                 auto tree = std::make_unique<ui_node>(app,UI_TREE_ITEM);
                 tree->realized_template = row.visual;
-                tree->parent = &host;
+                tree->parent = &panel;
+                if (host.items_presenter) tree->content_owner = &host;
                 tree->window_owner = host.window_owner;
                 tree->debug_id = devtools::next_id(app);
                 tree->collection_item_id = row.identity;

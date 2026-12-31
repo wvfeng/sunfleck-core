@@ -1,4 +1,5 @@
 #include "ui_tree.h"
+#include "components.h"
 #include "adorner_layer.h"
 #include "native_control_host.h"
 #include "control_glyphs.h"
@@ -911,7 +912,7 @@ struct Painter {
             return content + 2 * scaled(node.padding);
         }
         if (node.kind == UI_SEPARATOR && node.vertical()) return scaled(8);
-        if (node.realized_template && node.parent && node.parent->kind == UI_ITEMS_CONTROL && !node.layout_children.empty()) {
+        if (node.realized_template && node.parent && node.item_owner()->kind == UI_ITEMS_CONTROL && !node.layout_children.empty()) {
             return measure_width(*node.layout_children.front());
         }
         if (node.kind == UI_CANVAS) return 2 * scaled(node.padding);
@@ -1046,7 +1047,7 @@ struct Painter {
         }
         if (node.panel_callbacks) return panel_measure(node,width).height;
         const auto remaining=[&](double inset) { return std::max(0.0,width-inset); };
-        if (node.realized_template && node.parent && node.parent->kind == UI_ITEMS_CONTROL && !node.layout_children.empty()) {
+        if (node.realized_template && node.parent && node.item_owner()->kind == UI_ITEMS_CONTROL && !node.layout_children.empty()) {
             return measure(*node.layout_children.front(), width);
         }
         if (node.kind == UI_CANVAS) return 2 * scaled(node.padding);
@@ -1077,12 +1078,13 @@ struct Painter {
             return row + 2*scaled(node.padding);
         }
         if (node.kind == UI_DOCK_PANEL) { return dock_extent(node, false,remaining(2*scaled(node.padding))); }
+        const auto view = node.is_items_presenter ? node.component_scope->host->kind : node.kind;
         const double spacing = node.spacing < 0
-            ? (node.kind == UI_TREE_VIEW || node.kind == UI_TREE_ITEM ? 0 : default_gap(node)) : scaled(node.spacing);
+            ? (view == UI_TREE_VIEW || view == UI_TREE_ITEM ? 0 : default_gap(node)) : scaled(node.spacing);
         if (is_popup(node.kind)) {
             return 0;
         }
-        if (node.kind == UI_COMBO_BOX) {
+        if (view == UI_COMBO_BOX) {
             return std::max(scaled(style.control_height), metric_line_height(dpi) + scaled(8));
         }
         if (node.kind == UI_TAB_VIEW || node.kind == UI_NAVIGATION_VIEW) {
@@ -1119,14 +1121,14 @@ struct Painter {
             }
             return std::max(scaled(style.control_height), metric_line_height(dpi) + scaled(8));
         }
-        if (node.kind == UI_TREE_VIEW) {
+        if (view == UI_TREE_VIEW) {
             double content = 0;
             for (const auto* child : node.layout_children) {
                 content += measure(*child,remaining(2*scaled(node.padding))) + spacing;
             }
             return std::clamp(content, scaled(120), scaled(320));
         }
-        if (node.kind == UI_SCROLL_VIEW || node.kind == UI_LIST_VIEW || node.kind == UI_DATA_GRID) {
+        if (view == UI_SCROLL_VIEW || view == UI_LIST_VIEW || view == UI_DATA_GRID) {
             return scaled(120);
         }
         if (node.kind == UI_TREE_ITEM && node.tree_header) {
@@ -1789,10 +1791,11 @@ struct Painter {
                          intersect(area, clip), over || down || node.expanded ? accent : ink,
                          node.expanded ? UI_EXPAND_UP : UI_EXPAND_DOWN);
             label.right = center_x - px(8);
-            if (node.value < node.children.size() && node.children[node.value]->selection_visual()) return;
+            const auto& items = node.item_panel().children;
+            if (node.value < items.size() && items[node.value]->selection_visual()) return;
             const bool show_item = (!node.parent || node.parent->kind != UI_MENU_BAR) &&
-                node.value < node.children.size() && node.children[node.value]->visibility != UI_COLLAPSED;
-            const auto* caption = show_item ? node.children[node.value]->text.c_str() : node.text.c_str();
+                node.value < items.size() && items[node.value]->visibility != UI_COLLAPSED;
+            const auto* caption = show_item ? items[node.value]->text.c_str() : node.text.c_str();
             if (glass_bar) append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, caption);
             else append_text(commands, label, clip, ink, dpi, caption);
             return;
@@ -2063,7 +2066,7 @@ struct Painter {
     }
 
     void draw_cell_selection(const ui_node& row, Rect clip) {
-        auto& grid = *row.parent;
+        auto& grid = *row.item_owner();
         const auto& table = *grid.table;
         const auto& selection = *table.cell_selection;
         if (selection.rows.empty() || row.children.empty()) return;
@@ -2159,7 +2162,7 @@ struct Painter {
 
     }
 
-    void draw_content(ui_node& node, Box area, Rect clip)
+    void draw_content(ui_node& node, Box area, Rect clip, bool presented = false)
     {
         TextFormatScope font_scope(node.resolved_font);
         node.painted_corners.source = nullptr;
@@ -2174,7 +2177,7 @@ struct Painter {
             if (node.value && (node.anchor || (area.top >= clip.top && area.top < clip.bottom))) popups.push_back(&node);
             return;
         }
-        area = arrange(node, area);
+        if (!presented) area = arrange(node, area);
         node.bounds = area;
         node.visible = intersect(area, clip);
         node.local_hit = node.visible;
@@ -2185,12 +2188,18 @@ struct Painter {
             node.kind == UI_TREE_VIEW || node.kind == UI_DATA_GRID;
         const bool clip_children = node.clip_to_bounds || viewport || !is_container(node.kind);
         if (clip_children && empty(node.visible)) return;
-        if (paint_order && !empty(node.visible)) paint_order->push_back(&node);
+        if (!presented && paint_order && !empty(node.visible)) paint_order->push_back(&node);
 #ifdef _WIN32
         if (node.native_control && node.accepts_input() && !empty(node.visible) && native_control::handle(node))
             interactive.push_back(&node);
 #endif
         if (clip_children) clip = node.visible;
+        // The frame places the viewport. Its native host still owns scrolling,
+        // hit testing, virtual rows, popup state and editing transactions.
+        if (node.is_items_presenter && node.component_scope->host->kind != UI_ITEMS_CONTROL) {
+            draw_content(*node.component_scope->host, area, node.visible, true);
+            return;
+        }
         if (node.component && is_editor(node.kind)) {
             // Keep the same editor bounds and a single native interaction target.
             for (auto* frame : node.layout_children) draw(*frame, area, node.visible);
@@ -2198,8 +2207,8 @@ struct Painter {
             return;
         }
         // A component boundary contributes scope and behavior, while its visual root owns appearance.
-        if (node.component) {
-            if (is_interactive(node.kind) && node.is_enabled() && !empty(node.visible)) interactive.push_back(&node);
+        if (node.component && !presented) {
+            if (!node.items_presenter && is_interactive(node.kind) && node.is_enabled() && !empty(node.visible)) interactive.push_back(&node);
             for (auto* child : node.layout_children) { draw(*child, area, clip); }
             return;
         }
@@ -2285,7 +2294,7 @@ struct Painter {
                 if (node.is_enabled()) interactive.push_back(&node);
             }
             draw(*node.layout_children.front(),area,clip);
-            if (node.kind == UI_DATA_GRID_ROW && node.parent && node.parent->table && node.parent->table->cell_selection)
+            if (node.kind == UI_DATA_GRID_ROW && node.item_owner() && node.item_owner()->table && node.item_owner()->table->cell_selection)
                 draw_cell_selection(node,intersect(node.visible,clip));
             return;
         }
@@ -2317,8 +2326,8 @@ struct Painter {
         }
         if (node.kind == UI_COMBO_BOX) {
             leaf(node, area, clip);
-            if (node.value < node.children.size()) {
-                if (auto* selected = node.children[node.value]->selection_visual()) {
+            if (node.value < node.item_panel().children.size()) {
+                if (auto* selected = node.item_panel().children[node.value]->selection_visual()) {
                     const auto count = interactive.size();
                     const auto left = std::min(area.right,area.left+gap());
                     draw(*selected,{left,area.top,std::max(left,area.right-gap()-px(13)),area.bottom},node.visible);
@@ -2419,6 +2428,7 @@ struct Painter {
             }
             node.scroll_dpi = dpi;
         }
+        auto& panel = node.item_panel();
         const bool virtual_list = (node.kind == UI_LIST_VIEW || node.kind == UI_DATA_GRID) && node.items_source;
         const bool fixed_rows = virtual_list || (node.kind == UI_LIST_VIEW && node.items_columns > 1);
         auto record_scroll = [&](double width, double height, double extent_width, double extent_height) {
@@ -2458,7 +2468,7 @@ struct Painter {
         if (fixed_rows) {
             row_height = std::max(scaled(style.control_height),metric_line_height(dpi)+scaled(8));
             row_step = std::max(1.0,row_height+spacing);
-            const auto total = static_cast<uint32_t>(virtual_list ? node.item_count() : node.layout_children.size());
+            const auto total = static_cast<uint32_t>(virtual_list ? node.item_count() : panel.layout_children.size());
             const auto columns = node.items_columns;
             const auto rows = total / columns + (total % columns != 0);
             double auto_overscan_height = 0;
@@ -2483,14 +2493,14 @@ struct Painter {
                 const auto count = static_cast<uint32_t>(std::min<double>(total-first,slots*columns));
                 // Unchanged rows were prepared by the tree pass or by this frame's Auto probe.
                 if (first == node.first_realized && count == node.realized_limit && !node.items_refresh_pending &&
-                    node.layout_children.size() == node.children.size())
+                    panel.layout_children.size() == panel.children.size())
                     return true;
                 if (auto status = realize_list_range(node,first,count); status != UI_OK) {
                     binding_app_error(node.owner, status);
                     return false;
                 }
-                node.layout_children = node.children;
-                for (auto* child : node.layout_children) prepare_layout(*child);
+                panel.layout_children = panel.children;
+                for (auto* child : panel.layout_children) prepare_layout(*child);
                 return true;
             };
             double grid_width = 0, grid_extent = 0;
@@ -2568,7 +2578,7 @@ struct Painter {
                             double natural = metric_width(col.header.c_str(),dpi) + scaled(16);
                             const auto slot = table.column_slot(i);
                             if (slot != UINT32_MAX) {
-                                for (auto* row : node.children) {
+                                for (auto* row : panel.children) {
                                     auto* cells = presenter(*row);
                                     if (!cells || slot >= cells->children.size()) continue;
                                     natural = std::max(natural,measure_width(*cells->children[slot])+scaled(8));
@@ -2641,7 +2651,7 @@ struct Painter {
                 if (!realize(std::max(0.0,area.bottom-area.top),true)) return;
                 // Changing only generated tracks need not tear down live cell editors,
                 // invoke providers again, or replace a row template.
-                if (elastic) for (auto* row : node.children) {
+                if (elastic) for (auto* row : panel.children) {
                     auto* cells = presenter(*row);
                     if (!cells) continue;
                     bool changed = false;
@@ -2665,7 +2675,7 @@ struct Painter {
             record_scroll(node.table ? grid_width : width, area.bottom-area.top,
                           node.table ? grid_extent : width, std::max(0., rows*row_step-spacing));
         }
-        std::vector<Box> children(node.layout_children.size());
+        std::vector<Box> children(panel.layout_children.size());
         Rect child_clip = clip;
         const DataGridState* frozen_grid = nullptr;
         if (fixed_rows) {
@@ -2682,7 +2692,7 @@ struct Painter {
                 }
                 if (node.table && !node.table->depths.empty()) {
                     auto& table = *node.table;
-                    const auto id = node.layout_children[i]->collection_item_id;
+                    const auto id = panel.layout_children[i]->collection_item_id;
                     const auto source = table.source_index(static_cast<uint32_t>(index));
                     if (source < table.depths.size() && table.branches.contains(id)) {
                         const auto left = std::min(area.left-scaled(18), hierarchy_left + scaled(18*table.depths[source]));
@@ -2717,7 +2727,7 @@ struct Painter {
             const double bar_size = scaled(10), reserve = bar_size + scaled(4);
             double desired_width = 0;
             if (node.horizontal_scroll != UI_SCROLL_DISABLED)
-                for (auto* child : node.layout_children) desired_width = std::max(desired_width, measure_width(*child));
+                for (auto* child : panel.layout_children) desired_width = std::max(desired_width, measure_width(*child));
             bool horizontal = node.horizontal_scroll == UI_SCROLL_VISIBLE;
             bool vertical = node.vertical_scroll == UI_SCROLL_VISIBLE;
             std::vector<double> heights(children.size());
@@ -2729,7 +2739,7 @@ struct Painter {
                 content_width = std::max(area.right-area.left, desired_width);
                 content_height = 0;
                 for (size_t i = 0; i < children.size(); ++i) {
-                    heights[i] = measure(*node.layout_children[i],content_width);
+                    heights[i] = measure(*panel.layout_children[i],content_width);
                     content_height += heights[i] + (i ? spacing : 0);
                 }
                 bool show_x = horizontal || (node.horizontal_scroll == UI_SCROLL_AUTO && desired_width > area.right-area.left);
@@ -2753,7 +2763,7 @@ struct Painter {
             layout::stack(area,spacing,heights,children);
         } else if (node.kind == UI_CANVAS) {
             for (size_t i = 0; i < children.size(); ++i) {
-                const auto& child = *node.layout_children[i];
+                const auto& child = *panel.layout_children[i];
                 const double x = area.left + scaled(child.canvas_left);
                 const double y = area.top + scaled(child.canvas_top);
                 const double width = measure_width(child);
@@ -2762,7 +2772,7 @@ struct Painter {
         } else if (node.horizontal_stack()) {
             double x = area.left;
             for (size_t i=0;i<children.size();++i) {
-                auto& child = *node.layout_children[i];
+                auto& child = *panel.layout_children[i];
                 const double width = row_child_width(node,i,area.right-x);
                 children[i] = {x,area.top,x+width,area.bottom};
                 if (button_row(node) && !child.layout.vertical) {
@@ -2783,7 +2793,7 @@ struct Painter {
         } else if (node.wraps()) {
             double x = area.left, y = area.top, line_height = 0;
             for (std::size_t i = 0; i < children.size(); ++i) {
-                const auto& child = *node.layout_children[i];
+                const auto& child = *panel.layout_children[i];
                 const double width = measure_width(child);
                 const double height = measure(child,width);
                 if (x != area.left && x + width > area.right) {
@@ -2798,7 +2808,7 @@ struct Painter {
         } else if (node.kind == UI_DOCK_PANEL) {
             auto available = area;
             for (std::size_t i = 0; i < children.size(); ++i) {
-                const auto& child = *node.layout_children[i];
+                const auto& child = *panel.layout_children[i];
                 auto& rect = children[i];
                 rect = available;
                 if (i + 1 == children.size()) {
@@ -2850,17 +2860,17 @@ struct Painter {
             // and frozen cells retain the row origin and their complete bounds.
             auto* row = node.parent;
             if (row && row->kind == UI_GRID) row = row->parent;
-            if (row && row->kind == UI_DATA_GRID_ROW && row->parent && row->parent->table && !row->children.empty()) {
-                const auto& table = *row->parent->table;
+            if (row && row->kind == UI_DATA_GRID_ROW && row->item_owner() && row->item_owner()->table && !row->children.empty()) {
+                const auto& table = *row->item_owner()->table;
                 auto* root = row->children.front();
-                if (row->parent->item_template)
+                if (row->item_owner()->item_template)
                     root = table.presenter < root->children.size() ? root->children[table.presenter] : nullptr;
                 if (root == &node && table.frozen) frozen_grid = &table;
             }
             const auto columns = grid_columns(node,area.right-area.left,spacing);
             const auto rows = grid_rows(node,columns,area.bottom-area.top,spacing);
             for (size_t i=0; i<children.size(); ++i) {
-                const auto& cell = node.layout_children[i]->grid.cell;
+                const auto& cell = panel.layout_children[i]->grid.cell;
                 const auto [left,right] = columns.range(cell.column,cell.columns);
                 const auto [top,bottom] = rows.range(cell.row,cell.rows);
                 const auto origin = frozen_grid && cell.column >= frozen_grid->frozen
@@ -2873,7 +2883,7 @@ struct Painter {
         } else {
             std::vector<double> heights;
             double content = 0;
-            for (const auto* child : node.layout_children) {
+            for (const auto* child : panel.layout_children) {
                 heights.push_back(measure(*child,area.right-area.left));
                 content += heights.back();
             }
@@ -2896,7 +2906,7 @@ struct Painter {
                     // constraints that will be used to draw the content.
                     content=0;
                     for (size_t i=0;i<heights.size();++i) {
-                        heights[i]=measure(*node.layout_children[i],area.right-area.left);
+                        heights[i]=measure(*panel.layout_children[i],area.right-area.left);
                         content+=heights[i];
                     }
                     if (!heights.empty()) content+=spacing*int(heights.size()-1);
@@ -2910,28 +2920,28 @@ struct Painter {
         }
         const auto lower_z = [](const ui_node* a,const ui_node* b) { return a->z_index < b->z_index; };
         std::vector<size_t> paint_indices;
-        if (!std::is_sorted(node.layout_children.begin(),node.layout_children.end(),lower_z)) {
+        if (!std::is_sorted(panel.layout_children.begin(),panel.layout_children.end(),lower_z)) {
             paint_indices.resize(children.size());
             std::iota(paint_indices.begin(),paint_indices.end(),size_t{0});
             std::stable_sort(paint_indices.begin(),paint_indices.end(),[&](size_t a,size_t b) {
-                return lower_z(node.layout_children[a],node.layout_children[b]);
+                return lower_z(panel.layout_children[a],panel.layout_children[b]);
             });
         }
         for (size_t step = 0; step < children.size(); ++step) {
             const size_t i = paint_indices.empty() ? step : paint_indices[step];
             if (node.kind == UI_TOOL_BAR || node.kind == UI_MENU_BAR) {
-                const double height = std::min(children[i].bottom - children[i].top, measure(*node.layout_children[i],children[i].right-children[i].left));
+                const double height = std::min(children[i].bottom - children[i].top, measure(*panel.layout_children[i],children[i].right-children[i].left));
                 children[i].top += std::max(0.0, (children[i].bottom - children[i].top - height) / 2);
                 children[i].bottom = children[i].top + height;
             }
             auto cell_clip = child_clip;
             if (frozen_grid) {
                 const int divider = int(std::round(frozen_grid->divider));
-                if (node.layout_children[i]->grid.cell.column < frozen_grid->frozen)
+                if (panel.layout_children[i]->grid.cell.column < frozen_grid->frozen)
                     cell_clip.right = std::min(cell_clip.right,divider);
                 else cell_clip.left = std::max(cell_clip.left,divider);
             }
-            draw(*node.layout_children[i], children[i], cell_clip);
+            draw(*panel.layout_children[i], children[i], cell_clip);
         }
         if (!empty(node.horizontal_bar)) {
             const auto bar = node.horizontal_bar;
@@ -3146,7 +3156,7 @@ struct Painter {
             const double margin = dialog ? (viewport.right - viewport.left) / 8 : 0;
             const double popup_width=std::max(0.0,anchor.right-anchor.left-2*margin-scaled(style.gap));
             double content = scaled(style.gap);
-            for (const auto* child : popup.layout_children) {
+            for (const auto* child : popup.item_panel().layout_children) {
                 content += measure(*child,popup_width) + scaled(style.gap);
             }
             double top = dialog ? std::max(double(viewport.top), (viewport.top + viewport.bottom - content) / 2)
@@ -3185,7 +3195,7 @@ struct Painter {
             }
             const auto content_area = inset(area, scaled(style.gap) / 2);
             double y = content_area.top;
-            for (auto* child : popup.layout_children) {
+            for (auto* child : popup.item_panel().layout_children) {
                 const double height = measure(*child,content_area.right-content_area.left);
                 draw(*child, {content_area.left, y, content_area.right, y + height}, intersect(content_area, viewport));
                 y += height + scaled(style.gap);

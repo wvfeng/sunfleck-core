@@ -90,8 +90,11 @@ inline BindingScope& Element::binding_scope() {
 inline bool range_template(ui_node_kind kind) {
     return kind == UI_SLIDER || kind == UI_SPIN_BOX || kind == UI_PROGRESS_BAR;
 }
+inline bool items_template(ui_node_kind kind) {
+    return kind == UI_ITEMS_CONTROL || kind == UI_COMBO_BOX || kind == UI_TREE_VIEW || kind == UI_DATA_GRID;
+}
 inline bool supports_template(ui_node_kind kind) {
-    return kind == UI_BUTTON || kind == UI_CONTENT_CONTROL || kind == UI_EXPANDER || kind == UI_ITEMS_CONTROL ||
+    return kind == UI_BUTTON || kind == UI_CONTENT_CONTROL || kind == UI_EXPANDER || items_template(kind) ||
         kind == UI_HYPERLINK || kind == UI_TEXT_BOX || kind == UI_PASSWORD_BOX ||
         kind == UI_LIST_ITEM || range_template(kind) || devtools::boolean_target(kind);
 }

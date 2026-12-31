@@ -254,6 +254,12 @@ public:
         detail::check(ui_node_get_reveal_status(node_,&status));
         return status;
     }
+    std::optional<Node> itemsPresenter() const {
+        ui_node* presenter = nullptr;
+        detail::check(ui_node_get_items_presenter(node_, &presenter));
+        if (!presenter) return std::nullopt;
+        return Node(presenter);
+    }
     std::optional<Node> realizedItem(uint64_t identity, uint32_t column = UINT32_MAX) const {
         ui_node* target = nullptr;
         detail::check(ui_node_get_realized_item(node_,identity,column,&target));

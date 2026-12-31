@@ -31,9 +31,45 @@ internal static class ControlTemplateChecks
         }
     }
 
+    private static void CollectionTemplate()
+    {
+        using var app = new App(Renderer.Software, headless: true);
+        app.RegisterFleckResources([
+            new("plain.fleck", """
+                <ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:views" Class="Plain" TargetType="ComboBox">
+                  <ItemsPresenter/>
+                </ControlTemplate>
+                """),
+            new("framed.fleck", """
+                <ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:views" Class="Framed" TargetType="ComboBox">
+                  <Border Id="frame" Padding="4"><ItemsPresenter/></Border>
+                </ControlTemplate>
+                """)]);
+        app.LoadFleck("""
+            <Window xmlns="urn:sunfleck:v1" xmlns:v="urn:views">
+              <ComboBox Id="combo" Template="v:Plain" SelectedIndex="1">
+                <ListItem Text="A"/><ListItem Text="B"/>
+              </ComboBox>
+            </Window>
+            """);
+        var combo = app.FindFleckNode("combo");
+        var control = (Control)app.FindComponent("combo");
+        var before = combo.ItemsPresenter ?? throw new Exception("Missing ItemsPresenter.");
+        var selected = before.GetChild(TreeKind.Visual, 1);
+        var previousId = before.DebugId;
+        control.ApplyTemplate("urn:views", "Framed");
+        if (combo.ItemsPresenter is not { } after || after.DebugId == previousId || combo.Value != 1 ||
+            after.GetChild(TreeKind.Visual, 1).DebugId != selected.DebugId ||
+            control.FindTemplatePart("frame").GetChild(TreeKind.Visual, 0).DebugId != after.DebugId)
+        {
+            throw new Exception("Replacing a ComboBox template lost the live selection.");
+        }
+    }
+
     public static void Run()
     {
         ComponentStyle();
+        CollectionTemplate();
         using var app = new App(Renderer.Software, headless: true);
         var ready = false;
         var total = 2;

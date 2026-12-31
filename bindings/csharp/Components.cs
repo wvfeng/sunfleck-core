@@ -454,6 +454,19 @@ public sealed partial class App
     }
 }
 
+public sealed partial class Node
+{
+    /// <summary>The current ItemsPresenter, or null. Query again after replacing the template.</summary>
+    public Node? ItemsPresenter
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetItemsPresenter(Handle, out var presenter));
+            return presenter == 0 ? null : new Node(App, presenter);
+        }
+    }
+}
+
 internal static partial class Native
 {
     [DllImport(Library, EntryPoint="ui_app_register_component_resource", CallingConvention=CallingConvention.Cdecl)] internal static extern unsafe Result RegisterComponentResource(nint app, byte* bytes, nuint length, out Diagnostic diagnostic);
@@ -480,6 +493,7 @@ internal static partial class Native
     [DllImport(Library, EntryPoint="ui_node_get_component", CallingConvention=CallingConvention.Cdecl)] internal static extern Result NodeComponent(nint node, out nint component);
     [DllImport(Library, EntryPoint="ui_component_get_node", CallingConvention=CallingConvention.Cdecl)] internal static extern Result ComponentNode(nint component, out nint node);
     [DllImport(Library, EntryPoint="ui_component_find_node", CallingConvention=CallingConvention.Cdecl)] internal static extern Result ComponentFind(nint component, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, out nint node);
+    [DllImport(Library, EntryPoint="ui_node_get_items_presenter", CallingConvention=CallingConvention.Cdecl)] internal static extern Result GetItemsPresenter(nint node, out nint presenter);
     [DllImport(Library, EntryPoint="ui_component_find_template_part", CallingConvention=CallingConvention.Cdecl)] internal static extern Result ComponentPart(nint component, [MarshalAs(UnmanagedType.LPUTF8Str)] string id, out nint node);
     [DllImport(Library, EntryPoint="ui_component_get_property", CallingConvention=CallingConvention.Cdecl)] internal static extern Result ComponentGet(nint component, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out PropertyValue value);
     [DllImport(Library, EntryPoint="ui_component_set_property", CallingConvention=CallingConvention.Cdecl)] internal static extern Result ComponentSet(nint component, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, in PropertyValue value);

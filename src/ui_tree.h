@@ -202,11 +202,13 @@ struct ui_node {
             return std::min(table->order.size(), items_source->collection->items.size());
         return items_source ? items_source->collection->items.size() : item_panel().children.size() - (tree_header ? 1 : 0); }
     bool is_selected_item() const {
-        if (parent && parent->table && parent->table->cell_selection) return false;
-        if (collection_item_id && parent && parent->table && parent->table->multiple)
-            return parent->table->selected_rows.contains(collection_item_id);
-        if (collection_item_id && parent) return parent->selected_identity == collection_item_id;
-        return parent && parent->value < parent->children.size() && parent->children[parent->value] == this;
+        const auto* host = item_owner();
+        if (!host || (host->table && host->table->cell_selection)) return false;
+        if (collection_item_id && host->table && host->table->multiple)
+            return host->table->selected_rows.contains(collection_item_id);
+        if (collection_item_id) return host->selected_identity == collection_item_id;
+        const auto& items = host->item_panel().children;
+        return host->value < items.size() && items[host->value] == this;
     }
     struct ActivationHandler { ui_activation_handler callback = nullptr; void* context = nullptr; };
     std::array<ActivationHandler,3> activation_handlers{};
@@ -248,6 +250,8 @@ struct ui_node {
     bool is_items_presenter = false;
     ui_node& item_panel() { return items_presenter ? *items_presenter : *this; }
     const ui_node& item_panel() const { return items_presenter ? *items_presenter : *this; }
+    // A presenter is a visual parent. Selection and editing stay on its control.
+    ui_node* item_owner() const { return parent && parent->is_items_presenter && content_owner ? content_owner : parent; }
     ui_node* content_owner = nullptr;
     ui_node* inheritance_parent() const { return content_owner ? content_owner : parent; }
     ui_node* anchor = nullptr;
@@ -326,7 +330,7 @@ struct ui_node {
     ui_node* tree_header = nullptr;
     ui_node* template_owner() {
         auto* node = this;
-        while (node->kind == UI_TREE_ITEM && node->parent) node = node->parent;
+        while (node->kind == UI_TREE_ITEM && node->item_owner()) node = node->item_owner();
         return node;
     }
     std::unique_ptr<DataGridState> table;

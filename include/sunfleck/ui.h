@@ -1057,6 +1057,8 @@ ui_result ui_app_queue_fleck_refresh_with_resources(ui_app* app, const char* utf
 ui_result ui_app_has_component_type(ui_app* app, const char* namespace_uri, const char* name, uint32_t* registered);
 ui_result ui_component_create(ui_app* app, const char* namespace_uri, const char* name, ui_model* model, ui_component** component, ui_fleck_diagnostic* diagnostic);
 ui_result ui_node_get_component(ui_node* node, ui_component** component);
+/* Current ItemsPresenter, or NULL for an untemplated node. Requery after template replacement. */
+ui_result ui_node_get_items_presenter(ui_node* node, ui_node** presenter);
 ui_result ui_component_get_node(ui_component* component, ui_node** node);
 ui_result ui_component_set_state(ui_component* component, void* state, void (*release)(void*));
 ui_result ui_component_get_state(ui_component* component, void** state);

@@ -745,7 +745,7 @@ ui_result apply_effective(ui_node* node, ui_property property, ui_value_preceden
         ~Guard() { node.applying_property = property; node.applying_binding = binding; }
     } guard{*node, std::exchange(node->applying_property, true), std::exchange(node->applying_binding, true)};
     if (decoded) return binding_apply_text(*node, *decoded);
-    if (clearing && property == UI_PROPERTY_VALUE && devtools::indexed(node->kind) && node->children.empty() && effective.integer == 0) {
+    if (clearing && property == UI_PROPERTY_VALUE && devtools::indexed(node->kind) && node->item_panel().children.empty() && effective.integer == 0) {
         node->value = 0; binding_app_dirty(node->owner);
         return UI_OK;
     }
