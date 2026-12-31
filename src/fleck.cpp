@@ -22,6 +22,7 @@ bool prepare_cell_editor(Element& root)
         for (auto& binding : part.bindings) {
             // Only declared inputs write to the row. Auxiliary bindings stay read-only.
             if (binding.mode == UI_BIND_DEFAULT) binding.mode = UI_BIND_ONE_WAY;
+            if (binding.mode == UI_BIND_ONE_WAY_TO_SOURCE) return false;
             if (binding.mode != UI_BIND_TWO_WAY) continue;
             const bool text = part.kind == UI_TEXT_BOX && binding.property == UI_PROPERTY_TEXT;
             const bool value = binding.property == UI_PROPERTY_VALUE &&
@@ -190,6 +191,7 @@ Binding parse_binding(const Attribute& attribute, ui_property property, Element*
             else if (value == "OneWay") { result.mode = UI_BIND_ONE_WAY; }
             else if (value == "OneTime") { result.mode = UI_BIND_ONE_TIME; }
             else if (value == "TwoWay") { result.mode = UI_BIND_TWO_WAY; }
+            else if (value == "OneWayToSource") { result.mode = UI_BIND_ONE_WAY_TO_SOURCE; }
             else { reject(); }
         } else if (key == "UpdateSourceTrigger") {
             flag = 4;
@@ -1421,7 +1423,7 @@ private:
             root.children.empty() && root.bindings.size() == 1 && root.properties.empty()) {
             const auto& label = root.bindings.front();
             if (label.property == UI_PROPERTY_TEXT && label.source == Binding::Context &&
-                label.format.empty() && label.mode != UI_BIND_TWO_WAY) {
+                label.format.empty() && label.mode != UI_BIND_TWO_WAY && label.mode != UI_BIND_ONE_WAY_TO_SOURCE) {
                 *simple_label = label.path;
                 retain();
                 return {};
@@ -2164,7 +2166,8 @@ private:
                             for (const auto& attr : attributes()) {
                                 if (attr.name == "Binding") {
                                     const auto binding = parse_binding(attr,UI_PROPERTY_TEXT);
-                                    if (binding.source!=Binding::Context || !binding.format.empty()) fail(UI_FLECK_VALUE,"Expected column model path");
+                                    if (binding.source!=Binding::Context || !binding.format.empty() || binding.mode==UI_BIND_ONE_WAY_TO_SOURCE)
+                                        fail(UI_FLECK_VALUE,"Expected a readable column model path");
                                     path(node,attr,binding.path,true,binding.mode == UI_BIND_TWO_WAY);
                                     node.properties[".ColumnPath"+suffix] = binding.path;
                                     if (binding.mode == UI_BIND_ONE_WAY) node.properties[".ColumnReadOnly"+suffix] = "true";
@@ -2179,7 +2182,7 @@ private:
                                 } else if ((attr.name == "Width" || attr.name == "Header") && attr.value.starts_with("{Binding")) {
                                     const auto binding = parse_binding(attr, UI_PROPERTY_TEXT);
                                     if (binding.source != Binding::Context || !binding.format.empty() ||
-                                        binding.trigger != UI_UPDATE_PROPERTY_CHANGED || binding.mode == UI_BIND_ONE_TIME ||
+                                        binding.trigger != UI_UPDATE_PROPERTY_CHANGED || binding.mode == UI_BIND_ONE_TIME || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE ||
                                         (attr.name == "Header" && binding.mode == UI_BIND_TWO_WAY))
                                         fail(UI_FLECK_VALUE,"Invalid column Binding mode or source");
                                     path(node,attr,binding.path,false,binding.mode == UI_BIND_TWO_WAY);
@@ -2288,7 +2291,7 @@ private:
                             TemplateDeclaration declaration(*this,members);
                             if (members.size()!=1 || members.front().name!="ItemsSource") fail(UI_FLECK_ATTRIBUTE,"Expected children ItemsSource binding");
                             const auto children = parse_binding(members.front(),UI_PROPERTY_ITEMS_SOURCE);
-                            if (children.source != Binding::Context || !children.format.empty() || children.mode == UI_BIND_TWO_WAY)
+                            if (children.source != Binding::Context || !children.format.empty() || children.mode == UI_BIND_TWO_WAY || children.mode == UI_BIND_ONE_WAY_TO_SOURCE)
                                 fail(UI_FLECK_VALUE,"Expected one-way child collection binding");
                             node.properties[".ChildrenPath"] = children.path;
                             expect(">"); trivia();

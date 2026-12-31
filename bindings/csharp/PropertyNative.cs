@@ -5,7 +5,7 @@ namespace Sunfleck;
 public enum PropertyTarget { Text, Content, IsEnabled, Value, Command, Height, Width, MinWidth, MaxWidth, MinHeight, MaxHeight, Margin, HorizontalAlignment, VerticalAlignment, Spacing, Padding, Weight, DataContext, Background, BorderBrush, BorderThickness, CornerRadius, Visibility, IsHitTestVisible, FontFamily, FontSize, FontWeight, FontStyle, FontStretch, Foreground, TextAlignment, TextWrapping, TextTrimming, LineHeight, TextDecorations, FlowDirection, ClipToBounds, Opacity, RenderTransform, RenderTransformOrigin, LayoutTransform, IsTabStop, TabIndex, IsFocusScope, ItemsSource, Source, CornerMode, ChildCornerMode, Header, IsExpanded, ExpandDirection, AcceptsReturn, PlaceholderText, IsClearButtonEnabled, SelectedItems,
     OverlayOpacity, Severity, IsTextSelectionEnabled, X1, Y1, X2, Y2, StrokeThickness, Fill, Stroke, Data, CommandParameter, SelectedItem, Icon, Appearance, AccessibleName, ToolTip, Overflow, IsEqualWidth, IsThreeState, Minimum, Maximum, SmallChange, IsReadOnly, MaxLength }
 public enum UpdateSourceTrigger { Default = -1, PropertyChanged = 0, LostFocus, Explicit }
-public enum PropertyBindingMode { OneWay, OneTime, TwoWay, Default }
+public enum PropertyBindingMode { OneWay, OneTime, TwoWay, Default, OneWayToSource }
 public enum CommandMode { Default, Sync, Async }
 
 internal static unsafe partial class Native

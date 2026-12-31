@@ -208,7 +208,7 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source, bool mana
             const auto writable = [&](ui_binding_mode mode) {
                 // SelectedItems updates the contents of the collection returned by a getter.
                 return binding.property != UI_PROPERTY_SELECTED_ITEMS &&
-                    (mode == UI_BIND_TWO_WAY || (mode == UI_BIND_DEFAULT &&
+                    (mode == UI_BIND_TWO_WAY || mode == UI_BIND_ONE_WAY_TO_SOURCE || (mode == UI_BIND_DEFAULT &&
                     (binding.property == UI_PROPERTY_SELECTED_ITEM || binding.property == UI_PROPERTY_IS_EXPANDED ||
                      (binding.property == UI_PROPERTY_TEXT && is_editor(node.kind)) ||
                      (binding.property == UI_PROPERTY_VALUE && node.kind != UI_PROGRESS_BAR))));
@@ -233,7 +233,8 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source, bool mana
             if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
                 fleck::Conversion conversion;
                 if (fleck::parse_conversion(spec->second,conversion)) {
-                    const bool write = conversion.inputs.size() == 1 && binding.mode == UI_BIND_TWO_WAY;
+                    const bool write = conversion.inputs.size() == 1 &&
+                        (binding.mode == UI_BIND_TWO_WAY || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE);
                     for (const auto& path : conversion.inputs) add(owner,path,where,write,false,binding.mode,conversion.converter);
                 }
                 continue;
@@ -779,7 +780,8 @@ int main(int argc, char** argv)
                     if (separator) map << ',';
                     separator = true;
                     const char* mode = ref.mode == UI_BIND_TWO_WAY ? "TwoWay" : ref.mode == UI_BIND_ONE_WAY ?
-                        "OneWay" : ref.mode == UI_BIND_ONE_TIME ? "OneTime" : "Default";
+                        "OneWay" : ref.mode == UI_BIND_ONE_TIME ? "OneTime" :
+                        ref.mode == UI_BIND_ONE_WAY_TO_SOURCE ? "OneWayToSource" : "Default";
                     map << "{\"uri\":" << docking::json::quote(ref.uri)
                         << ",\"location\":" << devtools::span_json(ref.location)
                         << ",\"mode\":" << docking::json::quote(mode)

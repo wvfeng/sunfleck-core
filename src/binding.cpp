@@ -23,6 +23,10 @@ ui_property canonical(ui_property property)
 using Value = BindingValue;
 thread_local bool reading_candidate=false;
 thread_local bool previewing_source=false;
+bool writes_source(ui_binding_mode mode)
+{
+    return mode == UI_BIND_TWO_WAY || mode == UI_BIND_ONE_WAY_TO_SOURCE;
+}
 const PropertyBinding& active_binding(const PropertyBinding& binding)
 {
     if (binding.model) {
@@ -473,6 +477,9 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
 }
 ui_result apply(ui_node& node, const PropertyBinding& binding, const Value& value)
 {
+    // Includes error recovery after a rejected write. The source must never
+    // replace a OneWayToSource target, even with an unresolved-path default.
+    if (binding.mode == UI_BIND_ONE_WAY_TO_SOURCE) return UI_OK;
     Value target;
     bool clear = false;
     if (auto status = convert(node, binding, value, target, clear, false); status != UI_OK) return status;
@@ -642,7 +649,7 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
                     binding.pending = false;
                     binding.normalize_on_blur = false;
                 }
-                if (binding.pending) continue;
+                if (binding.pending || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE) continue;
                 if (status != UI_OK) {
                     outcome(*node, binding, status, code, "read", "Model getter failed or returned an invalid value", code == std::string_view("getter_failed") ? nullptr : devtools::value_type(value.value.kind));
                     continue;
@@ -786,12 +793,17 @@ ui_result binding_validate(ui_node& node, const ui_binding_options& options, con
     if (diagnostic) { *diagnostic = "Invalid target property, binding mode or format"; }
     if (options.struct_size != sizeof(options) || options.version != 1 || !options.path || !binding_path(options.path) ||
         !properties::valid(options.property) || options.mode < UI_BIND_ONE_WAY ||
-        options.mode > UI_BIND_DEFAULT || options.trigger < UI_UPDATE_PROPERTY_CHANGED || options.trigger > UI_UPDATE_EXPLICIT ||
+        options.mode > UI_BIND_ONE_WAY_TO_SOURCE || options.trigger < UI_UPDATE_PROPERTY_CHANGED || options.trigger > UI_UPDATE_EXPLICIT ||
         !presentation.valid || !valid_format(presentation.format) ||
         (presentation.key && (options.property!=UI_PROPERTY_SELECTED_ITEM || !binding_path(*presentation.key)))) { return UI_ERROR_INVALID_ARGUMENT; }
     const auto p = canonical(options.property);
     ui_property_descriptor descriptor{}; descriptor.struct_size = sizeof(descriptor); descriptor.version = 1;
     if (ui_property_describe(node.kind, options.property, &descriptor) != UI_OK || !(descriptor.flags & UI_PROPERTY_BINDABLE)) return UI_ERROR_INVALID_ARGUMENT;
+    if (options.mode == UI_BIND_ONE_WAY_TO_SOURCE && (p == UI_PROPERTY_SELECTED_ITEMS ||
+        presentation.fallback || presentation.target_null || !writable(node, p))) {
+        if (diagnostic) *diagnostic = "OneWayToSource requires an editable scalar target without display fallbacks";
+        return UI_ERROR_INVALID_ARGUMENT;
+    }
     if (options.mode == UI_BIND_TWO_WAY && !writable(node, p)) {
         if (diagnostic) {
             *diagnostic = options.property == UI_PROPERTY_CONTENT ? "Button.Content does not support TwoWay; use OneWay for model changes"
@@ -803,7 +815,7 @@ ui_result binding_validate(ui_node& node, const ui_binding_options& options, con
         if (diagnostic) { *diagnostic = "LostFocus requires an editable Text or Value property"; }
         return UI_ERROR_INVALID_ARGUMENT;
     }
-    if (!presentation.format.empty() && (p != UI_PROPERTY_TEXT || options.mode == UI_BIND_TWO_WAY || (options.mode == UI_BIND_DEFAULT && is_editor(node.kind)))) {
+    if (!presentation.format.empty() && (p != UI_PROPERTY_TEXT || writes_source(options.mode) || (options.mode == UI_BIND_DEFAULT && is_editor(node.kind)))) {
         if (diagnostic) { *diagnostic = "StringFormat requires a OneWay or OneTime Text/Content binding"; }
         return UI_ERROR_INVALID_ARGUMENT;
     }
@@ -2236,8 +2248,8 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
     try {
         const auto property = canonical(options->property);
         const auto mode = options->mode == UI_BIND_DEFAULT ? (writable(*node, property) ? UI_BIND_TWO_WAY : UI_BIND_ONE_WAY) : options->mode;
-        if (mode == UI_BIND_TWO_WAY && property != UI_PROPERTY_SELECTED_ITEMS && !found->second.set) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "TwoWay binding requires a writable source property"); }
-        if (mode == UI_BIND_TWO_WAY && property == UI_PROPERTY_TEXT && !editable_text(found->second)) {
+        if (writes_source(mode) && property != UI_PROPERTY_SELECTED_ITEMS && !found->second.set) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "Binding requires a writable source property"); }
+        if (writes_source(mode) && property == UI_PROPERTY_TEXT && !editable_text(found->second)) {
             return fail(UI_ERROR_INVALID_ARGUMENT, "type_mismatch", "Unsupported source type for editable text");
         }
         PropertyBinding binding{model, property, options->path, options->string_format ? options->string_format : "", mode, options->trigger};
@@ -2246,7 +2258,7 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
         binding.adapter_source = model->adapter_owner.lock();
         Value value;
         const char* code = nullptr;
-        if (const auto status = read(*model, found->second, value, code); status != UI_OK) {
+        if (const auto status = mode == UI_BIND_ONE_WAY_TO_SOURCE ? UI_OK : read(*model, found->second, value, code); status != UI_OK) {
             devtools::report(*node, model, *options, status, code, "bind", "Model getter failed or returned an invalid value", code == std::string_view("getter_failed") ? nullptr : devtools::value_type(value.value.kind));
             return status;
         }
@@ -2258,7 +2270,7 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
         if (mode != UI_BIND_ONE_TIME) { node->bindings.push_back(std::move(binding)); }
         node->declared_bindings.push_back(std::move(declaration));
         if (property == UI_PROPERTY_DATA_CONTEXT) model->has_context_targets = true;
-        if (!found->second.unresolved) properties::written(*node, property);
+        if (mode != UI_BIND_ONE_WAY_TO_SOURCE && !found->second.unresolved) properties::written(*node, property);
         devtools::recover(*node, property, options->path);
         if (property == UI_PROPERTY_TEXT) { node->text_source = nullptr; }
         return drain(*model);
@@ -2379,14 +2391,20 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
             if (auto status=ensure_node_path(node,*source,declaration.path,declaration.property);status!=UI_OK) return status;
             auto property = source->properties.find(declaration.path);
             if (property == source->properties.end() ||
-                (declaration.mode == UI_BIND_TWO_WAY && declaration.property != UI_PROPERTY_SELECTED_ITEMS && (!property->second.set ||
+                (writes_source(declaration.mode) && declaration.property != UI_PROPERTY_SELECTED_ITEMS && (!property->second.set ||
                  (declaration.property == UI_PROPERTY_TEXT && !editable_text(property->second)))))
                 return UI_ERROR_INVALID_ARGUMENT;
-            Value value;
-            const char* code = nullptr;
-            if (prepared) value = *prepared;
-            else if (auto status = read(*source, property->second, value, code); status != UI_OK) return status;
-            if (auto status = convert(node, update.binding, value, update.value, update.clear, true, prepared_items); status != UI_OK) return status;
+            if (declaration.mode != UI_BIND_ONE_WAY_TO_SOURCE) {
+                Value value;
+                const char* code = nullptr;
+                if (prepared) value = *prepared;
+                else if (auto status = read(*source, property->second, value, code); status != UI_OK) return status;
+                if (auto status = convert(node, update.binding, value, update.value, update.clear, true, prepared_items); status != UI_OK) return status;
+            }
+        }
+        if (declaration.mode == UI_BIND_ONE_WAY_TO_SOURCE) {
+            updates.nodes.push_back(std::move(update));
+            continue;
         }
         // During a DataContext switch the old list is still installed. The
         // selection must use the staged list, including for OneTime bindings.
@@ -2491,7 +2509,8 @@ ui_result commit_context(ContextPlan& updates)
         auto& node = *update.node;
         const auto property = update.binding.property;
         const bool previous = std::exchange(node.applying_binding, true);
-        const auto status = (update.binding.model && !update.clear) || property == UI_PROPERTY_DATA_CONTEXT
+        const auto status = update.binding.mode == UI_BIND_ONE_WAY_TO_SOURCE ? UI_OK :
+            (update.binding.model && !update.clear) || property == UI_PROPERTY_DATA_CONTEXT
             ? ui_node_set_property(&node, property, &update.value.value)
             : ui_node_clear_property(&node, property);
         node.applying_binding = previous;
@@ -2669,7 +2688,8 @@ ui_result ui_node_bind_context_property(ui_node* node, const ui_binding_options*
         declaration.uses_data_context = true;
         node->declared_bindings.reserve(node->declared_bindings.size() + 1);
         ui_binding_value empty{}; empty.kind = UI_VALUE_MODEL;
-        if (auto status = property == UI_PROPERTY_DATA_CONTEXT ? ui_node_set_property(node, property, &empty) : ui_node_clear_property(node, property); status != UI_OK) return status;
+        if (declaration.mode == UI_BIND_ONE_WAY_TO_SOURCE) binding_detach(*node,property);
+        else if (auto status = property == UI_PROPERTY_DATA_CONTEXT ? ui_node_set_property(node, property, &empty) : ui_node_clear_property(node, property); status != UI_OK) return status;
         node->declared_bindings.push_back(std::move(declaration));
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -2719,6 +2739,11 @@ ui_result ui_node_update_target(ui_node* node, ui_property property)
     try {
         for (auto& active : node->bindings) {
             if (active.property != canonical(property)) continue;
+            if (active.mode == UI_BIND_ONE_WAY_TO_SOURCE) {
+                active.pending = false;
+                outcome(*node,active,UI_OK,nullptr,"refresh",nullptr);
+                return UI_OK;
+            }
             const auto binding = active;
             auto* model = binding.model;
             if (!model || model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
@@ -2758,7 +2783,7 @@ bool binding_presentation(std::string& output,const char* format,const char* fal
 
 bool candidate_presentation(const ui_binding_candidate& binding,std::string& output)
 {
-    if (!binding.path || !binding_path(binding.path) || binding.mode<UI_BIND_ONE_WAY || binding.mode>UI_BIND_DEFAULT ||
+    if (!binding.path || !binding_path(binding.path) || binding.mode<UI_BIND_ONE_WAY || binding.mode>UI_BIND_ONE_WAY_TO_SOURCE ||
         binding.trigger<UI_UPDATE_PROPERTY_CHANGED || binding.trigger>UI_UPDATE_EXPLICIT ||
         (binding.flags & ~UI_BIND_TRIGGER_SPECIFIED) ||
         (binding.converter && !binding_path(binding.converter))) return false;
@@ -2890,7 +2915,7 @@ ui_result ui_node_bind_priority_options(ui_node* node,ui_model* model,const ui_p
         for (uint32_t i=0;i<options->count;++i) {
             const auto& child=options->bindings[i];
             std::string format;
-            if (child.binding_group_name || child.selected_value_path || !candidate_presentation(child,format))
+            if (child.mode==UI_BIND_ONE_WAY_TO_SOURCE || child.binding_group_name || child.selected_value_path || !candidate_presentation(child,format))
                 return UI_ERROR_INVALID_ARGUMENT;
             if (i) spec+='\x1e';
             spec+=char('0'+child.mode);
@@ -2993,7 +3018,7 @@ ui_node* binding_effective_options(ui_node& node,const PropertyBinding& binding,
 {
     mode=active_binding(binding).mode;
     trigger=effective_trigger(node,binding);
-    return mode==UI_BIND_TWO_WAY ? binding_group_owner(node,binding) : nullptr;
+    return writes_source(mode) ? binding_group_owner(node,binding) : nullptr;
 }
 
 ui_result ui_node_set_binding_group(ui_node* node,const char* name)
@@ -3019,12 +3044,12 @@ ui_result ui_node_get_binding_group(ui_node* node,const char** name)
 bool binding_receiver_matches(const PropertyBinding& binding) { return current_receiver(binding); }
 bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path)
 {
-    return binding.model && active_binding(binding).mode == UI_BIND_TWO_WAY &&
+    return binding.model && writes_source(active_binding(binding).mode) &&
         binding_group_owner(node,binding)==&root && binding_proposal_source(binding,model,path);
 }
 bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path)
 {
-    if (!binding.model || active_binding(binding).mode!=UI_BIND_TWO_WAY) return false;
+    if (!binding.model || !writes_source(active_binding(binding).mode)) return false;
     auto result=group_source(binding);
     model=result.first;
     path=result.second;
@@ -3038,7 +3063,7 @@ ui_result ui_node_group_member(ui_node* root,uint32_t index,ui_node** member,ui_
     try {
         for (const auto& node:binding_app_nodes(root->owner)) {
             for (const auto& binding:node->bindings) {
-                if (!binding.model || active_binding(binding).mode!=UI_BIND_TWO_WAY ||
+                if (!binding.model || !writes_source(active_binding(binding).mode) ||
                     binding_group_owner(*node,binding)!=root) continue;
                 if (index) { --index; continue; }
                 const auto [model,name]=group_source(binding);
@@ -3078,14 +3103,14 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
     if (!node) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(node->owner); status != UI_OK) { return status; }
     auto found = std::find_if(node->bindings.begin(), node->bindings.end(), [&](const auto& b) { return b.property == canonical(property); });
-    if (found == node->bindings.end() || active_binding(*found).mode != UI_BIND_TWO_WAY) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (found == node->bindings.end() || !writes_source(active_binding(*found).mode)) { return UI_ERROR_INVALID_ARGUMENT; }
     const auto slot = node->property_slots.find(canonical(property));
     if (slot == node->property_slots.end() || !slot->second.values.contains(UI_PRECEDENCE_ANIMATION)) {
         properties::capture(*node, property);
     }
     auto* model = found->model;
     const auto binding = *found;
-    bool retain_draft = node->grid_cell_editor;
+    bool retain_draft = node->grid_cell_editor || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE;
     const auto fail = [&](ui_result status, const char* code, const char* message) {
         outcome(*node, binding, status, code, "write", message);
         return status;
@@ -3307,7 +3332,7 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
                     if (active.expression_id == id) active.pending = false;
             }
         } draft{node, 0};
-        if (interactive && binding.property == UI_PROPERTY_TEXT && binding.trigger == UI_UPDATE_PROPERTY_CHANGED) {
+        if (interactive && binding.mode != UI_BIND_ONE_WAY_TO_SOURCE && binding.property == UI_PROPERTY_TEXT && binding.trigger == UI_UPDATE_PROPERTY_CHANGED) {
             // NumericBox needs the setter's actual result for value() even
             // while it preserves the spelling of a focused, valid input.
             if (!node->numeric) {
@@ -3367,7 +3392,7 @@ void binding_user_changed(ui_node& node, ui_property property)
     if (node.numeric && property == UI_PROPERTY_TEXT) node.numeric->dirty = true;
     properties::capture(node, property);
     for (auto& binding : node.bindings) {
-        if (binding.property != canonical(property) || active_binding(binding).mode != UI_BIND_TWO_WAY) { continue; }
+        if (binding.property != canonical(property) || !writes_source(active_binding(binding).mode)) { continue; }
         if (effective_trigger(node,binding) != UI_UPDATE_PROPERTY_CHANGED && !binding.model->properties.at(binding.path).unresolved) {
             const auto [owner, path] = binding_leaf(binding);
             if (!owner) return;

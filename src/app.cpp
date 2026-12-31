@@ -1201,7 +1201,8 @@ struct ui_app : ui_window_context, ui_window_session {
             // bindings and unbound three-state controls can represent 0/1/2.
             if (cycle_mixed) {
                 for (const auto& binding : node.bindings) {
-                    if (binding.property != UI_PROPERTY_VALUE || !binding.model || binding.mode != UI_BIND_TWO_WAY) continue;
+                    if (binding.property != UI_PROPERTY_VALUE || !binding.model ||
+                        (binding.mode != UI_BIND_TWO_WAY && binding.mode != UI_BIND_ONE_WAY_TO_SOURCE)) continue;
                     const auto source = binding.model->properties.find(binding.path);
                     if (source != binding.model->properties.end() && source->second.kind == UI_VALUE_BOOL) cycle_mixed = false;
                 }

@@ -21,6 +21,7 @@ KeyboardChecks.Run();
 WindowStateChecks.Run();
 RegionalSettingsChecks.Run();
 TextEditingChecks.Run();
+ReverseBindingChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

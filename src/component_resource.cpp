@@ -254,7 +254,7 @@ struct Reader {
             auto trigger = number();
             auto source = number();
             b.target = string(128);
-            if (!properties::valid(ui_property(property)) || mode > UI_BIND_DEFAULT ||
+            if (!properties::valid(ui_property(property)) || mode > UI_BIND_ONE_WAY_TO_SOURCE ||
                 trigger > UI_UPDATE_EXPLICIT ||
                 source > fleck::Binding::Ancestor ||
                 !binding_path(b.path)) {

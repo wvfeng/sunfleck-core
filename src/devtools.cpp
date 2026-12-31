@@ -511,7 +511,7 @@ std::string schema_json()
             if ((name == "DataGridTextColumn" || name == "DataGridTemplateColumn") && (key == "Header" || key == "Width"))
                 out << R"(,"dynamicResource":true)";
             if (key == "Phase") out << R"(,"values":["Preview","Direct","Bubble"])";
-            if (key == "Mode") out << R"(,"values":["Default","OneWay","OneTime","TwoWay"])";
+            if (key == "Mode") out << R"(,"values":["Default","OneWay","OneTime","TwoWay","OneWayToSource"])";
             if (key == "UpdateSourceTrigger") out << R"(,"values":["PropertyChanged","LostFocus","Explicit"])";
             out << '}';
 
@@ -775,7 +775,7 @@ std::string schema_json()
     for (const auto* key : {"corner_mode", "popup.child_corner_mode", "card.child_corner_mode"})
         metrics.push_back({key, "cornerMode", corners::names});
     attributes_json(out, metrics);
-    out << R"(},"binding":{"options":["Path","Mode","UpdateSourceTrigger","StringFormat","FallbackValue","TargetNullValue","Converter","ElementName","RelativeSource","AncestorType","BindingGroupName"],"modes":["Default","OneWay","OneTime","TwoWay"],"triggers":["PropertyChanged","LostFocus","Explicit"]}})";
+    out << R"(},"binding":{"options":["Path","Mode","UpdateSourceTrigger","StringFormat","FallbackValue","TargetNullValue","Converter","ElementName","RelativeSource","AncestorType","BindingGroupName"],"modes":["Default","OneWay","OneTime","TwoWay","OneWayToSource"],"triggers":["PropertyChanged","LostFocus","Explicit"]}})";
     return out.str();
 }
 std::string model_json(ui_model* model, const char* name)

@@ -600,7 +600,10 @@ ui_result ui_text_source_create(ui_app* app, const char* utf8, ui_text_source** 
 ui_result ui_text_source_set(ui_text_source* source, const char* utf8);
 ui_result ui_text_source_destroy(ui_text_source* source);
 typedef enum ui_binding_mode {
-    UI_BIND_ONE_WAY, UI_BIND_ONE_TIME, UI_BIND_TWO_WAY, UI_BIND_DEFAULT
+    UI_BIND_ONE_WAY, UI_BIND_ONE_TIME, UI_BIND_TWO_WAY, UI_BIND_DEFAULT,
+    /* Keep the target's current value. Only user edits and explicit
+       UpdateSource calls transfer a value, never attachment or a refresh. */
+    UI_BIND_ONE_WAY_TO_SOURCE
 } ui_binding_mode;
 
 /* Property bindings v1.
