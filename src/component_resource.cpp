@@ -303,6 +303,14 @@ struct Reader {
                      if (field.starts_with(".DataPath.") || field.starts_with(".DataValue.")) {
                          const bool path = field.starts_with(".DataPath.");
                          auto index = field.substr(path ? 10 : 11);
+                         if (const auto dot = index.find('.'); dot != index.npos) {
+                             const auto suffix = index.substr(dot+1);
+                             unsigned condition = 0;
+                             auto parsed = std::from_chars(suffix.data(),suffix.data()+suffix.size(),condition);
+                             if (parsed.ec != std::errc{} || parsed.ptr != suffix.data()+suffix.size() ||
+                                 !condition || condition >= resource_limits::expanded_items || suffix.front() == '0') return true;
+                             index = index.substr(0,dot);
+                         }
                          unsigned order = 0;
                          auto result = std::from_chars(index.data(),index.data()+index.size(),order);
                          return result.ec != std::errc{} || result.ptr != index.data()+index.size() || order >= resource_limits::expanded_items ||

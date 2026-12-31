@@ -886,7 +886,7 @@ ui_result properties::update_triggers(ui_node& node) {
     std::bitset<properties::count> targets;
     for (const auto& trigger : node.triggers) {
         targets.set(properties::canonical(trigger.property));
-        if (!trigger.data_path.empty() && !trigger.data_matches) continue;
+        if (std::any_of(trigger.data.begin(),trigger.data.end(),[](const auto& item) { return !item.matches; })) continue;
         const auto matches = [&](const auto& condition) {
             if (condition.first == UI_PROPERTY_IS_ENABLED) return unsigned(node.is_enabled()) == condition.second;
             ui_binding_value actual{};

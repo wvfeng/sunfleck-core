@@ -577,7 +577,8 @@ std::string schema_json()
     object("Trigger",{"Property","Value"});
     object("MultiTrigger",{});
     object("DataTrigger",{"Binding","Value"});
-    object("Condition",{"Property","Value"});
+    object("MultiDataTrigger",{});
+    object("Condition",{"Property","Binding","Value"});
     const auto legacy_element = [](ui_node_kind kind) { return !ui_node_kind_is_declarable(kind); };
     const auto element_json = [&](ui_node_kind kind) {
         out << "{\"kind\":" << static_cast<int>(kind) << ",\"name\":" << quote(control_name(kind)) << ",\"container\":" << (is_container(kind) || inline_container(kind) ? "true" : "false") << ",\"attributes\":[";

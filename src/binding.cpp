@@ -489,41 +489,41 @@ ui_result apply(ui_node& node, const PropertyBinding& binding, const Value& valu
 }
 struct DataMatch {
     ui_node* node;
-    ui_node::TriggerSetter* trigger;
+    ui_node::TriggerSetter::DataCondition* condition;
     bool matches;
 };
-ui_result prepare_data_match(ui_node& node, ui_node::TriggerSetter& trigger, const Value* actual, std::vector<DataMatch>& updates)
+ui_result prepare_data_match(ui_node& node, ui_node::TriggerSetter::DataCondition& condition,
+                             const Value* actual, std::vector<DataMatch>& updates)
 {
     bool matches = false;
     if (actual) {
         Value expected;
-        if (auto status = binding_parse_value(trigger.data_value,actual->value.kind,expected); status != UI_OK) return status;
+        if (auto status = binding_parse_value(condition.literal,actual->value.kind,expected); status != UI_OK) return status;
         matches = actual->equals(expected);
     }
-    if (matches != trigger.data_matches) updates.push_back({&node,&trigger,matches});
+    if (matches != condition.matches) updates.push_back({&node,&condition,matches});
     return UI_OK;
 }
 ui_result prepare_data_context(ui_node& node, ui_model* model, std::vector<DataMatch>& updates)
 {
-    for (auto& trigger : node.triggers) {
-        if (trigger.data_path.empty()) continue;
+    for (auto& trigger : node.triggers) for (auto& condition : trigger.data) {
         Value value;
         const Value* actual = nullptr;
         if (model) {
-            if (auto status = ensure_model_path(*model, trigger.data_path); status != UI_OK) return status;
-            const auto found = model->properties.find(trigger.data_path);
+            if (auto status = ensure_model_path(*model, condition.path); status != UI_OK) return status;
+            const auto found = model->properties.find(condition.path);
             if (found == model->properties.end()) return UI_ERROR_INVALID_ARGUMENT;
             const char* code = nullptr;
             if (auto status = read(*model,found->second,value,code); status != UI_OK) return status;
             if (!found->second.unresolved) actual = &value;
         }
-        if (auto status = prepare_data_match(node,trigger,actual,updates); status != UI_OK) return status;
+        if (auto status = prepare_data_match(node,condition,actual,updates); status != UI_OK) return status;
     }
     return UI_OK;
 }
 ui_result commit_data_matches(std::vector<DataMatch>& updates)
 {
-    for (auto& update : updates) update.trigger->data_matches = update.matches;
+    for (auto& update : updates) update.condition->matches = update.matches;
     ui_node* previous = nullptr;
     for (const auto& update : updates) {
         if (update.node == previous) continue;
@@ -636,9 +636,9 @@ ui_result refresh(ui_model& model, const std::set<std::string>& paths)
             }
             if (status == UI_OK && !node->triggers.empty() && binding_data_context(*node) == &model) {
                 std::vector<DataMatch> matches;
-                for (auto& trigger : node->triggers) {
-                    if (trigger.data_path != path) continue;
-                    const auto prepared = prepare_data_match(*node,trigger,property.unresolved ? nullptr : &value,matches);
+                for (auto& trigger : node->triggers) for (auto& condition : trigger.data) {
+                    if (condition.path != path) continue;
+                    const auto prepared = prepare_data_match(*node,condition,property.unresolved ? nullptr : &value,matches);
                     if (prepared != UI_OK && first == UI_OK) first = prepared;
                 }
                 if (auto updated = commit_data_matches(matches); updated != UI_OK && first == UI_OK) first = updated;

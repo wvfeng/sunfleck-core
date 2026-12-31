@@ -3796,12 +3796,24 @@ static ui_node::TriggerSetter decode_trigger(ui_node& node,const fleck::Element&
         throw std::range_error("Invalid Trigger Setter");
     if (trigger.conditions.empty()) {
         const auto index = std::to_string(trigger.order);
-        auto path = element.properties.find(scope+".DataPath."+index);
-        auto value = element.properties.find(scope+".DataValue."+index);
-        if (path == element.properties.end() || !binding_path(path->second) || value == element.properties.end())
-            throw std::range_error("Invalid DataTrigger condition");
-        trigger.data_path = path->second;
-        trigger.data_value = value->second;
+        const auto prefix = scope+".DataPath."+index;
+        for (size_t i = 0;; ++i) {
+            const auto suffix = i ? index+"."+std::to_string(i) : index;
+            auto path = element.properties.find(scope+".DataPath."+suffix);
+            auto value = element.properties.find(scope+".DataValue."+suffix);
+            if (i && path == element.properties.end() && value == element.properties.end()) break;
+            if (path == element.properties.end() || !binding_path(path->second) || value == element.properties.end())
+                throw std::range_error("Invalid DataTrigger condition");
+            trigger.data.push_back({path->second,value->second});
+        }
+        const auto count = [&](const std::string& key) {
+            auto extra = element.properties.lower_bound(key+".");
+            size_t size = 1;
+            while (extra != element.properties.end() && extra->first.starts_with(key+".")) { ++size; ++extra; }
+            return size;
+        };
+        if (count(prefix) != trigger.data.size() || count(scope+".DataValue."+index) != trigger.data.size())
+            throw std::range_error("Non-contiguous data conditions");
     }
     return trigger;
 }

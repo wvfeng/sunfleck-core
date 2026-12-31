@@ -266,8 +266,8 @@ struct ui_node {
     struct TriggerSetter {
         unsigned order;
         std::map<ui_property, unsigned> conditions;
-        std::string data_path, data_value;
-        bool data_matches = false;
+        struct DataCondition { std::string path, literal; bool matches = false; };
+        std::vector<DataCondition> data;
         std::string resource_key;
         std::optional<BindingValue> resolved;
         ui_property property;

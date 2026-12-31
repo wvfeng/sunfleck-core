@@ -575,7 +575,7 @@ private:
         std::pair<std::string,std::string> control_template;
         std::map<std::string,std::string> setters;
         struct Trigger {
-            std::string data_path, data_value;
+            std::map<std::string,std::string> data;
             std::map<std::string,std::string> conditions;
             std::map<std::string,std::string> setters;
         };
@@ -1277,39 +1277,48 @@ private:
             fail(UI_FLECK_ATTRIBUTE,"Duplicate MultiTrigger condition");
     }
 
+    void read_data_condition(Style::Trigger& trigger)
+    {
+        std::string path;
+        std::optional<std::string> literal;
+        for (const auto& a : attributes()) {
+            if (a.name == "Binding") {
+                auto binding = parse_binding(a,UI_PROPERTY_TEXT);
+                if (binding.source != Binding::Context || !binding.format.empty() ||
+                    binding.trigger != UI_UPDATE_PROPERTY_CHANGED ||
+                    (binding.mode != UI_BIND_ONE_WAY && binding.mode != UI_BIND_DEFAULT))
+                    throw Failure{a.offset,UI_FLECK_VALUE,"Data triggers expect a one-way DataContext binding"};
+                path = std::move(binding.path);
+            } else if (a.name == "Value") literal = static_literal(a);
+            else throw Failure{a.offset,UI_FLECK_ATTRIBUTE,"Unknown data condition attribute"};
+        }
+        if (path.empty() || !literal) fail(UI_FLECK_VALUE,"Data conditions require Binding and Value");
+        if (!trigger.data.emplace(path,*literal).second) fail(UI_FLECK_ATTRIBUTE,"Duplicate data condition");
+    }
+
     void read_trigger(ui_node_kind kind, Style& style, std::string_view tag)
     {
         Style::Trigger trigger;
-        if (tag == "DataTrigger") {
-            bool has_value = false;
-            for (const auto& a : attributes()) {
-                if (a.name == "Binding") {
-                    auto binding = parse_binding(a,UI_PROPERTY_TEXT);
-                    if (binding.source != Binding::Context || !binding.format.empty() ||
-                        binding.trigger != UI_UPDATE_PROPERTY_CHANGED ||
-                        (binding.mode != UI_BIND_ONE_WAY && binding.mode != UI_BIND_DEFAULT))
-                        throw Failure{a.offset,UI_FLECK_VALUE,"DataTrigger expects a one-way DataContext binding"};
-                    trigger.data_path = binding.path;
-                } else if (a.name == "Value") { trigger.data_value = static_literal(a); has_value = true; }
-                else throw Failure{a.offset,UI_FLECK_ATTRIBUTE,"Unknown DataTrigger attribute"};
-            }
-            if (trigger.data_path.empty() || !has_value) fail(UI_FLECK_VALUE,"DataTrigger requires Binding and Value");
-        } else if (tag == "Trigger") read_condition(kind,trigger);
-        else if (tag != "MultiTrigger" || !attributes().empty()) fail(UI_FLECK_ELEMENT,"Expected Trigger or MultiTrigger");
+        const bool multi_data = tag == "MultiDataTrigger";
+        if (tag == "DataTrigger") read_data_condition(trigger);
+        else if (tag == "Trigger") read_condition(kind,trigger);
+        else if ((!multi_data && tag != "MultiTrigger") || !attributes().empty()) fail(UI_FLECK_ELEMENT,"Expected a style trigger");
         if (style.triggers.size() >= resource_limits::expanded_items) fail(UI_FLECK_LIMIT,"Too many triggers");
         expect(">"); trivia();
-        if (tag == "MultiTrigger") {
+        if (tag == "MultiTrigger" || multi_data) {
+            const auto conditions_tag = std::string(tag) + ".Conditions";
             open_tag();
-            if (name() != "MultiTrigger.Conditions") fail(UI_FLECK_ELEMENT,"Expected MultiTrigger.Conditions");
+            if (name() != conditions_tag) fail(UI_FLECK_ELEMENT,"Expected trigger conditions");
             whitespace(); expect(">"); trivia();
             while (!input_.substr(offset_).starts_with("</")) {
                 open_tag();
                 if (name() != "Condition") fail(UI_FLECK_ELEMENT,"Expected Condition");
-                read_condition(kind,trigger);
+                if (multi_data) read_data_condition(trigger);
+                else read_condition(kind,trigger);
                 expect("/>"); trivia();
             }
-            if (trigger.conditions.empty()) fail(UI_FLECK_VALUE,"MultiTrigger requires conditions");
-            close_tag("MultiTrigger.Conditions"); trivia();
+            if (trigger.conditions.empty() && trigger.data.empty()) fail(UI_FLECK_VALUE,"Missing trigger conditions");
+            close_tag(conditions_tag); trivia();
         }
         while (!input_.substr(offset_).starts_with("</")) {
             open_tag();
@@ -1390,7 +1399,8 @@ private:
             while (!input_.substr(offset_).starts_with("</")) {
                 open_tag();
                 const auto setter_tag = name();
-                if (setter_tag == "Trigger" || setter_tag == "MultiTrigger" || setter_tag == "DataTrigger") { read_trigger(ui_node_kind(kind),style,setter_tag); continue; }
+                if (setter_tag == "Trigger" || setter_tag == "MultiTrigger" || setter_tag == "DataTrigger" ||
+                    setter_tag == "MultiDataTrigger") { read_trigger(ui_node_kind(kind),style,setter_tag); continue; }
                 if (setter_tag == "Style.Triggers") {
                     whitespace(); expect(">"); trivia();
                     while (!input_.substr(offset_).starts_with("</")) {
@@ -1527,9 +1537,17 @@ private:
         for (const auto& trigger : style.triggers) {
             const auto index = std::to_string(order++);
             auto prefix = scope+".Trigger." + index + ".";
-            if (!trigger.data_path.empty()) {
-                node.properties.emplace(scope+".DataPath."+index,trigger.data_path);
-                node.properties.emplace(scope+".DataValue."+index,trigger.data_value);
+            if (!trigger.data.empty()) {
+                // Keep the first condition in the original DataTrigger format.
+                unsigned condition = 0;
+                for (const auto& [path,literal] : trigger.data) {
+                    if (node.properties.size()+2 > resource_limits::expanded_items)
+                        fail(UI_FLECK_LIMIT,"Too many data conditions");
+                    const auto suffix = condition ? index+"."+std::to_string(condition) : index;
+                    node.properties.emplace(scope+".DataPath."+suffix,path);
+                    node.properties.emplace(scope+".DataValue."+suffix,literal);
+                    ++condition;
+                }
                 prefix += "Data.";
             }
             for (const auto& [condition,expected] : trigger.conditions) prefix += condition+"."+expected+".";
