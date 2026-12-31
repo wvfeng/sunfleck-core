@@ -473,6 +473,9 @@ ui_result ui_data_grid_is_selected(ui_node* grid, uint64_t identity, uint32_t* s
 ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input);
 ui_result ui_data_grid_get_edit_input(ui_node* row, uint32_t index, ui_node** input);
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit);
+/* Commit the pending editors of one realized row together, or discard their
+   drafts. A failed proposal retains its text and prevents command execution. */
+ui_result ui_data_grid_finish_row_edit(ui_node* row, uint32_t commit);
 ui_result ui_data_grid_set_column_width(ui_node* grid, uint32_t column, double width);
 /* Update one column without replacing its display/edit templates or selectors.
    Width accepts 0 (hidden), pixels >= 16, Auto, * and positive star weights. */

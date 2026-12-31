@@ -572,7 +572,8 @@ struct ui_app : ui_window_context, ui_window_session {
             const auto* edit = cell->grid_edit_binding();
             if (!edit || !edit->pending) continue;
             if (!cell->is_visible() || !owns_input(cell) || !in_scope(cell, dialog)) continue;
-            const auto status = ui_data_grid_finish_edit(cell, 1);
+            auto* row = cell->grid_row();
+            const auto status = row ? ui_data_grid_finish_row_edit(row,1) : ui_data_grid_finish_edit(cell,1);
             if (status != UI_OK) {
                 // Conversion errors are local validation feedback. Returning
                 // them from Poll would terminate an otherwise healthy UI.
@@ -9336,7 +9337,9 @@ ui_result ui_app_set_grid_edit_adapter(ui_app* app, ui_binding_group_handler han
     return UI_OK;
 }
 
-ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed)
+bool binding_grid_committing(const ui_app* app) { return app->committing_inputs; }
+
+static ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed)
 {
     if (failed) *failed = nullptr;
     if (inputs.empty()) return UI_OK;
@@ -9350,28 +9353,17 @@ ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node**
             return UI_ERROR_INVALID_STATE;
         }
     }
-    if (inputs.size() == 1) {
-        auto* input = inputs.front();
-        const auto* binding = input->grid_edit_binding();
-        const auto result = binding->pending ? ui_node_update_source(input, binding->property) : UI_OK;
-        if (failed && result != UI_OK) *failed = input;
-        return result;
-    }
+    // Even one setter may mutate its receiver before reporting a failure.
     return binding_group_commit_grid(inputs, failed, app.grid_edit_adapter, app.grid_edit_context);
 }
 
-ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
+static ui_result finish_grid_inputs(std::span<ui_node* const> inputs, ui_node* row, bool commit)
 {
-    if (!cell || !cell->grid_cell_editor || commit > 1) return UI_ERROR_INVALID_ARGUMENT;
-    auto* app = cell->owner;
-    if (auto status = check(app); status != UI_OK) return status;
-    if (app->committing_inputs) return UI_ERROR_INVALID_STATE;
-    auto* row = cell->editing_row();
-    const auto inputs = row ? std::span<ui_node* const>(row->cell_edit->inputs) : std::span<ui_node* const>(&cell, 1);
+    auto* app = inputs.front()->owner;
     if (commit) {
         ui_node* failed = nullptr;
         if (auto status = binding_commit_grid_inputs(inputs, &failed); status != UI_OK) {
-            (void)ui_node_focus(failed ? failed : cell);
+            (void)ui_node_focus(failed ? failed : inputs.front());
             return status;
         }
     } else {
@@ -9391,6 +9383,52 @@ ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
         if (focused) app->assign_focus(row);
     }
     return UI_OK;
+}
+
+ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
+{
+    if (!cell || !cell->grid_cell_editor || commit > 1) return UI_ERROR_INVALID_ARGUMENT;
+    auto* app = cell->owner;
+    if (auto status = check(app); status != UI_OK) return status;
+    if (app->committing_inputs) return UI_ERROR_INVALID_STATE;
+    auto* row = cell->editing_row();
+    const auto inputs = row ? std::span<ui_node* const>(row->cell_edit->inputs) : std::span<ui_node* const>(&cell, 1);
+    return finish_grid_inputs(inputs,row,commit != 0);
+}
+
+ui_result binding_finish_grid_row(ui_node* row, bool commit, bool on_blur)
+{
+    if (!row || row->kind != UI_DATA_GRID_ROW || !row->parent || !row->parent->table)
+        return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *row->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    if (app.committing_inputs || !row->collection_item_id) return UI_ERROR_INVALID_STATE;
+    if (on_blur && binding_node_focused(row,true) && !binding_node_focused(row)) return UI_OK;
+    try {
+        SessionScope session(app,row->window_owner);
+        std::vector<ui_node*> inputs;
+        bool deferred = false;
+        // Walk only this realized row. Nested grids have their own transaction.
+        auto collect = [&](auto& self, ui_node& node) -> void {
+            if (node.kind == UI_DATA_GRID) return;
+            if (node.grid_cell_editor) {
+                if (const auto* edit = node.grid_edit_binding(); edit && (edit->pending || node.editing_row())) {
+                    if (edit->trigger == UI_UPDATE_EXPLICIT) deferred = true;
+                    inputs.push_back(&node);
+                }
+            }
+            for (auto* child : node.children) self(self,*child);
+        };
+        collect(collect,*row);
+        if (inputs.empty() || (on_blur && deferred)) return UI_OK;
+        return finish_grid_inputs(inputs,row->cell_edit ? row : nullptr,commit);
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_data_grid_finish_row_edit(ui_node* row, uint32_t commit)
+{
+    if (commit > 1) return UI_ERROR_INVALID_ARGUMENT;
+    return binding_finish_grid_row(row,commit != 0,false);
 }
 
 ui_result ui_data_grid_set_row_expanded(ui_node* grid, uint64_t identity, uint32_t expanded)

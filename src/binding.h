@@ -112,7 +112,8 @@ bool binding_group_busy(const ui_node& root);
 bool binding_model_alive(ui_app* app, ui_model* model, uint64_t id);
 bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path);
 bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path);
-ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed);
+bool binding_grid_committing(const ui_app* app);
+ui_result binding_finish_grid_row(ui_node* row, bool commit, bool on_blur);
 ui_result binding_group_commit_grid(std::span<ui_node* const> inputs, ui_node** failed,
                                     ui_binding_group_handler handler, void* context);
 bool binding_receiver_matches(const PropertyBinding& binding);

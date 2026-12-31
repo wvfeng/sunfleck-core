@@ -235,6 +235,12 @@ public sealed class BindingGroup
                     Enlist();
                     break;
                 case Native.GroupPhase.Validating:
+                    // Grid setters may change other proposed fields. Capture the
+                    // entire row before the first write can affect another field.
+                    if (root == 0)
+                    {
+                        foreach (var field in proposals.Keys) { previous.Add(field, field.Read()); }
+                    }
                     foreach (var rule in ValidationRules)
                     {
                         if (rule(this) is { Length: > 0 } message) { errors.Add(message); }
@@ -267,14 +273,14 @@ public sealed class BindingGroup
                             var old = target.Read();
                             if (!Equals(old, value))
                             {
-                                previous.Add(target, old);
+                                if (root != 0) { previous.Add(target, old); }
                                 target.Write(value);
                             }
                         }
                     }
                     else if (phase == Native.GroupPhase.Rollback && previous.TryGetValue(target, out var old))
                     {
-                        target.Write(old);
+                        if (root != 0 || !Equals(target.Read(), old)) { target.Write(old); }
                     }
                     else if (phase == Native.GroupPhase.Restore && target.Item is not IEditableObject &&
                         originals.TryGetValue(target, out var original))

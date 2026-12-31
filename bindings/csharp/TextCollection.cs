@@ -68,6 +68,8 @@ internal static unsafe partial class Native
     internal static extern Result GetCellEditInput(nint row, uint index, out nint input);
     [DllImport(Library, EntryPoint="ui_data_grid_finish_edit", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result FinishEdit(nint cell,uint commit);
+    [DllImport(Library, EntryPoint="ui_data_grid_finish_row_edit", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result FinishRowEdit(nint row,uint commit);
     [DllImport(Library, EntryPoint="ui_node_set_items_source", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result SetItemsSource(nint node, nint source);
     [DllImport(Library, EntryPoint="ui_node_set_item_template", CallingConvention=CallingConvention.Cdecl)]
@@ -219,6 +221,8 @@ public sealed partial class Node
     }
     /// <summary>Commit or cancel the entire cell from any of its writable inputs.</summary>
     public void FinishCellEdit(bool commit) => App.CheckBindingResult(Native.FinishEdit(Handle,commit ? 1u : 0u));
+    /// <summary>Commit or discard the pending fields of this realized grid row.</summary>
+    public void FinishRowEdit(bool commit) => App.CheckBindingResult(Native.FinishRowEdit(Handle,commit ? 1u : 0u));
     public void SetItemsSource(PropertyModel? source)
     {
         if (source is not null) { App.CheckOwner(source.App); }

@@ -3103,11 +3103,12 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
         fail(UI_ERROR_INVALID_ARGUMENT, "invalid_source_value", "Editor text does not match the source type");
         return interactive ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     };
+    if (model->callbacks || model->notifying) { return fail(UI_ERROR_INVALID_STATE, "model_busy", "Cannot write back during a model callback"); }
     if (!preview) {
+        if (node->grid_cell_editor && binding_grid_committing(node->owner)) return UI_ERROR_INVALID_STATE;
         found->pending = false;
         found->normalize_on_blur = false;
     }
-    if (model->callbacks || model->notifying) { return fail(UI_ERROR_INVALID_STATE, "model_busy", "Cannot write back during a model callback"); }
     const auto path = found->path;
     const auto source = model->properties.find(path);
     if (source == model->properties.end() || !source->second.set) { return fail(UI_ERROR_INVALID_STATE, "read_only", "Binding source is missing or read-only"); }
@@ -3383,19 +3384,9 @@ void binding_flush_focus(ui_app* app)
         if (node->grid_cell_editor) {
             const auto* edit = node->grid_edit_binding();
             if (!edit || effective_trigger(*node, *edit) == UI_UPDATE_EXPLICIT) continue;
-            auto* row = node->editing_row();
-            if (row) {
-                // Focus can move between fields or into a ComboBox popup without
-                // ending the edit. An explicit trigger defers the whole cell.
-                const auto& cell = *row->cell_edit;
-                if (cell.input != node.get() || std::any_of(cell.inputs.begin(), cell.inputs.end(), [](auto* input) {
-                    const auto* field = input->grid_edit_binding();
-                    return binding_node_focused(input, true) ||
-                        (field && effective_trigger(*input, *field) == UI_UPDATE_EXPLICIT);
-                })) continue;
-            }
-            if (edit->pending || row) {
-                const auto result = ui_data_grid_finish_edit(node.get(), 1);
+            if (edit->pending || node->editing_row()) {
+                auto* row = node->grid_row();
+                const auto result = row ? binding_finish_grid_row(row,true,true) : ui_data_grid_finish_edit(node.get(),1);
                 if (result != UI_OK) {
                     if (result != UI_ERROR_INVALID_ARGUMENT) binding_app_error(app, result);
                 }

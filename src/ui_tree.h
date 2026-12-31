@@ -358,6 +358,13 @@ struct ui_node {
                 b.property == UI_PROPERTY_VALUE || b.property == UI_PROPERTY_SELECTED_ITEM)) return &b;
         return nullptr;
     }
+    ui_node* grid_row() const {
+        for (auto* row = parent; row; row = row->parent) {
+            if (row->kind == UI_DATA_GRID_ROW) return row;
+            if (row->kind == UI_DATA_GRID) break;
+        }
+        return nullptr;
+    }
     ui_node* editing_row() const {
         for (auto* row = parent; row; row = row->parent) {
             if (!row->cell_edit) continue;

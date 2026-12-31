@@ -1472,6 +1472,14 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_data_grid_finish_row_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
       "c": "ui_data_grid_get_cell_selection",
       "status": "not-in-web-acceptance",
       "cppWrappers": [

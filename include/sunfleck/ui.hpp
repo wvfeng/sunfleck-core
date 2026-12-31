@@ -534,6 +534,7 @@ public:
         return Node(input);
     }
     void finishCellEdit(bool commit) const { detail::check(ui_data_grid_finish_edit(node_,commit)); }
+    void finishRowEdit(bool commit) const { detail::check(ui_data_grid_finish_row_edit(node_,commit)); }
     void setItemsSource(ui_model* source) const { detail::check(ui_node_set_items_source(node_, source)); }
     void setItemTemplate(const char* label, std::string_view xml) const {
         detail::check(ui_node_set_item_template(node_, label, xml.data(), xml.size()));
