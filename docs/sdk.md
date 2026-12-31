@@ -534,6 +534,25 @@ search.SetKeyHandler(EventPhase.Direct, (_, source, key) =>
 
 ### DataGrid 提交和取消
 
+`CellEditingTemplate` 可以组合多个可写控件。每个输入只声明一个明确的 `Mode=TwoWay` 行字段，其他辅助绑定默认只读。支持 `TextBox.Text`、`CheckBox`、`ToggleButton`、`Slider` 和 `SpinBox` 的 `Value`，以及 `ComboBox.SelectedIndex` 或 `Value`。使用 `ItemsSource` 时还可绑定 `SelectedItem` 或配合 `SelectedValuePath` 绑定 `SelectedValue`。
+
+```xml
+<DataGridTemplateColumn.CellEditingTemplate>
+  <DataTemplate>
+    <StackPanel Orientation="Horizontal">
+      <ComboBox Width="100" SelectedIndex="{Binding Unit, Mode=TwoWay}">
+        <ListItem Text="件"/><ListItem Text="箱"/>
+      </ComboBox>
+      <TextBox Width="100" Text="{Binding Quantity, Mode=TwoWay}"/>
+    </StackPanel>
+  </DataTemplate>
+</DataGridTemplateColumn.CellEditingTemplate>
+```
+
+在已生成的行上调用 C++ `row.beginCellEdit(column)` 或 C# `row.BeginCellEdit(column)` 返回首个输入。使用 `ui_data_grid_get_edit_input`、`row.cellEditInput(index)` 或 `row.GetCellEditInput(index)` 取得其他输入，索引按模板顺序从零开始。编辑结束或虚拟行回收后，重新按集合项身份获取行和控件。
+
+Tab 和 Shift+Tab 在字段间移动，方向键改变下拉选项。只有焦点离开所有输入后才考虑自动提交。任一输入设为 `UpdateSourceTrigger=Explicit` 时，整格等待显式提交。从任一输入提交时，框架先校验全部草稿，转换失败时保留输入并聚焦错误字段。多个字段的写入通过绑定组的批量更新与回滚流程完成。业务 setter 应允许恢复原值，框架无法撤回已经执行的外部操作。
+
 文本列和编辑模板保留 `UpdateSourceTrigger=Explicit`。失焦仅提交使用失焦更新的草稿。Enter 提交当前单元格，Esc 取消尚未写回的草稿。代码可以使用 `ui_data_grid_finish_edit`、`finishCellEdit` 或 `FinishCellEdit`，传入 1 或 `true` 提交，传入 0 或 `false` 取消。
 
 直接激活按钮、快捷键命令和指针命令都会先尝试写回当前窗口及模态范围内可见的待提交单元格，无需额外轮询。转换失败时停止执行命令，原字段值保持不变，编辑器保留草稿、校验信息和焦点。多个单元格顺序提交，先前写入的值不会因后续校验失败自动回滚。自定义按键或指针回调中直接调用业务方法时，应自行完成所需的提交与校验。使用显式更新的文本列时，请用配套的 `fleckc` 重新编译页面资源。

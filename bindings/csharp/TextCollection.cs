@@ -47,6 +47,8 @@ internal static unsafe partial class Native
     internal static extern Result SortColumn(nint grid,uint column,uint descending);
     [DllImport(Library, EntryPoint="ui_data_grid_begin_edit", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result BeginEdit(nint row, uint column, out nint input);
+    [DllImport(Library, EntryPoint="ui_data_grid_get_edit_input", CallingConvention=CallingConvention.Cdecl)]
+    internal static extern Result GetCellEditInput(nint row, uint index, out nint input);
     [DllImport(Library, EntryPoint="ui_data_grid_finish_edit", CallingConvention=CallingConvention.Cdecl)]
     internal static extern Result FinishEdit(nint cell,uint commit);
     [DllImport(Library, EntryPoint="ui_node_set_items_source", CallingConvention=CallingConvention.Cdecl)]
@@ -153,11 +155,19 @@ public sealed partial class Node
         SunfleckException.Check(Native.IsRowSelected(Handle, identity, out var selected));
         return selected != 0;
     }
+    /// <summary>Begin editing a realized row and return its first writable template input.</summary>
     public Node BeginCellEdit(uint column)
     {
         App.CheckBindingResult(Native.BeginEdit(Handle, column, out var input));
         return new Node(App, input);
     }
+    /// <summary>Find a writable input in the active cell by zero-based template order.</summary>
+    public Node GetCellEditInput(uint index)
+    {
+        SunfleckException.Check(Native.GetCellEditInput(Handle, index, out var input));
+        return new Node(App, input);
+    }
+    /// <summary>Commit or cancel the entire cell from any of its writable inputs.</summary>
     public void FinishCellEdit(bool commit) => App.CheckBindingResult(Native.FinishEdit(Handle,commit ? 1u : 0u));
     public void SetItemsSource(PropertyModel? source)
     {

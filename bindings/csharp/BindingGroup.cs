@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Sunfleck;
@@ -18,6 +19,8 @@ internal static partial class Native
     internal delegate Result GroupHandler(nint context, nint root, GroupPhase phase, nint model, nint path);
     [DllImport(Library, EntryPoint = "ui_binding_group_execute", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result ExecuteGroup(nint root, GroupAction action, GroupHandler handler, nint context);
+    [DllImport(Library, EntryPoint = "ui_app_set_grid_edit_adapter", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetGridEditAdapter(nint app, nint handler, nint context);
     [DllImport(Library, EntryPoint = "ui_binding_group_is_dirty", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result IsGroupDirty(nint root, out int dirty);
     [DllImport(Library, EntryPoint = "ui_binding_group_get_error", CallingConvention = CallingConvention.Cdecl)]
@@ -30,6 +33,45 @@ public sealed partial class App
 {
     internal readonly Dictionary<ulong, BindingGroup> bindingGroups = [];
     internal PropertyModel? GroupModel(nint pointer) => propertyModels.GetValueOrDefault(pointer);
+
+    // Command dispatch and keyboard editing can start a transaction entirely in
+    // native code. Retain the actual CLR values until it commits or rolls back.
+    private BindingGroup? gridEdit;
+    private unsafe void InstallGridEditAdapter()
+    {
+        var handler = (nint)(delegate* unmanaged[Cdecl]<nint, nint, Native.GroupPhase, nint, nint, Result>)&GridEditPhase;
+        SunfleckException.Check(Native.SetGridEditAdapter(Handle, handler, GCHandle.ToIntPtr(lifetime)));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static Result GridEditPhase(nint context, nint root, Native.GroupPhase phase, nint model, nint path)
+    {
+        var app = (App)GCHandle.FromIntPtr(context).Target!;
+        try
+        {
+            if (phase == Native.GroupPhase.Beginning)
+            {
+                if (app.CaptureProposal is not null) { return Result.InvalidState; }
+                var group = new BindingGroup();
+                app.CaptureProposal = group.Capture;
+                app.gridEdit = group;
+                return Result.Ok;
+            }
+            if (app.gridEdit is not { } edit) { return Result.InvalidState; }
+            if (phase is Native.GroupPhase.Committing or Native.GroupPhase.Cancelling)
+            {
+                app.gridEdit = null;
+                app.CaptureProposal = null;
+                return Result.Ok;
+            }
+            return edit.HandlePhase(app, 0, phase, model, path);
+        }
+        catch (Exception error)
+        {
+            app.CaptureBindingError(error);
+            return Result.InvalidState;
+        }
+    }
 }
 
 public sealed partial class Node
@@ -169,7 +211,7 @@ public sealed class BindingGroup
         }
     }
 
-    private void Capture(PropertyModel model, string path, object? value)
+    internal void Capture(PropertyModel model, string path, object? value)
     {
         var field = new Field(model, path);
         if (proposals.TryGetValue(field, out var first) && !Equals(first, value))
@@ -180,8 +222,10 @@ public sealed class BindingGroup
     }
 
     private Result OnPhase(nint context, nint root, Native.GroupPhase phase, nint model, nint path)
+        => HandlePhase(Owner!.App, root, phase, model, path);
+
+    internal Result HandlePhase(App app, nint root, Native.GroupPhase phase, nint model, nint path)
     {
-        var app = Owner!.App;
         app.EnterBindingCallback();
         try
         {
@@ -240,13 +284,14 @@ public sealed class BindingGroup
                     return Result.Ok;
             }
             if (errors.Count == 0) { return Result.Ok; }
-            Native.SetGroupError(root, string.Join(Environment.NewLine, errors));
+            if (root != 0) { Native.SetGroupError(root, string.Join(Environment.NewLine, errors)); }
             return Result.InvalidArgument;
         }
         catch (Exception error)
         {
             errors.Add(error.GetBaseException().Message);
-            Native.SetGroupError(root, string.Join(Environment.NewLine, errors));
+            if (root != 0) { Native.SetGroupError(root, string.Join(Environment.NewLine, errors)); }
+            else { app.CaptureBindingError(error); }
             return Result.InvalidState;
         }
         finally { app.ExitBindingCallback(); }

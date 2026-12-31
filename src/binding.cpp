@@ -3015,8 +3015,12 @@ ui_result ui_node_get_binding_group(ui_node* node,const char** name)
 bool binding_receiver_matches(const PropertyBinding& binding) { return current_receiver(binding); }
 bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path)
 {
-    if (!binding.model || active_binding(binding).mode!=UI_BIND_TWO_WAY || binding_group_owner(node,binding)!=&root)
-        return false;
+    return binding.model && active_binding(binding).mode == UI_BIND_TWO_WAY &&
+        binding_group_owner(node,binding)==&root && binding_proposal_source(binding,model,path);
+}
+bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path)
+{
+    if (!binding.model || active_binding(binding).mode!=UI_BIND_TWO_WAY) return false;
     auto result=group_source(binding);
     model=result.first;
     path=result.second;
@@ -3377,18 +3381,23 @@ void binding_flush_focus(ui_app* app)
     for (auto& node : binding_app_nodes(app)) {
         if (binding_node_focused(node.get())) { continue; }
         if (node->grid_cell_editor) {
-            const auto property = node->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
-            const auto edit = std::find_if(node->bindings.begin(), node->bindings.end(), [property](const auto& b) {
-                return b.property == property && b.mode == UI_BIND_TWO_WAY;
-            });
-            if (edit == node->bindings.end() || effective_trigger(*node, *edit) == UI_UPDATE_EXPLICIT) continue;
-            auto* row = node->parent;
-            while (row && !row->cell_edit) row = row->parent;
-            if (edit->pending || (row && row->cell_edit->input == node.get())) {
+            const auto* edit = node->grid_edit_binding();
+            if (!edit || effective_trigger(*node, *edit) == UI_UPDATE_EXPLICIT) continue;
+            auto* row = node->editing_row();
+            if (row) {
+                // Focus can move between fields or into a ComboBox popup without
+                // ending the edit. An explicit trigger defers the whole cell.
+                const auto& cell = *row->cell_edit;
+                if (cell.input != node.get() || std::any_of(cell.inputs.begin(), cell.inputs.end(), [](auto* input) {
+                    const auto* field = input->grid_edit_binding();
+                    return binding_node_focused(input, true) ||
+                        (field && effective_trigger(*input, *field) == UI_UPDATE_EXPLICIT);
+                })) continue;
+            }
+            if (edit->pending || row) {
                 const auto result = ui_data_grid_finish_edit(node.get(), 1);
                 if (result != UI_OK) {
                     if (result != UI_ERROR_INVALID_ARGUMENT) binding_app_error(app, result);
-                    (void)ui_node_focus(node.get());
                 }
                 continue;
             }

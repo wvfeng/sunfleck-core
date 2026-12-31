@@ -323,6 +323,7 @@ struct ui_node {
         uint32_t column;
         std::shared_ptr<const fleck::Element> visual;
         ui_node* input = nullptr;
+        std::vector<ui_node*> inputs{};
     };
     std::unique_ptr<CellEdit> cell_edit;
     enum class ItemState { Selected, MouseOver, Editing, Pressed, Expanded, Enabled, Focused, Checked, FocusWithin, HostProperty };
@@ -336,6 +337,20 @@ struct ui_node {
     };
     std::unique_ptr<std::vector<ItemStateBinding>> item_states;
     bool grid_cell_editor = false;
+    const PropertyBinding* grid_edit_binding() const {
+        for (const auto& b : bindings)
+            if (b.mode == UI_BIND_TWO_WAY && (b.property == UI_PROPERTY_TEXT ||
+                b.property == UI_PROPERTY_VALUE || b.property == UI_PROPERTY_SELECTED_ITEM)) return &b;
+        return nullptr;
+    }
+    ui_node* editing_row() const {
+        for (auto* row = parent; row; row = row->parent) {
+            if (!row->cell_edit) continue;
+            const auto& inputs = row->cell_edit->inputs;
+            if (std::find(inputs.begin(), inputs.end(), this) != inputs.end()) return row;
+        }
+        return nullptr;
+    }
     struct NumericState {
         ui_numeric_options options{};
         ui_decimal committed{};

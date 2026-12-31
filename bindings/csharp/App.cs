@@ -194,6 +194,7 @@ public sealed partial class App : IDisposable
                 throw new SunfleckException(Result.VersionMismatch);
             }
             SunfleckException.Check(Native.Create(in options, out handle));
+            InstallGridEditAdapter();
             var debugPipe = Environment.GetEnvironmentVariable("SUNFLECK_DEBUG_PIPE");
             if (!string.IsNullOrWhiteSpace(debugPipe))
             {

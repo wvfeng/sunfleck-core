@@ -55,6 +55,26 @@ std::vector<Member> members(ui_node& root)
     return result;
 }
 
+// A cell or row supplies a precise list of inputs. Do not change a user-defined
+// BindingGroup on the row, or accidentally include unrelated template bindings.
+std::vector<Member> grid_members(std::span<ui_node* const> inputs)
+{
+    std::vector<Member> result;
+    result.reserve(inputs.size());
+    for (auto* node : inputs) {
+        const auto* binding = node->grid_edit_binding();
+        if (!binding) continue;
+        ui_model* model = nullptr;
+        const std::string* path = nullptr;
+        const bool resolved = binding_proposal_source(*binding, model, path) &&
+            model && path && model->properties.contains(*path);
+        result.push_back({node, binding->property, binding->expression_id, resolved ? model : nullptr,
+            {resolved ? model->debug_id : 0, resolved ? model->properties.at(*path).receiver_revision : 0,
+             resolved ? *path : ""}, binding->pending});
+    }
+    return result;
+}
+
 // A preview may call user code. Re-read the path to detect replacement even
 // when a setter changed an intermediate object inside a notification batch.
 bool same_receiver(const Member& member)
@@ -174,6 +194,13 @@ struct Operation {
     void* context;
     const std::vector<Member> list;
     std::vector<Proposal> changes;
+    std::span<ui_node* const> inputs{};
+    ui_node** failed_input = nullptr;
+
+    std::vector<Member> current_members() const
+    {
+        return inputs.empty() ? members(root) : grid_members(inputs);
+    }
 
     ui_result invoke(ui_binding_group_phase phase,const Member* member=nullptr)
     {
@@ -194,6 +221,7 @@ struct Operation {
     {
         for (const auto& item:list) {
             if (!item.pending) continue;
+            if (failed_input) *failed_input = item.node;
             if (!item.source) return fail(UI_ERROR_INVALID_STATE,"Binding source unavailable");
             BindingValue value;
             const auto status=binding_preview_value(item.node,item.target,&value);
@@ -219,9 +247,12 @@ struct Operation {
         }
         auto result=invoke(UI_GROUP_VALIDATING);
         if (result!=UI_OK) return fail(result,"Group validation failed");
-        if (list!=members(root)) return fail(UI_ERROR_INVALID_STATE,"Binding group changed during validation");
+        if (list!=current_members()) return fail(UI_ERROR_INVALID_STATE,"Binding group changed during validation");
         for (const auto& item:list) {
-            if (item.pending && !same_receiver(item)) return fail(UI_ERROR_INVALID_STATE,"Binding source changed during validation");
+            if (item.pending && !same_receiver(item)) {
+                if (failed_input) *failed_input = item.node;
+                return fail(UI_ERROR_INVALID_STATE,"Binding source changed during validation");
+            }
         }
         return UI_OK;
     }
@@ -250,7 +281,7 @@ struct Operation {
 
     ui_result refresh(bool all)
     {
-        for (const auto& item:members(root)) {
+        for (const auto& item:current_members()) {
             // Notifications during a write may have attached a new editor.
             // Its draft was never validated by this operation.
             if (all || (item.pending && std::find(list.begin(),list.end(),item)!=list.end())) {
@@ -298,6 +329,7 @@ struct Operation {
         try {
             for (const auto& change:changes) {
                 const auto& item=*change.member;
+                if (failed_input) *failed_input = item.node;
                 if (!same_receiver(item)) { result=UI_ERROR_INVALID_STATE; break; }
                 // A setter can mutate its field before reporting a failure.
                 ++attempted;
@@ -310,12 +342,13 @@ struct Operation {
                     const auto& item=*change.member;
                     const auto& errors=item.source->errors;
                     if (auto error=errors.find(item.field.path);error!=errors.end()) {
+                        if (failed_input) *failed_input = item.node;
                         result=fail(UI_ERROR_INVALID_ARGUMENT,error->second);
                         break;
                     }
                 }
             }
-            if (result==UI_OK && commit) result=invoke(UI_GROUP_COMMITTING);
+            if (result==UI_OK && commit && inputs.empty()) result=invoke(UI_GROUP_COMMITTING);
         } catch (const std::bad_alloc&) { result=UI_ERROR_OUT_OF_MEMORY; }
           catch (...) { result=UI_ERROR_INVALID_STATE; }
         if (result!=UI_OK) {
@@ -336,6 +369,29 @@ struct Operation {
         return refresh(false);
     }
 };
+}
+
+ui_result binding_group_commit_grid(std::span<ui_node* const> inputs, ui_node** failed,
+                                    ui_binding_group_handler handler, void* context)
+{
+    try {
+        BindingGroupState state;
+        Operation op{*inputs.front(), state, handler, context, grid_members(inputs), {}, inputs, failed};
+        if (op.list.size() != inputs.size()) return UI_ERROR_INVALID_STATE;
+        if (std::none_of(op.list.begin(), op.list.end(), [](const auto& m) { return m.pending; })) return UI_OK;
+        if (auto status = op.invoke(UI_GROUP_BEGINNING); status != UI_OK) return status;
+        struct Capture {
+            Operation& op;
+            bool complete = false;
+            ~Capture() { if (!complete) op.invoke(UI_GROUP_CANCELLING); }
+        } capture{op};
+        if (auto status = op.prepare(); status != UI_OK) return status;
+        if (auto status = op.apply(true); status != UI_OK) return status;
+        capture.complete = true;
+        if (failed) *failed = nullptr;
+        return op.invoke(UI_GROUP_COMMITTING);
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
 ui_result ui_binding_group_execute(ui_node* root,ui_binding_group_action action,ui_binding_group_handler handler,void* context)

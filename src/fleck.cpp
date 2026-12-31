@@ -18,15 +18,22 @@ bool prepare_cell_editor(Element& root)
 {
     unsigned inputs = 0;
     auto prepare = [&](auto& self, Element& part) -> bool {
+        part.editing_input = false;
         for (auto& binding : part.bindings) {
-            // Only the explicit editor may write to the row. Auxiliary bindings are read-only.
+            // Only declared inputs write to the row. Auxiliary bindings stay read-only.
             if (binding.mode == UI_BIND_DEFAULT) binding.mode = UI_BIND_ONE_WAY;
             if (binding.mode != UI_BIND_TWO_WAY) continue;
             const bool text = part.kind == UI_TEXT_BOX && binding.property == UI_PROPERTY_TEXT;
             const bool value = binding.property == UI_PROPERTY_VALUE &&
                 (part.kind == UI_CHECK_BOX || part.kind == UI_TOGGLE_BUTTON ||
                  part.kind == UI_SLIDER || part.kind == UI_SPIN_BOX);
-            if ((!text && !value) || binding.source != Binding::Context || ++inputs != 1) return false;
+            const bool choice = part.kind == UI_COMBO_BOX &&
+                (binding.property == UI_PROPERTY_VALUE || (binding.property == UI_PROPERTY_SELECTED_ITEM &&
+                    std::any_of(part.bindings.begin(), part.bindings.end(), [](const auto& source) {
+                        return source.property == UI_PROPERTY_ITEMS_SOURCE;
+                    })));
+            if ((!text && !value && !choice) || binding.source != Binding::Context || part.editing_input) return false;
+            ++inputs;
             // Keep an explicit draft until commit or cancellation. Other
             // editors defer writeback so Escape can discard their changes.
             if (binding.trigger != UI_UPDATE_EXPLICIT) binding.trigger = UI_UPDATE_LOST_FOCUS;
@@ -35,7 +42,7 @@ bool prepare_cell_editor(Element& root)
         for (auto& child : part.children) if (!self(self, child)) return false;
         return true;
     };
-    return prepare(prepare,root) && inputs == 1;
+    return prepare(prepare,root) && inputs != 0;
 }
 
 bool parse_conversion(std::string_view encoded, Conversion& conversion)

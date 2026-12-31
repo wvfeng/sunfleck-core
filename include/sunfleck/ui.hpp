@@ -499,6 +499,11 @@ public:
         detail::check(ui_data_grid_begin_edit(node_, column, &input));
         return Node(input);
     }
+    Node cellEditInput(uint32_t index) const {
+        ui_node* input = nullptr;
+        detail::check(ui_data_grid_get_edit_input(node_, index, &input));
+        return Node(input);
+    }
     void finishCellEdit(bool commit) const { detail::check(ui_data_grid_finish_edit(node_,commit)); }
     void setItemsSource(ui_model* source) const { detail::check(ui_node_set_items_source(node_, source)); }
     void setItemTemplate(const char* label, std::string_view xml) const {

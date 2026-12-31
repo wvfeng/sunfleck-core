@@ -465,10 +465,13 @@ ui_result ui_data_grid_set_columns(ui_node* grid, const ui_data_grid_column* col
 ui_result ui_data_grid_set_frozen_column_count(ui_node* grid, uint32_t count);
 ui_result ui_data_grid_get_frozen_column_count(const ui_node* grid, uint32_t* count);
 ui_result ui_data_grid_sort_column(ui_node* grid, uint32_t column, uint32_t descending);
-/* Begin a template edit on a realized row, using an absolute zero-based column.
-   The returned input is borrowed until the next row refresh or edit completion. */
 ui_result ui_data_grid_is_selected(ui_node* grid, uint64_t identity, uint32_t* selected);
+/* Begin a template edit on a realized row, using an absolute zero-based column.
+   Begin returns the first writable input. Index other inputs in template order
+   starting at zero. Input pointers are borrowed until row refresh or completion.
+   Finish from any of the inputs to commit or cancel the entire cell. */
 ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input);
+ui_result ui_data_grid_get_edit_input(ui_node* row, uint32_t index, ui_node** input);
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit);
 ui_result ui_data_grid_set_column_width(ui_node* grid, uint32_t column, double width);
 /* Update one column without replacing its display/edit templates or selectors.
@@ -1273,6 +1276,10 @@ typedef enum ui_binding_group_phase {
    UI_ERROR_INVALID_ARGUMENT to reject, optionally setting the error message.
    The last two arguments are supplied only for typed adapter operations. */
 typedef ui_result (*ui_binding_group_handler)(void* context, ui_node* root, ui_binding_group_phase phase, ui_model* source, const char* path);
+/* Language adapters for typed grid proposals. The callback is borrowed until
+   replacement or App destruction. BEGINNING opens a synchronous capture scope,
+   followed by COMMITTING on success or CANCELLING after a failed operation. */
+ui_result ui_app_set_grid_edit_adapter(ui_app* app, ui_binding_group_handler handler, void* context);
 ui_result ui_binding_group_execute(ui_node* root, ui_binding_group_action action, ui_binding_group_handler handler, void* context);
 ui_result ui_binding_group_begin_edit(ui_node* root);
 ui_result ui_binding_group_validate_without_update(ui_node* root, ui_binding_group_handler handler, void* context);

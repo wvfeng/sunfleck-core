@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 #include <functional>
@@ -110,6 +111,10 @@ const char* binding_group_error(const ui_node& root);
 bool binding_group_busy(const ui_node& root);
 bool binding_model_alive(ui_app* app, ui_model* model, uint64_t id);
 bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path);
+bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path);
+ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed);
+ui_result binding_group_commit_grid(std::span<ui_node* const> inputs, ui_node** failed,
+                                    ui_binding_group_handler handler, void* context);
 bool binding_receiver_matches(const PropertyBinding& binding);
 ui_result binding_app_check(ui_app* app);
 std::set<ui_model*>& binding_collections(ui_app* app);
@@ -117,7 +122,7 @@ std::vector<std::unique_ptr<ui_node>>& binding_app_nodes(ui_app* app);
 void binding_app_dirty(ui_app* app);
 ui_result binding_apply_text(ui_node& node, const std::wstring& text);
 void binding_app_error(ui_app* app, ui_result status);
-bool binding_node_focused(const ui_node* node);
+bool binding_node_focused(const ui_node* node, bool within = false);
 void binding_user_changed(ui_node& node, ui_property property);
 ui_result binding_sync_currency(ui_node& node, bool from_selection);
 ui_node* binding_effective_options(ui_node& node, const PropertyBinding& binding, ui_binding_mode& mode, ui_update_source_trigger& trigger);

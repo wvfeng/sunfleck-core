@@ -329,6 +329,9 @@ struct ui_app : ui_window_context, ui_window_session {
     bool has_pending_items = false;
     uint64_t requested_edit_row = 0;
     uint32_t requested_edit_column = 0;
+    ui_binding_group_handler grid_edit_adapter = nullptr;
+    void* grid_edit_context = nullptr;
+    bool committing_inputs = false;
     docking::Theme theme_resource;
     std::map<std::string,BindingValue> application_resources, theme_values;
     std::map<std::string, docking::Skin> dock_skins;
@@ -564,17 +567,14 @@ struct ui_app : ui_window_context, ui_window_session {
         for (size_t i = 0; i < nodes.size(); ++i) {
             auto* cell = nodes[i].get();
             if (!cell->grid_cell_editor) continue;
-            const auto property = cell->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
-            if (std::none_of(cell->bindings.begin(), cell->bindings.end(), [property](const auto& binding) {
-                    return binding.property == property && binding.pending;
-                })) continue;
+            const auto* edit = cell->grid_edit_binding();
+            if (!edit || !edit->pending) continue;
             if (!cell->is_visible() || !owns_input(cell) || !in_scope(cell, dialog)) continue;
             const auto status = ui_data_grid_finish_edit(cell, 1);
             if (status != UI_OK) {
                 // Conversion errors are local validation feedback. Returning
                 // them from Poll would terminate an otherwise healthy UI.
                 if (status != UI_ERROR_INVALID_ARGUMENT) binding_app_error(this, status);
-                (void)ui_node_focus(cell);
                 return false;
             }
         }
@@ -9251,31 +9251,81 @@ ui_result ui_data_grid_begin_edit(ui_node* row, uint32_t column, ui_node** input
       catch (const std::exception&) { return UI_ERROR_INVALID_ARGUMENT; }
 }
 
+ui_result ui_data_grid_get_edit_input(ui_node* row, uint32_t index, ui_node** input)
+{
+    if (!input) return UI_ERROR_INVALID_ARGUMENT;
+    *input = nullptr;
+    if (!row || row->kind != UI_DATA_GRID_ROW) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(row->owner); status != UI_OK) return status;
+    if (!row->cell_edit) return UI_ERROR_INVALID_STATE;
+    if (index >= row->cell_edit->inputs.size()) return UI_ERROR_INVALID_ARGUMENT;
+    *input = row->cell_edit->inputs[index];
+    return UI_OK;
+}
+
+ui_result ui_app_set_grid_edit_adapter(ui_app* app, ui_binding_group_handler handler, void* context)
+{
+    if (!handler && context) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    if (app->committing_inputs) return UI_ERROR_INVALID_STATE;
+    app->grid_edit_adapter = handler;
+    app->grid_edit_context = context;
+    return UI_OK;
+}
+
+ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed)
+{
+    if (failed) *failed = nullptr;
+    if (inputs.empty()) return UI_OK;
+    auto& app = *inputs.front()->owner;
+    if (app.committing_inputs) return UI_ERROR_INVALID_STATE;
+    ui_app::DispatchGuard committing(app.committing_inputs);
+    TreeEditScope scope(app);
+    for (auto* input : inputs) {
+        if (input->owner != &app || !input->grid_cell_editor || !input->grid_edit_binding()) {
+            if (failed) *failed = input;
+            return UI_ERROR_INVALID_STATE;
+        }
+    }
+    if (inputs.size() == 1) {
+        auto* input = inputs.front();
+        const auto* binding = input->grid_edit_binding();
+        const auto result = binding->pending ? ui_node_update_source(input, binding->property) : UI_OK;
+        if (failed && result != UI_OK) *failed = input;
+        return result;
+    }
+    return binding_group_commit_grid(inputs, failed, app.grid_edit_adapter, app.grid_edit_context);
+}
+
 ui_result ui_data_grid_finish_edit(ui_node* cell, uint32_t commit)
 {
-    if (!cell || !cell->grid_cell_editor || commit>1) return UI_ERROR_INVALID_ARGUMENT;
-    if (auto status=check(cell->owner);status!=UI_OK) return status;
-    const auto property = cell->kind == UI_TEXT_BOX ? UI_PROPERTY_TEXT : UI_PROPERTY_VALUE;
-    auto edit = std::find_if(cell->bindings.begin(),cell->bindings.end(),[property](const auto& binding){
-        return binding.property==property && binding.mode==UI_BIND_TWO_WAY;
-    });
-    if (edit==cell->bindings.end()) return UI_ERROR_INVALID_STATE;
-    ui_result status = UI_OK;
+    if (!cell || !cell->grid_cell_editor || commit > 1) return UI_ERROR_INVALID_ARGUMENT;
+    auto* app = cell->owner;
+    if (auto status = check(app); status != UI_OK) return status;
+    if (app->committing_inputs) return UI_ERROR_INVALID_STATE;
+    auto* row = cell->editing_row();
+    const auto inputs = row ? std::span<ui_node* const>(row->cell_edit->inputs) : std::span<ui_node* const>(&cell, 1);
     if (commit) {
-        if (edit->pending) status = ui_node_update_source(cell, property);
+        ui_node* failed = nullptr;
+        if (auto status = binding_commit_grid_inputs(inputs, &failed); status != UI_OK) {
+            (void)ui_node_focus(failed ? failed : cell);
+            return status;
+        }
     } else {
-        edit->pending = false;
-        status = ui_model_notify_property_changed(edit->model,edit->path.c_str());
+        ui_app::DispatchGuard cancelling(app->committing_inputs);
+        TreeEditScope scope(*app);
+        for (auto* input : inputs) {
+            const auto* edit = input->grid_edit_binding();
+            if (!edit) return UI_ERROR_INVALID_STATE;
+            if (auto status = ui_node_update_target(input, edit->property); status != UI_OK) return status;
+        }
     }
-    if (status != UI_OK) return status;
-    for (auto* row = cell->parent; row; row = row->parent) {
-        if (!row->cell_edit || row->cell_edit->input != cell) continue;
+    if (row) {
+        const bool focused = std::find(inputs.begin(), inputs.end(), app->focus) != inputs.end();
         row->cell_edit.reset();
         row->item_selector_dirty = true;
         queue_items_refresh(*row->parent);
-        auto* app = row->owner;
-        if (app->focus == cell) app->assign_focus(row);
-        break;
+        if (focused) app->assign_focus(row);
     }
     return UI_OK;
 }
@@ -9950,7 +10000,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         auto* page = owns_host(app->fleck_page) ? &app->fleck_page : nullptr;
         for (auto& inactive : app->inactive_fleck_pages) if (owns_host(inactive)) { page = &inactive; break; }
         struct TemplateContent {
-            ui_node* editor = nullptr;
+            std::vector<ui_node*> editors;
             std::vector<std::unique_ptr<ui_node>> nodes;
             std::vector<ui_node*> content;
         };
@@ -10006,7 +10056,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                                 !col.edit_template && col.edit_templates.empty() && old->grid_cell_editor;
                             if ((editing || plain) && old->grid.cell.column == index) {
                                 retained.push_back(old);
-                                if (editing) parts.editor = reuse->cell_edit->input;
+                                if (editing) parts.editors = reuse->cell_edit->inputs;
                                 continue;
                             }
                         }
@@ -10061,7 +10111,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                         auto& n = *parts.nodes[at++];
                         n.source = host.source;
                         n.collection_item_id = additions[i].identity;
-                        if (visual.editing_input) parts.editor = &n;
+                        if (visual.editing_input) parts.editors.push_back(&n);
                         n.grid_cell_editor = visual.editing_input || (host.kind == UI_DATA_GRID && n.kind == UI_TEXT_BOX &&
                             std::any_of(visual.bindings.begin(), visual.bindings.end(), [](const auto& binding) {
                                 return binding.property == UI_PROPERTY_TEXT && binding.mode == UI_BIND_TWO_WAY;
@@ -10193,8 +10243,11 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         for (const auto& [editor,parent] : editor_parents) editor->parent = parent;
         auto attach_content = [&](ui_node& container, TemplateContent& parts) {
             if (container.cell_edit) {
-                if (parts.editor) container.cell_edit->input = parts.editor;
-                else container.cell_edit.reset();
+                if (parts.editors.empty()) container.cell_edit.reset();
+                else {
+                    container.cell_edit->input = parts.editors.front();
+                    container.cell_edit->inputs = std::move(parts.editors);
+                }
             }
             container.layout_children.clear();
             container.children.swap(parts.content);
@@ -12689,14 +12742,20 @@ ui_result ui_node_focus(ui_node* node)
     return UI_ERROR_INVALID_STATE;
 }
 
-bool binding_node_focused(const ui_node* node)
+bool binding_node_focused(const ui_node* node, bool within)
 {
     auto* app = node->owner;
     if (!node->is_enabled() || !node->is_visible()) { return false; }
 #ifdef _WIN32
     if (node->native_control) return native_control::focused(*node);
 #endif
-    const auto focused = [&](const ui_window_context& window) { return window.focus == node && ((app->headless && !window.hosted_input) || window.focused); };
+    const auto focused = [&](const ui_window_context& window) {
+        if (!window.focused && (!app->headless || window.hosted_input)) return false;
+        if (!within) return window.focus == node;
+        for (auto* current = window.focus; current; current = current->inheritance_parent())
+            if (current == node) return true;
+        return false;
+    };
     bool result = focused(*app);
     const auto inspect = [&](const ui_window_session& session) {
         if (session.main_state.get() != app->current && focused(*session.main_state)) { result = true; }

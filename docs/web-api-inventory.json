@@ -695,6 +695,14 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_app_set_grid_edit_adapter",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/BindingGroup.cs"
+      ]
+    },
+    {
       "c": "ui_app_set_reduced_motion",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1447,6 +1455,14 @@
     },
     {
       "c": "ui_data_grid_finish_edit",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
+    },
+    {
+      "c": "ui_data_grid_get_edit_input",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
         "include/sunfleck/ui.hpp"

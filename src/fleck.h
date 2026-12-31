@@ -99,7 +99,7 @@ inline bool native_template(const Element& node) {
     return node.type_name.empty() && !node.template_name.empty() &&
         supports_template(node.kind);
 }
-inline constexpr auto cell_editor_error = "Cell editing requires one TwoWay binding on TextBox.Text or CheckBox, ToggleButton, Slider, SpinBox.Value";
+inline constexpr auto cell_editor_error = "Cell editing requires TwoWay row bindings on TextBox.Text, ComboBox selection or CheckBox, ToggleButton, Slider, SpinBox.Value";
 bool prepare_cell_editor(Element& root);
 struct Page {
     std::vector<Page> resources;
