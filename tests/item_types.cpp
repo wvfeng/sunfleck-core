@@ -96,7 +96,7 @@ static void declared_items(bool compiled)
           <ListViewItem Id="row" Content="{Binding Label}" Style="Row" Template="i:FaceListViewItem"/>
         </ListView>
         <TreeView Height="160">
-          <TreeViewItem Id="branch" Text="Root" IsExpanded="{Binding Expanded, Mode=TwoWay}">
+          <TreeViewItem Id="branch" Text="Root" Template="i:FaceTreeViewItem" IsExpanded="{Binding Expanded, Mode=TwoWay}">
             <TreeViewItem Id="leaf" Content="{Binding Label}" Style="Leaf" Template="i:FaceTreeViewItem"/>
           </TreeViewItem>
           <TreeItem Id="legacy" Text="Legacy"/>
@@ -111,6 +111,13 @@ static void declared_items(bool compiled)
     check_kind(row, UI_LIST_VIEW_ITEM);
     check_kind(branch, UI_TREE_VIEW_ITEM);
     check_kind(leaf, UI_TREE_VIEW_ITEM);
+    CHECK(branch.childCount(UI_LOGICAL_TREE) == 1 && branch.childCount(UI_VISUAL_TREE) == 2);
+    CHECK(branch.child(UI_LOGICAL_TREE,0).nativeHandle() == leaf.nativeHandle());
+    ui_component* header = nullptr;
+    OK(ui_node_get_component(branch.nativeHandle(), &header));
+    OK(ui_component_apply_template(header, "urn:test:items", "FaceTreeViewItem", &diagnostic));
+    CHECK(branch.child(UI_LOGICAL_TREE,0).nativeHandle() == leaf.nativeHandle());
+    app.poll(0);
     check_kind(app.findFleckNode("old"), UI_LIST_ITEM);
     check_kind(app.findFleckNode("legacy"), UI_TREE_ITEM);
     CHECK(option.nativeHandle()->opacity == 0.25 && row.nativeHandle()->opacity == 0.5 && leaf.nativeHandle()->opacity == 0.75);

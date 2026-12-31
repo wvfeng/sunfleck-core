@@ -51,7 +51,7 @@ void catalog() {
     unsigned cases = 0, errors = 0;
     for (std::string_view name : fleck::schema::visual_attributes) {
         unsigned targets = 0;
-        for (unsigned i = 0; i <= UI_COMMAND_BAR; ++i) {
+        for (unsigned i = 0; i <= UI_TREE_VIEW_ITEM; ++i) {
             const auto kind = static_cast<ui_node_kind>(i);
             if (!ui_node_kind_is_declarable(i) || !devtools::attribute_allowed(kind, name)) continue;
             std::string tag = devtools::control_name(kind);

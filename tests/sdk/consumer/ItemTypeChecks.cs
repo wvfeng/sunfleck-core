@@ -6,7 +6,9 @@ internal static class ItemTypeChecks
     private static void CheckContainer(Node host, NodeKind expected, string caption)
     {
         var item = host.GetChild(TreeKind.Visual, 0);
-        if (item.Kind != expected || item.Text != caption)
+        var opacity = expected == NodeKind.ComboBoxItem ? 0.25 : expected == NodeKind.ListViewItem ? 0.5 : 0.75;
+        if (item.Kind != expected || item.Text != caption || !Equals(item.GetProperty(PropertyTarget.Opacity), opacity) ||
+            item.GetChild(TreeKind.Visual, 0).Text != caption)
         {
             throw new InvalidOperationException($"{host.Kind} generated {item.Kind} with label '{item.Text}'.");
         }
@@ -18,12 +20,37 @@ internal static class ItemTypeChecks
         using var items = app.CreatePropertyModel();
         items.EnableTextCollection();
         items.SpliceItems(0, 0, "One", "Two");
+        foreach (var type in new[] { "ComboBoxItem", "ListViewItem", "TreeViewItem" })
+        {
+            app.RegisterFleckResources([new(type + ".fleck", $$"""
+                <ControlTemplate xmlns="urn:sunfleck:v1" Class="Face{{type}}"
+                                 Namespace="urn:item" TargetType="{{type}}">
+                  <TextBlock Text="{TemplateBinding Content}"/>
+                </ControlTemplate>
+                """)]);
+        }
         app.LoadFleck("""
-            <Window xmlns="urn:sunfleck:v1"><StackPanel>
-              <ComboBox Id="combo"/>
-              <ListView Id="list" Height="120"/>
-              <TreeView Id="tree" Height="120"/>
-            </StackPanel></Window>
+            <Window xmlns="urn:sunfleck:v1" xmlns:item="urn:item">
+              <Window.Resources>
+                <Style TargetType="ComboBoxItem">
+                  <Setter Property="Opacity" Value="0.25"/>
+                  <Setter Property="Template" Value="item:FaceComboBoxItem"/>
+                </Style>
+                <Style TargetType="ListViewItem">
+                  <Setter Property="Opacity" Value="0.5"/>
+                  <Setter Property="Template" Value="item:FaceListViewItem"/>
+                </Style>
+                <Style TargetType="TreeViewItem">
+                  <Setter Property="Opacity" Value="0.75"/>
+                  <Setter Property="Template" Value="item:FaceTreeViewItem"/>
+                </Style>
+              </Window.Resources>
+              <StackPanel>
+                <ComboBox Id="combo"/>
+                <ListView Id="list" Height="120"/>
+                <TreeView Id="tree" Height="120"/>
+              </StackPanel>
+            </Window>
             """);
         var combo = app.FindFleckNode("combo");
         var list = app.FindFleckNode("list");

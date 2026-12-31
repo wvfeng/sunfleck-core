@@ -1602,7 +1602,7 @@ private:
         }
         for (const auto& [name,value] : style->second.setters) {
             ui_property property;
-            if (!dynamic_style_target(target,name,key,property))
+            if (!dynamic_style_target(target,name,"container",property))
                 fail(UI_FLECK_VALUE,"Container styles require appearance setters");
             if (value.starts_with("{DynamicResource "))
                 node.properties.emplace(prefix+".DynamicStyle."+name,value.substr(17,value.size()-18));
