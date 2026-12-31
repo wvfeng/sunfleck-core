@@ -2085,6 +2085,7 @@ static inline ui_result ui_DataGrid_create(ui_app *app, ui_DataGrid *out) {
 #define ui_DataGrid_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_DataGrid_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
 static const ui_element_property ui_DataGrid_SelectionModeProperty = {"SelectionMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_DataGrid_SelectionUnitProperty = {"SelectionUnit", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_DataGrid_SelectedItemProperty = {"SelectedItem", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
 static const ui_element_property ui_DataGrid_SelectedItemsProperty = {"SelectedItems", "model", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
 static const ui_element_property ui_DataGrid_SelectedValueProperty = {"SelectedValue", "object", UI_VALUE_MODEL, 1, 1, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
@@ -2132,6 +2133,7 @@ static const ui_element_property ui_DataGrid_ChildCornerModeProperty = {"ChildCo
 #define ui_DataGrid_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_DataGrid_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_DataGrid_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_DataGrid_FrozenColumnCountProperty = {"FrozenColumnCount", "integer", UI_VALUE_INT, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 
 typedef struct ui_MenuBar { ui_LayoutElement base; } ui_MenuBar;
 static inline ui_node *ui_MenuBar_node(const ui_MenuBar *element) { return element ? element->base.base.node : NULL; }

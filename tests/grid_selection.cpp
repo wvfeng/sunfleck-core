@@ -20,7 +20,7 @@ static void markup()
     CHECK(app.findFleckNode("g").gridSelectionUnit() == UI_GRID_SELECTION_CELL);
 }
 
-static void selection()
+static void selection(uint32_t frozen)
 {
     App app(UI_SOFTWARE,true);
     PropertyModel source(app), view(app), ordinary(app), special(app);
@@ -38,6 +38,7 @@ static void selection()
     constexpr uint32_t count = 24;
     std::vector<ui_data_grid_column> columns(count,{"Value","Value",80,0});
     grid.setGridColumns(columns.data(),count);
+    grid.setFrozenColumnCount(frozen);
     grid.setItemsSource(view.nativeHandle());
     app.setRoot(grid);
     app.openWindow();
@@ -162,7 +163,8 @@ static void selection()
 
 int main() try {
     markup();
-    selection();
+    selection(0);
+    selection(1);
     return 0;
 } catch (const std::exception& error) {
     std::fprintf(stderr,"Grid selection: %s\n",error.what());

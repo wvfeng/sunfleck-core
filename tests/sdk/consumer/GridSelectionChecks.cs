@@ -14,7 +14,7 @@ internal static class GridSelectionChecks
         view.SetCollectionView(rows);
         app.LoadFleck("""
             <Window xmlns="urn:sunfleck:v1">
-              <DataGrid Id="grid" SelectionUnit="Cell"/>
+              <DataGrid Id="grid" SelectionUnit="Cell" FrozenColumnCount="1"/>
             </Window>
             """);
         var grid = app.FindFleckNode("grid");
@@ -29,7 +29,7 @@ internal static class GridSelectionChecks
         grid.OnGridChanged(changes.Add);
         grid.SelectCell(c, 2);
         grid.SelectCell(a, 1, extend: true);
-        if (grid.GridSelectionUnit != GridSelectionUnit.Cell ||
+        if (grid.GridSelectionUnit != GridSelectionUnit.Cell || grid.FrozenColumnCount != 1 ||
             grid.CellSelection != new GridCellSelection(c, a, 2, 1) ||
             !grid.IsCellSelected(b, 1) || grid.IsCellSelected(b, 0) ||
             !grid.SelectedCellRows().SequenceEqual(new[] { a, b, c }) ||

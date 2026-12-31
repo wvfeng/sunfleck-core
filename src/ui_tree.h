@@ -117,7 +117,7 @@ struct DataGridState {
     int64_t selection_revision = -1;
     // A row realizes a fixed prefix followed by one virtualized scrolling range.
     // Keep the requested count independent of the current column source and viewport.
-    uint32_t frozen_count = 0, frozen = 0, realized_frozen = 0, first = 0, visible = 0;
+    uint32_t frozen_count = 0, frozen = 0, realized_frozen = 0, realized_first = 0, first = 0, visible = 0;
     layout::Rect header{};
     double left = 0, divider = 0, scroll_left = 0;
     uint32_t logical_column(uint32_t slot) const {

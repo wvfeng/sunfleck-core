@@ -450,6 +450,7 @@ public:
     using ItemsControlBase::ItemsControlBase;
     explicit DataGrid(App& app) : ItemsControlBase(app.createNode(static_cast<ui_node_kind>(38))) {}
     inline static constexpr ElementProperty<std::string> SelectionModeProperty{"SelectionMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> SelectionUnitProperty{"SelectionUnit", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemProperty{"SelectedItem", "model", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemsProperty{"SelectedItems", "model", true, true, UI_PROPERTY_SELECTED_ITEMS, UI_BIND_TWO_WAY};
     inline static constexpr ElementProperty<ui_binding_value> SelectedValueProperty{"SelectedValue", "object", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
@@ -457,6 +458,7 @@ public:
     inline static constexpr ElementProperty<bool> IsSynchronizedWithCurrentItemProperty{"IsSynchronizedWithCurrentItem", "bool", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> RowDepthPathProperty{"RowDepthPath", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<int> FrozenColumnCountProperty{"FrozenColumnCount", "integer", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 };
 
 class MenuBar : public ItemsControlBase {

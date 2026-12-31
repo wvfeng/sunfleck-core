@@ -9042,6 +9042,7 @@ ui_result ui_data_grid_set_columns(ui_node* grid,const ui_data_grid_column* colu
         table->automatic = !count;
         if (grid->table) {
             table->frozen_count = grid->table->frozen_count;
+            table->presenter = grid->table->presenter;
             table->changed = grid->table->changed;
             table->changed_context = grid->table->changed_context;
             table->single_binding = grid->table->single_binding;
@@ -10002,7 +10003,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             if (table.automatic && (source->debug_id!=host.realized_source_id || table.columns.empty())) {
                 table.visible_cells.reset();
                 table.columns.clear();
-                table.realized_frozen = table.frozen = table.first = table.visible = 0;
+                table.realized_first = table.realized_frozen = table.frozen = table.first = table.visible = 0;
                 auto row = std::find_if(source->collection->items.begin(),source->collection->items.end(),[](const auto& item){return item.model!=nullptr;});
                 if (row!=source->collection->items.end()) {
                     for (const auto& [path,property] : row->model->properties) {
@@ -10291,9 +10292,10 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             std::vector<ui_node*> content;
         };
         std::vector<TemplateContent> templates;
-        // Keep live editors in the fixed prefix when only the scrolling range changes.
-        // Never reparent them until staging and validation of the entire range succeed.
-        std::map<ui_node*,ui_node*> editor_parents;
+        // Match live editors by logical column, even if the scrolling range moved
+        // their slot. Defer both reparenting and slot changes until staging succeeds.
+        struct EditorPlacement { ui_node* parent; uint32_t slot; };
+        std::map<ui_node*,EditorPlacement> editor_parents;
         size_t descendant_count = 0;
         if (std::any_of(additions.begin(), additions.end(), [](const auto& row) { return row.visual || row.selection || row.reuse; })) {
             templates.resize(additions.size());
@@ -10304,7 +10306,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                 size_t offset = 0;
                 auto* model = additions[i].context;
                 auto visual = additions[i].visual;
-                std::vector<ui_node*> retained;
+                std::vector<std::pair<uint32_t,ui_node*>> retained;
                 if (!visual && !additions[i].selection) continue;
                 if (host.kind == UI_DATA_GRID && !model && host.table->provider) {
                     auto row = std::make_shared<fleck::Element>(*visual);
@@ -10326,22 +10328,29 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     auto editable = std::make_shared<fleck::Element>(*visual);
                     const auto& table = *host.table;
                     const auto* reuse = additions[i].reuse;
-                    const auto prefix = std::min(table.frozen,table.realized_frozen);
-                    auto* previous = prefix && reuse && reuse->local_data_context == model && !reuse->children.empty()
+                    auto* previous = reuse && reuse->local_data_context == model && !reuse->children.empty()
                         ? reuse->children.front() : nullptr;
                     if (previous && host.item_template)
                         previous = table.presenter < previous->children.size() ? previous->children[table.presenter] : nullptr;
-                    for (size_t index=0;index<editable->children.size();++index) {
+                    for (uint32_t index=0;index<editable->children.size();++index) {
                         auto& cell=editable->children[index];
-                        const auto& col=table.columns[table.logical_column(static_cast<uint32_t>(index))];
+                        const auto logical = table.logical_column(index);
+                        const auto& col=table.columns[logical];
                         if (col.hidden()) continue;
-                        if (previous && index < prefix && index < previous->children.size()) {
-                            auto* old = previous->children[index];
-                            const bool editing = reuse->cell_edit && reuse->cell_edit->column == index && reuse->cell_edit->input;
-                            const bool plain = !col.cell_template && !col.selector && col.selector_path.empty() &&
-                                !col.edit_template && col.edit_templates.empty() && old->grid_cell_editor;
-                            if ((editing || plain) && old->grid.cell.column == index) {
-                                retained.push_back(old);
+                        const auto old_slot = logical < table.realized_frozen ? logical :
+                            logical >= table.realized_first ? table.realized_frozen + (logical - table.realized_first) : UINT32_MAX;
+                        if (previous && old_slot < previous->children.size()) {
+                            auto* old = previous->children[old_slot];
+                            const bool editing = reuse->cell_edit && reuse->cell_edit->column == logical && reuse->cell_edit->input &&
+                                reuse->realized_cells && old_slot < reuse->realized_cells->size() &&
+                                (*reuse->realized_cells)[old_slot] == reuse->cell_edit->visual;
+                            const auto* binding = old->grid_cell_editor ? old->grid_edit_binding() : nullptr;
+                            const bool plain = col.editable && !col.cell_template && !col.selector && col.selector_path.empty() &&
+                                !col.edit_template && col.edit_templates.empty() && binding && binding->property == UI_PROPERTY_TEXT &&
+                                binding->model == model && binding->path == col.path &&
+                                binding->trigger == (col.explicit_update ? UI_UPDATE_EXPLICIT : UI_UPDATE_LOST_FOCUS);
+                            if ((editing || plain) && old->grid.cell.column == old_slot) {
+                                retained.emplace_back(index,old);
                                 if (editing) parts.editors = reuse->cell_edit->inputs;
                                 continue;
                             }
@@ -10368,7 +10377,7 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                         }
                     }
                     for (auto it = retained.rbegin(); it != retained.rend(); ++it)
-                        editable->children.erase(editable->children.begin() + (*it)->grid.cell.column);
+                        editable->children.erase(editable->children.begin() + it->first);
                     visual=std::move(editable);
                 }
                 // Only the presenter owns column indices. Decorators never participate in provider or editor lookup.
@@ -10416,9 +10425,9 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
                     if (!retained.empty()) {
                         auto* cells = parts.content.front();
                         if (host.item_template) cells = cells->children[host.table->presenter];
-                        for (auto* old : retained) {
-                            cells->children.insert(cells->children.begin()+old->grid.cell.column, old);
-                            editor_parents.emplace(old,cells);
+                        for (const auto& [slot,old] : retained) {
+                            cells->children.insert(cells->children.begin()+slot, old);
+                            editor_parents.emplace(old,EditorPlacement{cells,slot});
                         }
                     }
                 }
@@ -10527,7 +10536,10 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
             retire_visual_nodes(app,retired,page,&pool);
         }
         // Commit only after every replacement subtree has been staged successfully.
-        for (const auto& [editor,parent] : editor_parents) editor->parent = parent;
+        for (const auto& [editor,placement] : editor_parents) {
+            editor->parent = placement.parent;
+            editor->grid.cell.column = placement.slot;
+        }
         auto attach_content = [&](ui_node& container, TemplateContent& parts) {
             if (container.cell_edit) {
                 if (parts.editors.empty()) container.cell_edit.reset();
@@ -10606,7 +10618,10 @@ static ui_result refresh_items(ui_node& host, ui_model* source, bool update_sele
         host.realized_items_revision = source ? source->collection->revision : -1;
         host.items_source = source;
         host.items_refresh_pending = false;
-        if (host.table) host.table->realized_frozen = host.table->frozen;
+        if (host.table) {
+            host.table->realized_frozen = host.table->frozen;
+            host.table->realized_first = host.table->first;
+        }
         if (cells) {
             const bool changed = cells->rows != host.table->cell_selection->rows;
             host.table->cell_selection = std::move(cells);
