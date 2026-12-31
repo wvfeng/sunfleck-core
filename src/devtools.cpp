@@ -27,9 +27,10 @@ constexpr const char* names[] = {
     "DockPanel", "SplitView", "Label", "Icon", nullptr, nullptr, "ToggleButton", "Hyperlink",
     "SpinBox", "PasswordBox", nullptr, nullptr, "TreeView", "DataGrid", "MenuBar", "ToolBar",
     "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar", "TreeItem", "DockHost",
-    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", "DataGridRow", "CommandBar"
+    "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", "DataGridRow", "CommandBar",
+    "ComboBoxItem", "ListViewItem", "TreeViewItem"
 };
-static_assert(std::size(names) == UI_COMMAND_BAR + 1);
+static_assert(std::size(names) == UI_TREE_VIEW_ITEM + 1);
 using docking::json::quote;
 void strings_json(std::ostream& out, std::span<const std::string_view> values)
 {
@@ -122,6 +123,7 @@ const char* value_type(ui_value_kind kind)
 }
 bool text_target(ui_node_kind kind)
 {
+    kind = implementation_kind(kind);
     return (kind == UI_COMMAND_BAR || has_content(kind) || !is_container(kind) || kind == UI_COMBO_BOX || kind == UI_TAB_ITEM || kind == UI_TREE_ITEM ||
         kind == UI_DOCK_DOCUMENT || kind == UI_DOCK_TOOL) && kind != UI_IMAGE && kind != UI_ICON &&
         kind != UI_SEPARATOR && kind != UI_SLIDER && kind != UI_PROGRESS_BAR;
@@ -138,11 +140,16 @@ bool indexed(ui_node_kind kind) { return is_selector(kind) || kind == UI_DOCK_GR
 bool numeric(ui_node_kind kind) { return numeric_target(kind) || kind == UI_SPINNER || kind == UI_DOCK_SPLIT; }
 bool has_value(ui_node_kind kind)
 {
+    kind = implementation_kind(kind);
     return indexed(kind) || is_popup(kind) || numeric(kind) || kind == UI_TREE_ITEM || kind == UI_BUTTON ||
         (kind >= UI_CHECK_BOX && kind <= UI_SLIDER) || (kind >= UI_TOGGLE_BUTTON && kind <= UI_HYPERLINK);
 }
 bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child)
 {
+    parent = implementation_kind(parent);
+    if ((child == UI_COMBO_BOX_ITEM && parent != UI_COMBO_BOX) ||
+        (child == UI_LIST_VIEW_ITEM && parent != UI_LIST_VIEW)) return false;
+    child = implementation_kind(child);
     if (parent == UI_COMMAND_BAR) return child == UI_BUTTON || child == UI_TOGGLE_BUTTON || child == UI_SEPARATOR;
     if (inline_container(parent)) return is_inline(child);
     if (is_inline(child)) return false;
@@ -158,6 +165,8 @@ bool accepts_child(ui_node_kind parent, size_t count, ui_node_kind child)
 }
 bool attribute_allowed(ui_node_kind kind, std::string_view name)
 {
+    if (name == "Content" && implementation_kind(kind) != kind) return true;
+    kind = implementation_kind(kind);
     if (name == "IsChecked" || name == "SelectedIndex") return properties::canonical_name(kind,name) == "Value";
     if (name == "Minimum" || name == "Maximum") return range_control(kind);
     if (name == "SmallChange") return kind == UI_SLIDER || kind == UI_SPIN_BOX;
@@ -646,7 +655,7 @@ std::string schema_json()
             if (described && bindable && fleck::supports_template(kind) && template_states::host_property(property))
                 template_properties.push_back(attribute);
             if (described && visual_state::trigger_source(property)) out << ",\"triggerSource\":true";
-            if (properties::canonical_name(kind,name) != name) out << ",\"aliasOf\":\"Value\"";
+            if (const auto alias = properties::canonical_name(kind,name); alias != name) out << ",\"aliasOf\":" << quote(alias);
             if (name == "Value" && (kind == UI_BUTTON || kind == UI_HYPERLINK)) out << ",\"legacy\":true";
             if (kind == UI_SLIDER && name == "SmallChange")
                 out << ",\"exclusiveMinimum\":0";
@@ -710,7 +719,7 @@ std::string schema_json()
         }
         out << "],\"children\":[";
         comma = false;
-        for (int c = UI_STACK_PANEL; c <= UI_COMMAND_BAR; ++c) {
+        for (int c = UI_STACK_PANEL; c <= UI_TREE_VIEW_ITEM; ++c) {
             const auto child = static_cast<ui_node_kind>(c);
             if (legacy_element(child) || !accepts_child(kind, 0, child)) { continue; }
             if (std::exchange(comma, true)) { out << ','; }
@@ -720,7 +729,7 @@ std::string schema_json()
     };
     out << "},\"elements\":[";
     bool element_comma = false;
-    for (int k = UI_STACK_PANEL; k <= UI_COMMAND_BAR; ++k) {
+    for (int k = UI_STACK_PANEL; k <= UI_TREE_VIEW_ITEM; ++k) {
         const auto kind = static_cast<ui_node_kind>(k);
         if (legacy_element(kind)) { continue; }
         if (std::exchange(element_comma, true)) { out << ','; }

@@ -243,6 +243,15 @@ std::optional<ui_node::ItemState> template_state(const ui_node& node,const fleck
     if (binding.source!=fleck::Binding::TemplatedParent || !binding.target.empty()) return {};
     const bool item = node.collection_item_id && !node.component_scope;
     if (!item && (!node.component_scope || !fleck::native_template(node.component_scope->declaration))) return {};
+    // An explicit item exposes its caption through Text and Content. Header
+    // is the same caption on a tree item, independently of its descendants.
+    if (!item && binding.property == UI_PROPERTY_TEXT) {
+        const auto kind = node.component_scope->host->kind;
+        if ((kind == UI_LIST_ITEM || kind == UI_TREE_ITEM) &&
+            (binding.path == "Text" || binding.path == "Content" ||
+             (kind == UI_TREE_ITEM && binding.path == "Header")))
+            return ui_node::ItemState::HostProperty;
+    }
     if (!item && template_states::host_property(binding.property) &&
         binding.path == properties::name(binding.property)) {
         ui_property_descriptor descriptor{sizeof(descriptor),1};
@@ -407,7 +416,8 @@ void expand_node(components::Registry &registry, fleck::Element &node,
             node.children = {definition->root};
             fleck::Element* presenter = nullptr;
             const bool items = button && fleck::items_template(node.kind);
-            if (items || !node.supplied_content.empty()) {
+            const bool tree_item = button && (node.kind == UI_TREE_VIEW_ITEM || node.kind == UI_TREE_ITEM);
+            if (items || (!tree_item && !node.supplied_content.empty())) {
                 auto locate = [&](auto& self, fleck::Element& visual) -> void {
                     if (!visual.type_name.empty() || fleck::native_template(visual)) return;
                     if (items ? visual.properties.contains(".ItemsPresenter") : visual.kind == UI_CONTENT_PRESENTER) {
@@ -426,7 +436,14 @@ void expand_node(components::Registry &registry, fleck::Element &node,
                 expand_node(registry, child, stack, depth + 1, count);
             }
             stack.pop_back();
-            if (presenter) {
+            if (tree_item) {
+                // Only the header is templated. Keep descendants outside the
+                // frame and allow each one to use the same item template.
+                for (const auto& branch : node.supplied_content) {
+                    node.children.push_back(branch);
+                    expand_node(registry, node.children.back(), stack, depth + 1, count);
+                }
+            } else if (presenter) {
                 presenter->children = node.supplied_content;
                 for (auto& content : presenter->children) {
                     content.projected = true;
@@ -859,7 +876,7 @@ void components::validate_parts(ui_node &node) {
         ui_node *found = nullptr;
         auto result = ui_component_find_node(&c, part.name.c_str(), &found);
         if ((result != UI_OK && part.required) ||
-            (found && found->kind != part.kind)) {
+            (found && found->public_kind() != part.kind)) {
             throw std::range_error("Missing or incompatible template part: " +
                                    part.name);
         }
@@ -1768,7 +1785,7 @@ ui_result ui_app_register_component_manifest(ui_app *app, const char *json,
             if (item.has("parts")) {
                 for (const auto &part : item.at("parts").array()) {
                     int kind = UI_STACK_PANEL;
-                    for (; kind <= UI_COMMAND_BAR &&
+                    for (; kind <= UI_TREE_VIEW_ITEM &&
                            part.at("kind").string() !=
                                devtools::control_name(ui_node_kind(kind));
                          ++kind) {
@@ -1879,8 +1896,8 @@ ui_result ui_app_validate_fleck(ui_app *app, const char *utf8, size_t length,
             host.location = page.root.location;
             if (page.document_kind == "ControlTemplate") {
                 unsigned kind = 0;
-                while (kind <= UI_COMMAND_BAR && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
-                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_COMMAND_BAR && fleck::supports_template(ui_node_kind(kind))) {
+                while (kind <= UI_TREE_VIEW_ITEM && page.target_name != devtools::control_name(ui_node_kind(kind))) ++kind;
+                if (page.target_namespace == "urn:sunfleck:v1" && kind <= UI_TREE_VIEW_ITEM && fleck::supports_template(ui_node_kind(kind))) {
                     host.kind = ui_node_kind(kind);
                 } else {
                     host.type_namespace = page.target_namespace;

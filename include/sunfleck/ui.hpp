@@ -165,6 +165,11 @@ public:
     using Action = void (*)(ui_node*, void*) noexcept;
 
     ui_node* nativeHandle() const noexcept { return node_; }
+    ui_node_kind kind() const {
+        ui_node_kind result{};
+        detail::check(ui_node_get_kind(node_,&result));
+        return result;
+    }
     void setCulture(const char* name) const { detail::check(ui_node_set_culture(node_,name)); }
     std::string_view culture() const {
         const char* name = nullptr;

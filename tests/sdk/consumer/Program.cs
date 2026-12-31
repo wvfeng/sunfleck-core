@@ -23,6 +23,7 @@ RegionalSettingsChecks.Run();
 TextEditingChecks.Run();
 ReverseBindingChecks.Run();
 ControlTemplateChecks.Run();
+ItemTypeChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

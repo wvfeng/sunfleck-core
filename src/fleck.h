@@ -96,7 +96,8 @@ inline bool items_template(ui_node_kind kind) {
 inline bool supports_template(ui_node_kind kind) {
     return kind == UI_BUTTON || kind == UI_CONTENT_CONTROL || kind == UI_EXPANDER || items_template(kind) ||
         kind == UI_HYPERLINK || kind == UI_TEXT_BOX || kind == UI_PASSWORD_BOX ||
-        kind == UI_LIST_ITEM || range_template(kind) || devtools::boolean_target(kind);
+        kind == UI_LIST_ITEM || kind == UI_COMBO_BOX_ITEM || kind == UI_LIST_VIEW_ITEM ||
+        kind == UI_TREE_VIEW_ITEM || range_template(kind) || devtools::boolean_target(kind);
 }
 inline bool native_template(const Element& node) {
     return node.type_name.empty() && !node.template_name.empty() &&

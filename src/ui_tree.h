@@ -170,11 +170,18 @@ namespace routed_events { struct Handlers; }
 namespace adorners { struct Layer; struct Hits; }
 namespace native_control { struct State; }
 namespace culture { struct Profile; }
+inline ui_node_kind implementation_kind(ui_node_kind kind)
+{
+    if (kind == UI_TREE_VIEW_ITEM) return UI_TREE_ITEM;
+    if (kind == UI_COMBO_BOX_ITEM || kind == UI_LIST_VIEW_ITEM) return UI_LIST_ITEM;
+    return kind;
+}
+
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
     // and embedders while the runtime also supports staged component nodes.
-    ui_node(ui_app* owner_value, ui_node_kind kind_value) : owner(owner_value), kind(kind_value), equal_width(kind_value == UI_TAB_VIEW) {}
+    ui_node(ui_app* owner_value, ui_node_kind kind_value) : owner(owner_value), kind(implementation_kind(kind_value)), equal_width(kind_value == UI_TAB_VIEW) { declared_item = kind_value; }
     ui_node(ui_node&&) noexcept = default;
     ui_node& operator=(ui_node&&) noexcept = default;
     ~ui_node();
@@ -237,6 +244,14 @@ struct ui_node {
     ui_app* owner;
     std::shared_ptr<document::State> document;
     ui_node_kind kind;
+    ui_node_kind declared_item = UI_STACK_PANEL;
+    void set_kind(ui_node_kind type) {
+        declared_item = type;
+        kind = implementation_kind(type);
+    }
+    ui_node_kind public_kind() const {
+        return declared_item >= UI_COMBO_BOX_ITEM ? declared_item : kind;
+    }
     ui_node* parent = nullptr;
     bool attached_by_app = false; // Do not retire external children with a template.
     std::shared_ptr<ui_panel_callbacks> panel_callbacks;
@@ -281,6 +296,7 @@ struct ui_node {
     struct ContainerStyles {
         struct Style {
             std::string key;
+            std::pair<std::string,std::string> control_template;
             std::map<ui_property,BindingValue> setters;
             std::vector<ResourceReference> references;
             std::vector<TriggerSetter> triggers;
@@ -679,7 +695,9 @@ inline ui_node_kind item_container_kind(ui_node_kind host) {
     if (host == UI_DATA_GRID) return UI_DATA_GRID_ROW;
     if (tab_host(host)) return UI_TAB_ITEM;
     if (bar_host(host)) return UI_CONTENT_PRESENTER;
-    return host == UI_ITEMS_CONTROL ? UI_TEXT_BLOCK : host == UI_TREE_VIEW ? UI_TREE_ITEM : UI_LIST_ITEM;
+    if (host == UI_TREE_VIEW || host == UI_TREE_ITEM || host == UI_TREE_VIEW_ITEM) return UI_TREE_VIEW_ITEM;
+    if (host == UI_COMBO_BOX) return UI_COMBO_BOX_ITEM;
+    return host == UI_ITEMS_CONTROL ? UI_TEXT_BLOCK : UI_LIST_VIEW_ITEM;
 }
 inline bool has_content(ui_node_kind kind) { return kind == UI_BUTTON || kind == UI_EXPANDER || content_host(kind); }
 bool is_interactive(ui_node_kind kind);

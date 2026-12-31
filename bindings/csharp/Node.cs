@@ -13,6 +13,15 @@ public readonly record struct GridTrack(GridUnit Unit, double Value = 1);
 
 public sealed partial class Node
 {
+    public NodeKind Kind
+    {
+        get
+        {
+            SunfleckException.Check(Native.GetNodeKind(Handle, out var kind));
+            return kind;
+        }
+    }
+
     public ulong DebugId
     {
         get

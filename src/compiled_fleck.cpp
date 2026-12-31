@@ -96,7 +96,7 @@ ui_result ui_fleck_add_binding(ui_fleck_builder* builder, uint32_t index, const 
     if (!builder || builder->status != UI_OK || index >= builder->nodes.size() || !options) { return UI_ERROR_INVALID_ARGUMENT; }
     auto& element = builder->nodes[index].element;
     ui_node probe{};
-    probe.kind = element.kind;
+    probe.set_kind(element.kind);
     if (binding_validate(probe, *options) != UI_OK) { return builder->status = UI_ERROR_INVALID_ARGUMENT; }
     const auto canonical = [](ui_property p) { return p == UI_PROPERTY_CONTENT ? UI_PROPERTY_TEXT : p; };
     const auto p = canonical(options->property);

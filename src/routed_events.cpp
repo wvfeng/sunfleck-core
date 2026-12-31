@@ -201,7 +201,7 @@ ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id id, const ui_b
                     deliveries.push_back({sender, sender->routed_handlers, entry});
                 }
             };
-            if (auto it = registry->classes.find(sender->kind); it != registry->classes.end()) append(it->second);
+            if (auto it = registry->classes.find(sender->public_kind()); it != registry->classes.end()) append(it->second);
             append(sender->routed_handlers);
         };
         for (auto it = route.rbegin(); it != route.rend(); ++it) collect(*it, UI_EVENT_PREVIEW);

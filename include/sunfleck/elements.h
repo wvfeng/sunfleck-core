@@ -990,6 +990,7 @@ static const ui_element_property ui_ComboBox_TextProperty = {"Text", "string", U
 #define ui_ComboBox_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_ComboBox_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_ComboBox_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ComboBox_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_ComboBox_ItemContainerStyleProperty ui_ItemsControlBase_ItemContainerStyleProperty
 #define ui_ComboBox_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_ComboBox_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
@@ -2025,6 +2026,7 @@ static inline ui_result ui_TreeView_create(ui_app *app, ui_TreeView *out) {
 #define ui_TreeView_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_TreeView_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_TreeView_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_TreeView_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_TreeView_ItemContainerStyleProperty ui_ItemsControlBase_ItemContainerStyleProperty
 #define ui_TreeView_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_TreeView_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
@@ -2083,6 +2085,7 @@ static inline ui_result ui_DataGrid_create(ui_app *app, ui_DataGrid *out) {
 #define ui_DataGrid_SpacingProperty ui_LayoutElement_SpacingProperty
 #define ui_DataGrid_PaddingProperty ui_LayoutElement_PaddingProperty
 #define ui_DataGrid_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_DataGrid_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
 #define ui_DataGrid_ItemContainerStyleProperty ui_ItemsControlBase_ItemContainerStyleProperty
 #define ui_DataGrid_ItemsSourceProperty ui_ItemsControlBase_ItemsSourceProperty
 #define ui_DataGrid_ItemModelProperty ui_ItemsControlBase_ItemModelProperty
@@ -3758,6 +3761,192 @@ static const ui_element_property ui_CommandBar_ChildCornerModeProperty = {"Child
 #define ui_CommandBar_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
 #define ui_CommandBar_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
 #define ui_CommandBar_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+
+typedef struct ui_ComboBoxItem { ui_VisualElement base; } ui_ComboBoxItem;
+static inline ui_node *ui_ComboBoxItem_node(const ui_ComboBoxItem *element) { return element ? element->base.node : NULL; }
+static inline ui_result ui_ComboBoxItem_create(ui_app *app, ui_ComboBoxItem *out) {
+    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
+    out->base.base.component = NULL; out->base.node = NULL;
+    return ui_node_create(app, (ui_node_kind)68, &out->base.node);
+}
+#define ui_ComboBoxItem_IdProperty ui_VisualElement_IdProperty
+#define ui_ComboBoxItem_IsEnabledProperty ui_VisualElement_IsEnabledProperty
+#define ui_ComboBoxItem_DataContextProperty ui_VisualElement_DataContextProperty
+static const ui_element_property ui_ComboBoxItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBoxItem_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBoxItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBoxItem_CommandParameterProperty = {"CommandParameter", "object", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBoxItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_ComboBoxItem_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ComboBoxItem_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_ComboBoxItem_HeightProperty ui_VisualElement_HeightProperty
+#define ui_ComboBoxItem_WidthProperty ui_VisualElement_WidthProperty
+#define ui_ComboBoxItem_MaxWidthProperty ui_VisualElement_MaxWidthProperty
+#define ui_ComboBoxItem_MaxHeightProperty ui_VisualElement_MaxHeightProperty
+#define ui_ComboBoxItem_MarginProperty ui_VisualElement_MarginProperty
+#define ui_ComboBoxItem_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
+#define ui_ComboBoxItem_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
+#define ui_ComboBoxItem_WeightProperty ui_VisualElement_WeightProperty
+#define ui_ComboBoxItem_DockProperty ui_VisualElement_DockProperty
+#define ui_ComboBoxItem_MinWidthProperty ui_VisualElement_MinWidthProperty
+#define ui_ComboBoxItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ComboBoxItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ComboBoxItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+#define ui_ComboBoxItem_VisibilityProperty ui_VisualElement_VisibilityProperty
+#define ui_ComboBoxItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
+#define ui_ComboBoxItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
+#define ui_ComboBoxItem_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
+#define ui_ComboBoxItem_OpacityProperty ui_VisualElement_OpacityProperty
+#define ui_ComboBoxItem_TabIndexProperty ui_VisualElement_TabIndexProperty
+#define ui_ComboBoxItem_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
+#define ui_ComboBoxItem_IsTabStopProperty ui_VisualElement_IsTabStopProperty
+#define ui_ComboBoxItem_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
+#define ui_ComboBoxItem_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
+#define ui_ComboBoxItem_FontFamilyProperty ui_VisualElement_FontFamilyProperty
+#define ui_ComboBoxItem_FontSizeProperty ui_VisualElement_FontSizeProperty
+#define ui_ComboBoxItem_FontWeightProperty ui_VisualElement_FontWeightProperty
+#define ui_ComboBoxItem_FontStyleProperty ui_VisualElement_FontStyleProperty
+#define ui_ComboBoxItem_FontStretchProperty ui_VisualElement_FontStretchProperty
+#define ui_ComboBoxItem_ForegroundProperty ui_VisualElement_ForegroundProperty
+#define ui_ComboBoxItem_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
+#define ui_ComboBoxItem_TextWrappingProperty ui_VisualElement_TextWrappingProperty
+#define ui_ComboBoxItem_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
+#define ui_ComboBoxItem_LineHeightProperty ui_VisualElement_LineHeightProperty
+#define ui_ComboBoxItem_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
+#define ui_ComboBoxItem_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
+#define ui_ComboBoxItem_GridRowProperty ui_VisualElement_GridRowProperty
+#define ui_ComboBoxItem_GridColumnProperty ui_VisualElement_GridColumnProperty
+#define ui_ComboBoxItem_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
+#define ui_ComboBoxItem_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
+#define ui_ComboBoxItem_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
+#define ui_ComboBoxItem_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
+#define ui_ComboBoxItem_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+
+typedef struct ui_ListViewItem { ui_VisualElement base; } ui_ListViewItem;
+static inline ui_node *ui_ListViewItem_node(const ui_ListViewItem *element) { return element ? element->base.node : NULL; }
+static inline ui_result ui_ListViewItem_create(ui_app *app, ui_ListViewItem *out) {
+    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
+    out->base.base.component = NULL; out->base.node = NULL;
+    return ui_node_create(app, (ui_node_kind)69, &out->base.node);
+}
+#define ui_ListViewItem_IdProperty ui_VisualElement_IdProperty
+#define ui_ListViewItem_IsEnabledProperty ui_VisualElement_IsEnabledProperty
+#define ui_ListViewItem_DataContextProperty ui_VisualElement_DataContextProperty
+static const ui_element_property ui_ListViewItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListViewItem_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListViewItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListViewItem_CommandParameterProperty = {"CommandParameter", "object", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListViewItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_ListViewItem_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_ListViewItem_TemplateProperty = {"Template", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_ListViewItem_HeightProperty ui_VisualElement_HeightProperty
+#define ui_ListViewItem_WidthProperty ui_VisualElement_WidthProperty
+#define ui_ListViewItem_MaxWidthProperty ui_VisualElement_MaxWidthProperty
+#define ui_ListViewItem_MaxHeightProperty ui_VisualElement_MaxHeightProperty
+#define ui_ListViewItem_MarginProperty ui_VisualElement_MarginProperty
+#define ui_ListViewItem_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
+#define ui_ListViewItem_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
+#define ui_ListViewItem_WeightProperty ui_VisualElement_WeightProperty
+#define ui_ListViewItem_DockProperty ui_VisualElement_DockProperty
+#define ui_ListViewItem_MinWidthProperty ui_VisualElement_MinWidthProperty
+#define ui_ListViewItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_ListViewItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_ListViewItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+#define ui_ListViewItem_VisibilityProperty ui_VisualElement_VisibilityProperty
+#define ui_ListViewItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
+#define ui_ListViewItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
+#define ui_ListViewItem_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
+#define ui_ListViewItem_OpacityProperty ui_VisualElement_OpacityProperty
+#define ui_ListViewItem_TabIndexProperty ui_VisualElement_TabIndexProperty
+#define ui_ListViewItem_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
+#define ui_ListViewItem_IsTabStopProperty ui_VisualElement_IsTabStopProperty
+#define ui_ListViewItem_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
+#define ui_ListViewItem_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
+#define ui_ListViewItem_FontFamilyProperty ui_VisualElement_FontFamilyProperty
+#define ui_ListViewItem_FontSizeProperty ui_VisualElement_FontSizeProperty
+#define ui_ListViewItem_FontWeightProperty ui_VisualElement_FontWeightProperty
+#define ui_ListViewItem_FontStyleProperty ui_VisualElement_FontStyleProperty
+#define ui_ListViewItem_FontStretchProperty ui_VisualElement_FontStretchProperty
+#define ui_ListViewItem_ForegroundProperty ui_VisualElement_ForegroundProperty
+#define ui_ListViewItem_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
+#define ui_ListViewItem_TextWrappingProperty ui_VisualElement_TextWrappingProperty
+#define ui_ListViewItem_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
+#define ui_ListViewItem_LineHeightProperty ui_VisualElement_LineHeightProperty
+#define ui_ListViewItem_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
+#define ui_ListViewItem_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
+#define ui_ListViewItem_GridRowProperty ui_VisualElement_GridRowProperty
+#define ui_ListViewItem_GridColumnProperty ui_VisualElement_GridColumnProperty
+#define ui_ListViewItem_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
+#define ui_ListViewItem_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
+#define ui_ListViewItem_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
+#define ui_ListViewItem_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
+#define ui_ListViewItem_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+
+typedef struct ui_TreeViewItem { ui_LayoutElement base; } ui_TreeViewItem;
+static inline ui_node *ui_TreeViewItem_node(const ui_TreeViewItem *element) { return element ? element->base.base.node : NULL; }
+static inline ui_result ui_TreeViewItem_create(ui_app *app, ui_TreeViewItem *out) {
+    if (!out) { return UI_ERROR_INVALID_ARGUMENT; }
+    out->base.base.base.component = NULL; out->base.base.node = NULL;
+    return ui_node_create(app, (ui_node_kind)70, &out->base.base.node);
+}
+#define ui_TreeViewItem_IdProperty ui_VisualElement_IdProperty
+#define ui_TreeViewItem_IsEnabledProperty ui_VisualElement_IsEnabledProperty
+#define ui_TreeViewItem_DataContextProperty ui_VisualElement_DataContextProperty
+static const ui_element_property ui_TreeViewItem_TextProperty = {"Text", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_ContentProperty = {"Content", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_CommandProperty = {"Command", "command", UI_VALUE_COMMAND, 1, 0, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_CommandParameterProperty = {"CommandParameter", "object", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_CommandModeProperty = {"CommandMode", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_ValueProperty = {"Value", "integer", UI_VALUE_INT, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+#define ui_TreeViewItem_SpacingProperty ui_LayoutElement_SpacingProperty
+#define ui_TreeViewItem_PaddingProperty ui_LayoutElement_PaddingProperty
+#define ui_TreeViewItem_StyleProperty ui_VisualElement_StyleProperty
+static const ui_element_property ui_TreeViewItem_ItemsSourceProperty = {"ItemsSource", "model", UI_VALUE_MODEL, 1, 0, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_ItemModelProperty = {"ItemModel", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+#define ui_TreeViewItem_HeightProperty ui_VisualElement_HeightProperty
+#define ui_TreeViewItem_WidthProperty ui_VisualElement_WidthProperty
+#define ui_TreeViewItem_MaxWidthProperty ui_VisualElement_MaxWidthProperty
+#define ui_TreeViewItem_MaxHeightProperty ui_VisualElement_MaxHeightProperty
+#define ui_TreeViewItem_MarginProperty ui_VisualElement_MarginProperty
+#define ui_TreeViewItem_HorizontalAlignmentProperty ui_VisualElement_HorizontalAlignmentProperty
+#define ui_TreeViewItem_VerticalAlignmentProperty ui_VisualElement_VerticalAlignmentProperty
+#define ui_TreeViewItem_WeightProperty ui_VisualElement_WeightProperty
+#define ui_TreeViewItem_DockProperty ui_VisualElement_DockProperty
+#define ui_TreeViewItem_MinWidthProperty ui_VisualElement_MinWidthProperty
+#define ui_TreeViewItem_MinHeightProperty ui_VisualElement_MinHeightProperty
+static const ui_element_property ui_TreeViewItem_CornerRadiusProperty = {"CornerRadius", "cornerRadius", UI_VALUE_CORNER_RADIUS, 1, 0, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_CornerModeProperty = {"CornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TreeViewItem_ChildCornerModeProperty = {"ChildCornerMode", "cornerMode", UI_VALUE_ENUM, 1, 0, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+#define ui_TreeViewItem_VisibilityProperty ui_VisualElement_VisibilityProperty
+#define ui_TreeViewItem_LayoutTransformProperty ui_VisualElement_LayoutTransformProperty
+#define ui_TreeViewItem_RenderTransformProperty ui_VisualElement_RenderTransformProperty
+#define ui_TreeViewItem_RenderTransformOriginProperty ui_VisualElement_RenderTransformOriginProperty
+#define ui_TreeViewItem_OpacityProperty ui_VisualElement_OpacityProperty
+#define ui_TreeViewItem_TabIndexProperty ui_VisualElement_TabIndexProperty
+#define ui_TreeViewItem_IsFocusScopeProperty ui_VisualElement_IsFocusScopeProperty
+#define ui_TreeViewItem_IsTabStopProperty ui_VisualElement_IsTabStopProperty
+#define ui_TreeViewItem_ClipToBoundsProperty ui_VisualElement_ClipToBoundsProperty
+#define ui_TreeViewItem_IsHitTestVisibleProperty ui_VisualElement_IsHitTestVisibleProperty
+#define ui_TreeViewItem_FontFamilyProperty ui_VisualElement_FontFamilyProperty
+#define ui_TreeViewItem_FontSizeProperty ui_VisualElement_FontSizeProperty
+#define ui_TreeViewItem_FontWeightProperty ui_VisualElement_FontWeightProperty
+#define ui_TreeViewItem_FontStyleProperty ui_VisualElement_FontStyleProperty
+#define ui_TreeViewItem_FontStretchProperty ui_VisualElement_FontStretchProperty
+#define ui_TreeViewItem_ForegroundProperty ui_VisualElement_ForegroundProperty
+#define ui_TreeViewItem_TextAlignmentProperty ui_VisualElement_TextAlignmentProperty
+#define ui_TreeViewItem_TextWrappingProperty ui_VisualElement_TextWrappingProperty
+#define ui_TreeViewItem_TextTrimmingProperty ui_VisualElement_TextTrimmingProperty
+#define ui_TreeViewItem_LineHeightProperty ui_VisualElement_LineHeightProperty
+#define ui_TreeViewItem_TextDecorationsProperty ui_VisualElement_TextDecorationsProperty
+#define ui_TreeViewItem_FlowDirectionProperty ui_VisualElement_FlowDirectionProperty
+#define ui_TreeViewItem_GridRowProperty ui_VisualElement_GridRowProperty
+#define ui_TreeViewItem_GridColumnProperty ui_VisualElement_GridColumnProperty
+#define ui_TreeViewItem_GridRowSpanProperty ui_VisualElement_GridRowSpanProperty
+#define ui_TreeViewItem_GridColumnSpanProperty ui_VisualElement_GridColumnSpanProperty
+#define ui_TreeViewItem_PanelZIndexProperty ui_VisualElement_PanelZIndexProperty
+#define ui_TreeViewItem_CanvasLeftProperty ui_VisualElement_CanvasLeftProperty
+#define ui_TreeViewItem_CanvasTopProperty ui_VisualElement_CanvasTopProperty
+static const ui_element_property ui_TreeViewItem_IsExpandedProperty = {"IsExpanded", "bool", UI_VALUE_BOOL, 1, 1, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 
 typedef struct ui_DocumentWindow { ui_framework_element base; ui_node *node; } ui_DocumentWindow;
 static const ui_element_property ui_DocumentWindow_xmlnsProperty = {"xmlns", "string", UI_VALUE_STRING, 0, 0, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};

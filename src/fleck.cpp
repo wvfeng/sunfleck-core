@@ -104,7 +104,7 @@ struct Failure {
 // Boolean controls store Value as 0/1, whether set inline or by a style.
 std::string_view value_literal(ui_node_kind kind, std::string_view text)
 {
-    if (devtools::boolean_target(kind) || kind == UI_TREE_ITEM) {
+    if (devtools::boolean_target(kind) || implementation_kind(kind) == UI_TREE_ITEM) {
         if (devtools::three_values(kind) && text == "null") return "2";
         if (text == "true") return "1";
         if (text == "false") return "0";
@@ -1404,7 +1404,7 @@ private:
             }
             int kind = UI_STACK_PANEL;
             if (style.custom) kind = UI_PANEL;
-            else while (kind <= UI_COMMAND_BAR && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
+            else while (kind <= UI_TREE_VIEW_ITEM && style.target_type != devtools::control_name(ui_node_kind(kind))) ++kind;
             if (!ui_node_kind_is_valid(kind)) fail(UI_FLECK_VALUE, "Style requires a valid TargetType");
             const auto key = style.key.empty() ? "." + style.target_type : style.key;
             if (!style.key.empty() && !valid_binding_name(style.key)) fail(UI_FLECK_VALUE, "Invalid Style Key");
@@ -1583,15 +1583,23 @@ private:
             ? reference.substr(16,reference.size()-17) : reference;
         const auto style = styles_.find(key);
         const auto target = item_container_kind(node.kind);
-        if (!valid_binding_name(key) || style == styles_.end() ||
-            !style->second.control_template.second.empty() || style->second.target_type != devtools::control_name(target))
+        const bool implicit = key == "." + std::string(devtools::control_name(target));
+        if ((!implicit && !valid_binding_name(key)) || style == styles_.end() ||
+            (!style->second.control_template.second.empty() &&
+             (implementation_kind(target) == target || style->second.target_type != devtools::control_name(target))) ||
+            (style->second.target_type != devtools::control_name(target) &&
+             style->second.target_type != devtools::control_name(implementation_kind(target))))
             fail(UI_FLECK_VALUE,"Missing or incompatible item container style");
         // Compiled property names have a 256-byte limit. Reserve space for setter names.
         if (match.size()>128 || node.properties.size()+style->second.setters.size()+1>resource_limits::expanded_items)
             fail(UI_FLECK_LIMIT,"Container style selector exceeds resource limits");
         const auto prefix = ".Container/"+match+"/";
-        if (!node.properties.emplace(prefix+"Key",key).second)
+        if (!node.properties.emplace(prefix+"Key",implicit ? key.substr(1) : key).second)
             fail(UI_FLECK_ATTRIBUTE,"Duplicate container style case");
+        if (!style->second.control_template.second.empty()) {
+            node.properties.emplace(prefix+".TemplateName",style->second.control_template.second);
+            node.properties.emplace(prefix+".TemplateNamespace",style->second.control_template.first);
+        }
         for (const auto& [name,value] : style->second.setters) {
             ui_property property;
             if (!dynamic_style_target(target,name,key,property))
@@ -1656,7 +1664,7 @@ private:
             return {true,false,false};
         }
         int found = UI_STACK_PANEL;
-        while (found <= UI_COMMAND_BAR && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
+        while (found <= UI_TREE_VIEW_ITEM && qualified.second != devtools::control_name(static_cast<ui_node_kind>(found))) { ++found; }
         if (!ui_node_kind_is_declarable(found) && !custom) {
             throw Failure{node.offset, UI_FLECK_ELEMENT, "Unknown Fleck element"};
         }
@@ -1798,7 +1806,7 @@ private:
                 else { throw Failure{a.offset, UI_FLECK_ATTRIBUTE, "Property does not support Binding"}; }
                 auto binding = parse_binding(a, property, &node);
                 ui_node probe{};
-                probe.kind = node.kind;
+                probe.set_kind(node.kind);
                 const ui_binding_options options{sizeof(options), 1, binding.property, binding.path.c_str(), binding.mode, binding.trigger, binding.format.c_str()};
                 const char* message = nullptr;
                 if (binding_validate(probe, options, &message) != UI_OK) { throw Failure{a.offset, UI_FLECK_VALUE, message}; }
@@ -1952,7 +1960,7 @@ private:
                 if (parsed.ec != std::errc{} || parsed.ptr != end) {
                     throw Failure{a.offset, UI_FLECK_VALUE, "Expected an unsigned integer"};
                 }
-                if ((devtools::boolean_target(node.kind) || node.kind == UI_TREE_ITEM) && node.value > devtools::value_maximum(node.kind))
+                if ((devtools::boolean_target(node.kind) || implementation_kind(node.kind) == UI_TREE_ITEM) && node.value > devtools::value_maximum(node.kind))
                     throw Failure{a.offset, UI_FLECK_VALUE, "Invalid toggle state"};
                 node.has_value = true;
             } else if (a.name == "Height") {
@@ -1979,6 +1987,12 @@ private:
             if (!numeric_box::configure(node.properties, options) ||
                 (!node.text.empty() && ui_decimal_parse(node.text.c_str(), &initial) != UI_OK))
                 throw Failure{node.offset, UI_FLECK_VALUE, "Invalid NumericBox options or decimal literal"};
+        }
+        // An implicit style also applies when the item is realized after parsing.
+        if ((node.kind == UI_COMBO_BOX || node.kind == UI_LIST_VIEW || node.kind == UI_TREE_VIEW) &&
+            !node.properties.contains(".Container//Key")) {
+            const auto key = "." + std::string(devtools::control_name(item_container_kind(node.kind)));
+            if (styles_.contains(key)) container_style(node,"",key);
         }
         const auto target_type = style_target(qualified);
         auto selected = styles_.find(style_key.empty() ? "." + target_type : style_key);
@@ -2127,7 +2141,7 @@ private:
                                 auto b=parse_binding({"Binding",expression,start},bound_property);
                                 if (!converter.empty() && b.mode==UI_BIND_DEFAULT) b.mode=UI_BIND_ONE_WAY;
                                 if (group) b.mode=UI_BIND_ONE_WAY;
-                                ui_node probe; probe.kind=node.kind;
+                                ui_node probe; probe.set_kind(node.kind);
                                 ui_binding_options options{sizeof(options),1,b.property,b.path.c_str(),b.mode,b.trigger,b.format.c_str()};
                                 if (binding_validate(probe,options)!=UI_OK) fail(UI_FLECK_VALUE,"Invalid PriorityBinding mode or target");
                                 return b;
@@ -2173,7 +2187,7 @@ private:
                             if (encoded.empty()) fail(UI_FLECK_ATTRIBUTE,"MultiBinding requires a converter name");
                             auto binding=parse_binding({"Binding",expression+"}",start},bound_property);
                             if (binding.mode==UI_BIND_DEFAULT) binding.mode=UI_BIND_ONE_WAY;
-                            ui_node probe; probe.kind=node.kind;
+                            ui_node probe; probe.set_kind(node.kind);
                             const ui_binding_options options{sizeof(options),1,bound_property,binding.path.c_str(),
                                 binding.mode,binding.trigger,binding.format.c_str()};
                             if (binding_validate(probe,options)!=UI_OK)

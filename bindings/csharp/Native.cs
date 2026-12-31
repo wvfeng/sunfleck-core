@@ -122,6 +122,9 @@ internal static unsafe partial class Native
     [DllImport(Library, EntryPoint = "ui_node_create", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result CreateNode(nint app, NodeKind kind, out nint node);
 
+    [DllImport(Library, EntryPoint = "ui_node_get_kind", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result GetNodeKind(nint node, out NodeKind kind);
+
     [DllImport(Library, EntryPoint = "ui_node_append", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result Append(nint parent, nint child);
 

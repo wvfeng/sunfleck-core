@@ -3656,6 +3656,11 @@
           "declaringType": "ui_VisualElement"
         },
         {
+          "name": "Template",
+          "line": 993,
+          "declaringType": "ui_ComboBox"
+        },
+        {
           "name": "ItemContainerStyle",
           "line": 157,
           "declaringType": "ui_ItemsControlBase"
@@ -3747,17 +3752,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 1011,
-          "declaringType": "ui_ComboBox"
-        },
-        {
-          "name": "CornerMode",
           "line": 1012,
           "declaringType": "ui_ComboBox"
         },
         {
-          "name": "ChildCornerMode",
+          "name": "CornerMode",
           "line": 1013,
+          "declaringType": "ui_ComboBox"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 1014,
           "declaringType": "ui_ComboBox"
         },
         {
@@ -3912,7 +3917,7 @@
       "group": "",
       "name": "TextBox",
       "className": "ui_TextBox",
-      "line": 1044,
+      "line": 1045,
       "properties": [
         {
           "name": "Id",
@@ -4176,27 +4181,27 @@
         },
         {
           "name": "AcceptsReturn",
-          "line": 1103,
-          "declaringType": "ui_TextBox"
-        },
-        {
-          "name": "PlaceholderText",
           "line": 1104,
           "declaringType": "ui_TextBox"
         },
         {
-          "name": "IsClearButtonEnabled",
+          "name": "PlaceholderText",
           "line": 1105,
           "declaringType": "ui_TextBox"
         },
         {
-          "name": "IsReadOnly",
+          "name": "IsClearButtonEnabled",
           "line": 1106,
           "declaringType": "ui_TextBox"
         },
         {
-          "name": "MaxLength",
+          "name": "IsReadOnly",
           "line": 1107,
+          "declaringType": "ui_TextBox"
+        },
+        {
+          "name": "MaxLength",
+          "line": 1108,
           "declaringType": "ui_TextBox"
         }
       ],
@@ -4206,7 +4211,7 @@
       "group": "",
       "name": "ItemsControl",
       "className": "ui_ItemsControl",
-      "line": 1109,
+      "line": 1110,
       "properties": [
         {
           "name": "Id",
@@ -4240,7 +4245,7 @@
         },
         {
           "name": "Template",
-          "line": 1122,
+          "line": 1123,
           "declaringType": "ui_ItemsControl"
         },
         {
@@ -4315,7 +4320,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1137,
+          "line": 1138,
           "declaringType": "ui_ItemsControl"
         },
         {
@@ -4470,7 +4475,7 @@
       "group": "",
       "name": "ListView",
       "className": "ui_ListView",
-      "line": 1168,
+      "line": 1169,
       "properties": [
         {
           "name": "Id",
@@ -4619,7 +4624,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1204,
+          "line": 1205,
           "declaringType": "ui_ListView"
         },
         {
@@ -4774,7 +4779,7 @@
       "group": "",
       "name": "ListItem",
       "className": "ui_ListItem",
-      "line": 1235,
+      "line": 1236,
       "properties": [
         {
           "name": "Id",
@@ -4793,22 +4798,22 @@
         },
         {
           "name": "Text",
-          "line": 1245,
-          "declaringType": "ui_ListItem"
-        },
-        {
-          "name": "Command",
           "line": 1246,
           "declaringType": "ui_ListItem"
         },
         {
-          "name": "CommandParameter",
+          "name": "Command",
           "line": 1247,
           "declaringType": "ui_ListItem"
         },
         {
-          "name": "CommandMode",
+          "name": "CommandParameter",
           "line": 1248,
+          "declaringType": "ui_ListItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 1249,
           "declaringType": "ui_ListItem"
         },
         {
@@ -4818,7 +4823,7 @@
         },
         {
           "name": "Template",
-          "line": 1250,
+          "line": 1251,
           "declaringType": "ui_ListItem"
         },
         {
@@ -4878,12 +4883,12 @@
         },
         {
           "name": "CornerRadius",
-          "line": 1262,
+          "line": 1263,
           "declaringType": "ui_ListItem"
         },
         {
           "name": "CornerMode",
-          "line": 1263,
+          "line": 1264,
           "declaringType": "ui_ListItem"
         },
         {
@@ -5038,7 +5043,7 @@
       "group": "",
       "name": "TabView",
       "className": "ui_TabView",
-      "line": 1294,
+      "line": 1295,
       "properties": [
         {
           "name": "Id",
@@ -5177,7 +5182,7 @@
         },
         {
           "name": "IsEqualWidth",
-          "line": 1328,
+          "line": 1329,
           "declaringType": "ui_TabView"
         },
         {
@@ -5192,7 +5197,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1331,
+          "line": 1332,
           "declaringType": "ui_TabView"
         },
         {
@@ -5347,7 +5352,7 @@
       "group": "",
       "name": "TabItem",
       "className": "ui_TabItem",
-      "line": 1362,
+      "line": 1363,
       "properties": [
         {
           "name": "Id",
@@ -5366,22 +5371,22 @@
         },
         {
           "name": "Text",
-          "line": 1372,
-          "declaringType": "ui_TabItem"
-        },
-        {
-          "name": "Command",
           "line": 1373,
           "declaringType": "ui_TabItem"
         },
         {
-          "name": "CommandParameter",
+          "name": "Command",
           "line": 1374,
           "declaringType": "ui_TabItem"
         },
         {
-          "name": "CommandMode",
+          "name": "CommandParameter",
           "line": 1375,
+          "declaringType": "ui_TabItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 1376,
           "declaringType": "ui_TabItem"
         },
         {
@@ -5456,17 +5461,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 1390,
-          "declaringType": "ui_TabItem"
-        },
-        {
-          "name": "CornerMode",
           "line": 1391,
           "declaringType": "ui_TabItem"
         },
         {
-          "name": "ChildCornerMode",
+          "name": "CornerMode",
           "line": 1392,
+          "declaringType": "ui_TabItem"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 1393,
           "declaringType": "ui_TabItem"
         },
         {
@@ -5621,7 +5626,7 @@
       "group": "",
       "name": "WrapPanel",
       "className": "ui_WrapPanel",
-      "line": 1423,
+      "line": 1424,
       "properties": [
         {
           "name": "Id",
@@ -5700,7 +5705,7 @@
         },
         {
           "name": "Orientation",
-          "line": 1445,
+          "line": 1446,
           "declaringType": "ui_WrapPanel"
         },
         {
@@ -5715,7 +5720,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1448,
+          "line": 1449,
           "declaringType": "ui_WrapPanel"
         },
         {
@@ -5870,7 +5875,7 @@
       "group": "",
       "name": "DockPanel",
       "className": "ui_DockPanel",
-      "line": 1479,
+      "line": 1480,
       "properties": [
         {
           "name": "Id",
@@ -5959,7 +5964,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1503,
+          "line": 1504,
           "declaringType": "ui_DockPanel"
         },
         {
@@ -6114,7 +6119,7 @@
       "group": "",
       "name": "SplitView",
       "className": "ui_SplitView",
-      "line": 1534,
+      "line": 1535,
       "properties": [
         {
           "name": "Id",
@@ -6133,22 +6138,22 @@
         },
         {
           "name": "Command",
-          "line": 1544,
-          "declaringType": "ui_SplitView"
-        },
-        {
-          "name": "CommandParameter",
           "line": 1545,
           "declaringType": "ui_SplitView"
         },
         {
-          "name": "CommandMode",
+          "name": "CommandParameter",
           "line": 1546,
           "declaringType": "ui_SplitView"
         },
         {
-          "name": "Value",
+          "name": "CommandMode",
           "line": 1547,
+          "declaringType": "ui_SplitView"
+        },
+        {
+          "name": "Value",
+          "line": 1548,
           "declaringType": "ui_SplitView"
         },
         {
@@ -6223,7 +6228,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 1562,
+          "line": 1563,
           "declaringType": "ui_SplitView"
         },
         {
@@ -6378,7 +6383,7 @@
       "group": "",
       "name": "Label",
       "className": "ui_Label",
-      "line": 1593,
+      "line": 1594,
       "properties": [
         {
           "name": "Id",
@@ -6387,7 +6392,7 @@
         },
         {
           "name": "Anchor",
-          "line": 1601,
+          "line": 1602,
           "declaringType": "ui_Label"
         },
         {
@@ -6402,7 +6407,7 @@
         },
         {
           "name": "Text",
-          "line": 1604,
+          "line": 1605,
           "declaringType": "ui_Label"
         },
         {
@@ -6617,7 +6622,7 @@
       "group": "",
       "name": "Icon",
       "className": "ui_Icon",
-      "line": 1647,
+      "line": 1648,
       "properties": [
         {
           "name": "Id",
@@ -6686,7 +6691,7 @@
         },
         {
           "name": "AccessibleName",
-          "line": 1667,
+          "line": 1668,
           "declaringType": "ui_Icon"
         },
         {
@@ -6846,12 +6851,12 @@
         },
         {
           "name": "Source",
-          "line": 1699,
+          "line": 1700,
           "declaringType": "ui_Icon"
         },
         {
           "name": "Stretch",
-          "line": 1700,
+          "line": 1701,
           "declaringType": "ui_Icon"
         }
       ],
@@ -6861,7 +6866,7 @@
       "group": "",
       "name": "ToggleButton",
       "className": "ui_ToggleButton",
-      "line": 1702,
+      "line": 1703,
       "properties": [
         {
           "name": "Id",
@@ -6900,12 +6905,12 @@
         },
         {
           "name": "Value",
-          "line": 1716,
+          "line": 1717,
           "declaringType": "ui_ToggleButton"
         },
         {
           "name": "IsChecked",
-          "line": 1717,
+          "line": 1718,
           "declaringType": "ui_ToggleButton"
         },
         {
@@ -7165,7 +7170,7 @@
       "group": "",
       "name": "CheckBox",
       "className": "ui_CheckBox",
-      "line": 1769,
+      "line": 1770,
       "properties": [
         {
           "name": "Id",
@@ -7204,17 +7209,17 @@
         },
         {
           "name": "Value",
-          "line": 1716,
-          "declaringType": "ui_ToggleButton"
-        },
-        {
-          "name": "IsChecked",
           "line": 1717,
           "declaringType": "ui_ToggleButton"
         },
         {
+          "name": "IsChecked",
+          "line": 1718,
+          "declaringType": "ui_ToggleButton"
+        },
+        {
           "name": "IsThreeState",
-          "line": 1785,
+          "line": 1786,
           "declaringType": "ui_CheckBox"
         },
         {
@@ -7474,7 +7479,7 @@
       "group": "",
       "name": "Hyperlink",
       "className": "ui_Hyperlink",
-      "line": 1837,
+      "line": 1838,
       "properties": [
         {
           "name": "Id",
@@ -7493,27 +7498,27 @@
         },
         {
           "name": "Text",
-          "line": 1847,
-          "declaringType": "ui_Hyperlink"
-        },
-        {
-          "name": "Command",
           "line": 1848,
           "declaringType": "ui_Hyperlink"
         },
         {
-          "name": "CommandParameter",
+          "name": "Command",
           "line": 1849,
           "declaringType": "ui_Hyperlink"
         },
         {
-          "name": "CommandMode",
+          "name": "CommandParameter",
           "line": 1850,
           "declaringType": "ui_Hyperlink"
         },
         {
-          "name": "Value",
+          "name": "CommandMode",
           "line": 1851,
+          "declaringType": "ui_Hyperlink"
+        },
+        {
+          "name": "Value",
+          "line": 1852,
           "declaringType": "ui_Hyperlink"
         },
         {
@@ -7523,7 +7528,7 @@
         },
         {
           "name": "Template",
-          "line": 1853,
+          "line": 1854,
           "declaringType": "ui_Hyperlink"
         },
         {
@@ -7733,7 +7738,7 @@
       "group": "",
       "name": "SpinBox",
       "className": "ui_SpinBox",
-      "line": 1895,
+      "line": 1896,
       "properties": [
         {
           "name": "Id",
@@ -7752,22 +7757,22 @@
         },
         {
           "name": "Command",
-          "line": 1905,
-          "declaringType": "ui_SpinBox"
-        },
-        {
-          "name": "CommandParameter",
           "line": 1906,
           "declaringType": "ui_SpinBox"
         },
         {
-          "name": "CommandMode",
+          "name": "CommandParameter",
           "line": 1907,
           "declaringType": "ui_SpinBox"
         },
         {
-          "name": "Value",
+          "name": "CommandMode",
           "line": 1908,
+          "declaringType": "ui_SpinBox"
+        },
+        {
+          "name": "Value",
+          "line": 1909,
           "declaringType": "ui_SpinBox"
         },
         {
@@ -7782,7 +7787,7 @@
         },
         {
           "name": "SmallChange",
-          "line": 1911,
+          "line": 1912,
           "declaringType": "ui_SpinBox"
         },
         {
@@ -8002,7 +8007,7 @@
       "group": "",
       "name": "PasswordBox",
       "className": "ui_PasswordBox",
-      "line": 1955,
+      "line": 1956,
       "properties": [
         {
           "name": "Id",
@@ -8271,7 +8276,7 @@
       "group": "",
       "name": "TreeView",
       "className": "ui_TreeView",
-      "line": 2015,
+      "line": 2016,
       "properties": [
         {
           "name": "Id",
@@ -8302,6 +8307,11 @@
           "name": "Style",
           "line": 22,
           "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Template",
+          "line": 2029,
+          "declaringType": "ui_TreeView"
         },
         {
           "name": "ItemContainerStyle",
@@ -8375,7 +8385,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2042,
+          "line": 2044,
           "declaringType": "ui_TreeView"
         },
         {
@@ -8530,7 +8540,7 @@
       "group": "",
       "name": "DataGrid",
       "className": "ui_DataGrid",
-      "line": 2073,
+      "line": 2075,
       "properties": [
         {
           "name": "Id",
@@ -8563,6 +8573,11 @@
           "declaringType": "ui_VisualElement"
         },
         {
+          "name": "Template",
+          "line": 2088,
+          "declaringType": "ui_DataGrid"
+        },
+        {
           "name": "ItemContainerStyle",
           "line": 157,
           "declaringType": "ui_ItemsControlBase"
@@ -8579,42 +8594,42 @@
         },
         {
           "name": "SelectionMode",
-          "line": 2089,
-          "declaringType": "ui_DataGrid"
-        },
-        {
-          "name": "SelectionUnit",
-          "line": 2090,
-          "declaringType": "ui_DataGrid"
-        },
-        {
-          "name": "SelectedItem",
-          "line": 2091,
-          "declaringType": "ui_DataGrid"
-        },
-        {
-          "name": "SelectedItems",
           "line": 2092,
           "declaringType": "ui_DataGrid"
         },
         {
-          "name": "SelectedValue",
+          "name": "SelectionUnit",
           "line": 2093,
           "declaringType": "ui_DataGrid"
         },
         {
-          "name": "SelectedValuePath",
+          "name": "SelectedItem",
           "line": 2094,
           "declaringType": "ui_DataGrid"
         },
         {
-          "name": "IsSynchronizedWithCurrentItem",
+          "name": "SelectedItems",
           "line": 2095,
           "declaringType": "ui_DataGrid"
         },
         {
-          "name": "RowDepthPath",
+          "name": "SelectedValue",
           "line": 2096,
+          "declaringType": "ui_DataGrid"
+        },
+        {
+          "name": "SelectedValuePath",
+          "line": 2097,
+          "declaringType": "ui_DataGrid"
+        },
+        {
+          "name": "IsSynchronizedWithCurrentItem",
+          "line": 2098,
+          "declaringType": "ui_DataGrid"
+        },
+        {
+          "name": "RowDepthPath",
+          "line": 2099,
           "declaringType": "ui_DataGrid"
         },
         {
@@ -8674,7 +8689,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2108,
+          "line": 2111,
           "declaringType": "ui_DataGrid"
         },
         {
@@ -8824,7 +8839,7 @@
         },
         {
           "name": "FrozenColumnCount",
-          "line": 2138,
+          "line": 2141,
           "declaringType": "ui_DataGrid"
         }
       ],
@@ -8834,7 +8849,7 @@
       "group": "",
       "name": "MenuBar",
       "className": "ui_MenuBar",
-      "line": 2140,
+      "line": 2143,
       "properties": [
         {
           "name": "Id",
@@ -8938,7 +8953,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2167,
+          "line": 2170,
           "declaringType": "ui_MenuBar"
         },
         {
@@ -9093,7 +9108,7 @@
       "group": "",
       "name": "ToolBar",
       "className": "ui_ToolBar",
-      "line": 2198,
+      "line": 2201,
       "properties": [
         {
           "name": "Id",
@@ -9197,7 +9212,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2225,
+          "line": 2228,
           "declaringType": "ui_ToolBar"
         },
         {
@@ -9352,7 +9367,7 @@
       "group": "",
       "name": "NavigationView",
       "className": "ui_NavigationView",
-      "line": 2256,
+      "line": 2259,
       "properties": [
         {
           "name": "Id",
@@ -9501,7 +9516,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2292,
+          "line": 2295,
           "declaringType": "ui_NavigationView"
         },
         {
@@ -9656,7 +9671,7 @@
       "group": "",
       "name": "Dialog",
       "className": "ui_Dialog",
-      "line": 2323,
+      "line": 2326,
       "properties": [
         {
           "name": "Id",
@@ -9665,7 +9680,7 @@
         },
         {
           "name": "Anchor",
-          "line": 2331,
+          "line": 2334,
           "declaringType": "ui_Dialog"
         },
         {
@@ -9680,7 +9695,7 @@
         },
         {
           "name": "Value",
-          "line": 2334,
+          "line": 2337,
           "declaringType": "ui_Dialog"
         },
         {
@@ -9755,17 +9770,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 2349,
+          "line": 2352,
           "declaringType": "ui_Dialog"
         },
         {
           "name": "CornerMode",
-          "line": 2350,
+          "line": 2353,
           "declaringType": "ui_Dialog"
         },
         {
           "name": "ChildCornerMode",
-          "line": 2351,
+          "line": 2354,
           "declaringType": "ui_Dialog"
         },
         {
@@ -9915,7 +9930,7 @@
         },
         {
           "name": "OverlayOpacity",
-          "line": 2381,
+          "line": 2384,
           "declaringType": "ui_Dialog"
         }
       ],
@@ -9925,7 +9940,7 @@
       "group": "",
       "name": "Tooltip",
       "className": "ui_Tooltip",
-      "line": 2383,
+      "line": 2386,
       "properties": [
         {
           "name": "Id",
@@ -9934,7 +9949,7 @@
         },
         {
           "name": "Anchor",
-          "line": 2391,
+          "line": 2394,
           "declaringType": "ui_Tooltip"
         },
         {
@@ -9949,7 +9964,7 @@
         },
         {
           "name": "Value",
-          "line": 2394,
+          "line": 2397,
           "declaringType": "ui_Tooltip"
         },
         {
@@ -10024,17 +10039,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 2409,
+          "line": 2412,
           "declaringType": "ui_Tooltip"
         },
         {
           "name": "CornerMode",
-          "line": 2410,
+          "line": 2413,
           "declaringType": "ui_Tooltip"
         },
         {
           "name": "ChildCornerMode",
-          "line": 2411,
+          "line": 2414,
           "declaringType": "ui_Tooltip"
         },
         {
@@ -10189,7 +10204,7 @@
       "group": "",
       "name": "ContextMenu",
       "className": "ui_ContextMenu",
-      "line": 2442,
+      "line": 2445,
       "properties": [
         {
           "name": "Id",
@@ -10198,7 +10213,7 @@
         },
         {
           "name": "Anchor",
-          "line": 2450,
+          "line": 2453,
           "declaringType": "ui_ContextMenu"
         },
         {
@@ -10213,7 +10228,7 @@
         },
         {
           "name": "Value",
-          "line": 2453,
+          "line": 2456,
           "declaringType": "ui_ContextMenu"
         },
         {
@@ -10288,17 +10303,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 2468,
+          "line": 2471,
           "declaringType": "ui_ContextMenu"
         },
         {
           "name": "CornerMode",
-          "line": 2469,
+          "line": 2472,
           "declaringType": "ui_ContextMenu"
         },
         {
           "name": "ChildCornerMode",
-          "line": 2470,
+          "line": 2473,
           "declaringType": "ui_ContextMenu"
         },
         {
@@ -10453,7 +10468,7 @@
       "group": "",
       "name": "Spinner",
       "className": "ui_Spinner",
-      "line": 2501,
+      "line": 2504,
       "properties": [
         {
           "name": "Id",
@@ -10472,7 +10487,7 @@
         },
         {
           "name": "Value",
-          "line": 2511,
+          "line": 2514,
           "declaringType": "ui_Spinner"
         },
         {
@@ -10687,7 +10702,7 @@
       "group": "",
       "name": "InfoBar",
       "className": "ui_InfoBar",
-      "line": 2554,
+      "line": 2557,
       "properties": [
         {
           "name": "Id",
@@ -10706,7 +10721,7 @@
         },
         {
           "name": "Text",
-          "line": 2564,
+          "line": 2567,
           "declaringType": "ui_InfoBar"
         },
         {
@@ -10916,7 +10931,7 @@
         },
         {
           "name": "Severity",
-          "line": 2606,
+          "line": 2609,
           "declaringType": "ui_InfoBar"
         }
       ],
@@ -10926,7 +10941,7 @@
       "group": "",
       "name": "TreeItem",
       "className": "ui_TreeItem",
-      "line": 2608,
+      "line": 2611,
       "properties": [
         {
           "name": "Id",
@@ -10945,27 +10960,27 @@
         },
         {
           "name": "Text",
-          "line": 2618,
-          "declaringType": "ui_TreeItem"
-        },
-        {
-          "name": "Command",
-          "line": 2619,
-          "declaringType": "ui_TreeItem"
-        },
-        {
-          "name": "CommandParameter",
-          "line": 2620,
-          "declaringType": "ui_TreeItem"
-        },
-        {
-          "name": "CommandMode",
           "line": 2621,
           "declaringType": "ui_TreeItem"
         },
         {
-          "name": "Value",
+          "name": "Command",
           "line": 2622,
+          "declaringType": "ui_TreeItem"
+        },
+        {
+          "name": "CommandParameter",
+          "line": 2623,
+          "declaringType": "ui_TreeItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 2624,
+          "declaringType": "ui_TreeItem"
+        },
+        {
+          "name": "Value",
+          "line": 2625,
           "declaringType": "ui_TreeItem"
         },
         {
@@ -10985,12 +11000,12 @@
         },
         {
           "name": "ItemsSource",
-          "line": 2626,
+          "line": 2629,
           "declaringType": "ui_TreeItem"
         },
         {
           "name": "ItemModel",
-          "line": 2627,
+          "line": 2630,
           "declaringType": "ui_TreeItem"
         },
         {
@@ -11050,17 +11065,17 @@
         },
         {
           "name": "CornerRadius",
-          "line": 2639,
+          "line": 2642,
           "declaringType": "ui_TreeItem"
         },
         {
           "name": "CornerMode",
-          "line": 2640,
+          "line": 2643,
           "declaringType": "ui_TreeItem"
         },
         {
           "name": "ChildCornerMode",
-          "line": 2641,
+          "line": 2644,
           "declaringType": "ui_TreeItem"
         },
         {
@@ -11210,7 +11225,7 @@
         },
         {
           "name": "IsExpanded",
-          "line": 2671,
+          "line": 2674,
           "declaringType": "ui_TreeItem"
         }
       ],
@@ -11220,7 +11235,7 @@
       "group": "",
       "name": "DockHost",
       "className": "ui_DockHost",
-      "line": 2673,
+      "line": 2676,
       "properties": [
         {
           "name": "Id",
@@ -11309,7 +11324,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2697,
+          "line": 2700,
           "declaringType": "ui_DockHost"
         },
         {
@@ -11464,7 +11479,7 @@
       "group": "",
       "name": "DockSplit",
       "className": "ui_DockSplit",
-      "line": 2728,
+      "line": 2731,
       "properties": [
         {
           "name": "Id",
@@ -11483,7 +11498,7 @@
         },
         {
           "name": "Value",
-          "line": 2738,
+          "line": 2741,
           "declaringType": "ui_DockSplit"
         },
         {
@@ -11548,12 +11563,12 @@
         },
         {
           "name": "Orientation",
-          "line": 2751,
+          "line": 2754,
           "declaringType": "ui_DockSplit"
         },
         {
           "name": "Ratio",
-          "line": 2752,
+          "line": 2755,
           "declaringType": "ui_DockSplit"
         },
         {
@@ -11568,7 +11583,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2755,
+          "line": 2758,
           "declaringType": "ui_DockSplit"
         },
         {
@@ -11723,7 +11738,7 @@
       "group": "",
       "name": "DockGroup",
       "className": "ui_DockGroup",
-      "line": 2786,
+      "line": 2789,
       "properties": [
         {
           "name": "Id",
@@ -11742,27 +11757,27 @@
         },
         {
           "name": "Command",
-          "line": 2796,
-          "declaringType": "ui_DockGroup"
-        },
-        {
-          "name": "CommandParameter",
-          "line": 2797,
-          "declaringType": "ui_DockGroup"
-        },
-        {
-          "name": "CommandMode",
-          "line": 2798,
-          "declaringType": "ui_DockGroup"
-        },
-        {
-          "name": "Value",
           "line": 2799,
           "declaringType": "ui_DockGroup"
         },
         {
-          "name": "SelectedIndex",
+          "name": "CommandParameter",
           "line": 2800,
+          "declaringType": "ui_DockGroup"
+        },
+        {
+          "name": "CommandMode",
+          "line": 2801,
+          "declaringType": "ui_DockGroup"
+        },
+        {
+          "name": "Value",
+          "line": 2802,
+          "declaringType": "ui_DockGroup"
+        },
+        {
+          "name": "SelectedIndex",
+          "line": 2803,
           "declaringType": "ui_DockGroup"
         },
         {
@@ -11837,7 +11852,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2815,
+          "line": 2818,
           "declaringType": "ui_DockGroup"
         },
         {
@@ -11992,7 +12007,7 @@
       "group": "",
       "name": "DockDocument",
       "className": "ui_DockDocument",
-      "line": 2846,
+      "line": 2849,
       "properties": [
         {
           "name": "Id",
@@ -12011,7 +12026,7 @@
         },
         {
           "name": "Text",
-          "line": 2856,
+          "line": 2859,
           "declaringType": "ui_DockDocument"
         },
         {
@@ -12076,27 +12091,27 @@
         },
         {
           "name": "Title",
-          "line": 2869,
-          "declaringType": "ui_DockDocument"
-        },
-        {
-          "name": "Icon",
-          "line": 2870,
-          "declaringType": "ui_DockDocument"
-        },
-        {
-          "name": "CanClose",
-          "line": 2871,
-          "declaringType": "ui_DockDocument"
-        },
-        {
-          "name": "CanFloat",
           "line": 2872,
           "declaringType": "ui_DockDocument"
         },
         {
-          "name": "CanAutoHide",
+          "name": "Icon",
           "line": 2873,
+          "declaringType": "ui_DockDocument"
+        },
+        {
+          "name": "CanClose",
+          "line": 2874,
+          "declaringType": "ui_DockDocument"
+        },
+        {
+          "name": "CanFloat",
+          "line": 2875,
+          "declaringType": "ui_DockDocument"
+        },
+        {
+          "name": "CanAutoHide",
+          "line": 2876,
           "declaringType": "ui_DockDocument"
         },
         {
@@ -12111,7 +12126,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2876,
+          "line": 2879,
           "declaringType": "ui_DockDocument"
         },
         {
@@ -12266,7 +12281,7 @@
       "group": "",
       "name": "DockTool",
       "className": "ui_DockTool",
-      "line": 2907,
+      "line": 2910,
       "properties": [
         {
           "name": "Id",
@@ -12285,7 +12300,7 @@
         },
         {
           "name": "Text",
-          "line": 2917,
+          "line": 2920,
           "declaringType": "ui_DockTool"
         },
         {
@@ -12350,27 +12365,27 @@
         },
         {
           "name": "Title",
-          "line": 2930,
-          "declaringType": "ui_DockTool"
-        },
-        {
-          "name": "Icon",
-          "line": 2931,
-          "declaringType": "ui_DockTool"
-        },
-        {
-          "name": "CanClose",
-          "line": 2932,
-          "declaringType": "ui_DockTool"
-        },
-        {
-          "name": "CanFloat",
           "line": 2933,
           "declaringType": "ui_DockTool"
         },
         {
-          "name": "CanAutoHide",
+          "name": "Icon",
           "line": 2934,
+          "declaringType": "ui_DockTool"
+        },
+        {
+          "name": "CanClose",
+          "line": 2935,
+          "declaringType": "ui_DockTool"
+        },
+        {
+          "name": "CanFloat",
+          "line": 2936,
+          "declaringType": "ui_DockTool"
+        },
+        {
+          "name": "CanAutoHide",
+          "line": 2937,
           "declaringType": "ui_DockTool"
         },
         {
@@ -12385,7 +12400,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 2937,
+          "line": 2940,
           "declaringType": "ui_DockTool"
         },
         {
@@ -12540,7 +12555,7 @@
       "group": "",
       "name": "DocumentView",
       "className": "ui_DocumentView",
-      "line": 2968,
+      "line": 2971,
       "properties": [
         {
           "name": "Id",
@@ -12559,22 +12574,22 @@
         },
         {
           "name": "Text",
-          "line": 2978,
+          "line": 2981,
           "declaringType": "ui_DocumentView"
         },
         {
           "name": "Command",
-          "line": 2979,
+          "line": 2982,
           "declaringType": "ui_DocumentView"
         },
         {
           "name": "CommandParameter",
-          "line": 2980,
+          "line": 2983,
           "declaringType": "ui_DocumentView"
         },
         {
           "name": "CommandMode",
-          "line": 2981,
+          "line": 2984,
           "declaringType": "ui_DocumentView"
         },
         {
@@ -12789,7 +12804,7 @@
       "group": "",
       "name": "Border",
       "className": "ui_Border",
-      "line": 3024,
+      "line": 3027,
       "properties": [
         {
           "name": "Id",
@@ -12878,32 +12893,32 @@
         },
         {
           "name": "Background",
-          "line": 3048,
-          "declaringType": "ui_Border"
-        },
-        {
-          "name": "BorderBrush",
-          "line": 3049,
-          "declaringType": "ui_Border"
-        },
-        {
-          "name": "BorderThickness",
-          "line": 3050,
-          "declaringType": "ui_Border"
-        },
-        {
-          "name": "CornerRadius",
           "line": 3051,
           "declaringType": "ui_Border"
         },
         {
-          "name": "CornerMode",
+          "name": "BorderBrush",
           "line": 3052,
           "declaringType": "ui_Border"
         },
         {
-          "name": "ChildCornerMode",
+          "name": "BorderThickness",
           "line": 3053,
+          "declaringType": "ui_Border"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 3054,
+          "declaringType": "ui_Border"
+        },
+        {
+          "name": "CornerMode",
+          "line": 3055,
+          "declaringType": "ui_Border"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 3056,
           "declaringType": "ui_Border"
         },
         {
@@ -13058,7 +13073,7 @@
       "group": "",
       "name": "Run",
       "className": "ui_Run",
-      "line": 3084,
+      "line": 3087,
       "properties": [
         {
           "name": "Id",
@@ -13077,7 +13092,7 @@
         },
         {
           "name": "Text",
-          "line": 3094,
+          "line": 3097,
           "declaringType": "ui_Run"
         },
         {
@@ -13292,7 +13307,7 @@
       "group": "",
       "name": "Span",
       "className": "ui_Span",
-      "line": 3137,
+      "line": 3140,
       "properties": [
         {
           "name": "Id",
@@ -13311,7 +13326,7 @@
         },
         {
           "name": "Text",
-          "line": 3147,
+          "line": 3150,
           "declaringType": "ui_Span"
         },
         {
@@ -13526,7 +13541,7 @@
       "group": "",
       "name": "Canvas",
       "className": "ui_Canvas",
-      "line": 3190,
+      "line": 3193,
       "properties": [
         {
           "name": "Id",
@@ -13615,7 +13630,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3214,
+          "line": 3217,
           "declaringType": "ui_Canvas"
         },
         {
@@ -13770,7 +13785,7 @@
       "group": "",
       "name": "ContentControl",
       "className": "ui_ContentControl",
-      "line": 3245,
+      "line": 3248,
       "properties": [
         {
           "name": "Id",
@@ -13789,12 +13804,12 @@
         },
         {
           "name": "Text",
-          "line": 3255,
+          "line": 3258,
           "declaringType": "ui_ContentControl"
         },
         {
           "name": "Content",
-          "line": 3256,
+          "line": 3259,
           "declaringType": "ui_ContentControl"
         },
         {
@@ -13814,7 +13829,7 @@
         },
         {
           "name": "Template",
-          "line": 3260,
+          "line": 3263,
           "declaringType": "ui_ContentControl"
         },
         {
@@ -13874,7 +13889,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3272,
+          "line": 3275,
           "declaringType": "ui_ContentControl"
         },
         {
@@ -14029,7 +14044,7 @@
       "group": "",
       "name": "ContentPresenter",
       "className": "ui_ContentPresenter",
-      "line": 3303,
+      "line": 3306,
       "properties": [
         {
           "name": "Id",
@@ -14048,12 +14063,12 @@
         },
         {
           "name": "Text",
-          "line": 3313,
+          "line": 3316,
           "declaringType": "ui_ContentPresenter"
         },
         {
           "name": "Content",
-          "line": 3314,
+          "line": 3317,
           "declaringType": "ui_ContentPresenter"
         },
         {
@@ -14128,7 +14143,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3329,
+          "line": 3332,
           "declaringType": "ui_ContentPresenter"
         },
         {
@@ -14283,7 +14298,7 @@
       "group": "",
       "name": "Viewbox",
       "className": "ui_Viewbox",
-      "line": 3360,
+      "line": 3363,
       "properties": [
         {
           "name": "Id",
@@ -14372,7 +14387,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3384,
+          "line": 3387,
           "declaringType": "ui_Viewbox"
         },
         {
@@ -14522,7 +14537,7 @@
         },
         {
           "name": "Stretch",
-          "line": 3414,
+          "line": 3417,
           "declaringType": "ui_Viewbox"
         }
       ],
@@ -14532,7 +14547,7 @@
       "group": "",
       "name": "Rectangle",
       "className": "ui_Rectangle",
-      "line": 3416,
+      "line": 3419,
       "properties": [
         {
           "name": "Id",
@@ -14756,17 +14771,17 @@
         },
         {
           "name": "Fill",
-          "line": 3467,
+          "line": 3470,
           "declaringType": "ui_Rectangle"
         },
         {
           "name": "Stroke",
-          "line": 3468,
+          "line": 3471,
           "declaringType": "ui_Rectangle"
         },
         {
           "name": "StrokeThickness",
-          "line": 3469,
+          "line": 3472,
           "declaringType": "ui_Rectangle"
         }
       ],
@@ -14776,7 +14791,7 @@
       "group": "",
       "name": "Ellipse",
       "className": "ui_Ellipse",
-      "line": 3471,
+      "line": 3474,
       "properties": [
         {
           "name": "Id",
@@ -15000,17 +15015,17 @@
         },
         {
           "name": "Fill",
-          "line": 3522,
+          "line": 3525,
           "declaringType": "ui_Ellipse"
         },
         {
           "name": "Stroke",
-          "line": 3523,
+          "line": 3526,
           "declaringType": "ui_Ellipse"
         },
         {
           "name": "StrokeThickness",
-          "line": 3524,
+          "line": 3527,
           "declaringType": "ui_Ellipse"
         }
       ],
@@ -15020,7 +15035,7 @@
       "group": "",
       "name": "Line",
       "className": "ui_Line",
-      "line": 3526,
+      "line": 3529,
       "properties": [
         {
           "name": "Id",
@@ -15244,32 +15259,32 @@
         },
         {
           "name": "Stroke",
-          "line": 3577,
-          "declaringType": "ui_Line"
-        },
-        {
-          "name": "StrokeThickness",
-          "line": 3578,
-          "declaringType": "ui_Line"
-        },
-        {
-          "name": "X1",
-          "line": 3579,
-          "declaringType": "ui_Line"
-        },
-        {
-          "name": "Y1",
           "line": 3580,
           "declaringType": "ui_Line"
         },
         {
-          "name": "X2",
+          "name": "StrokeThickness",
           "line": 3581,
           "declaringType": "ui_Line"
         },
         {
-          "name": "Y2",
+          "name": "X1",
           "line": 3582,
+          "declaringType": "ui_Line"
+        },
+        {
+          "name": "Y1",
+          "line": 3583,
+          "declaringType": "ui_Line"
+        },
+        {
+          "name": "X2",
+          "line": 3584,
+          "declaringType": "ui_Line"
+        },
+        {
+          "name": "Y2",
+          "line": 3585,
           "declaringType": "ui_Line"
         }
       ],
@@ -15279,7 +15294,7 @@
       "group": "",
       "name": "Path",
       "className": "ui_Path",
-      "line": 3584,
+      "line": 3587,
       "properties": [
         {
           "name": "Id",
@@ -15503,22 +15518,22 @@
         },
         {
           "name": "Fill",
-          "line": 3635,
+          "line": 3638,
           "declaringType": "ui_Path"
         },
         {
           "name": "Stroke",
-          "line": 3636,
+          "line": 3639,
           "declaringType": "ui_Path"
         },
         {
           "name": "StrokeThickness",
-          "line": 3637,
+          "line": 3640,
           "declaringType": "ui_Path"
         },
         {
           "name": "Data",
-          "line": 3638,
+          "line": 3641,
           "declaringType": "ui_Path"
         }
       ],
@@ -15528,7 +15543,7 @@
       "group": "",
       "name": "Expander",
       "className": "ui_Expander",
-      "line": 3640,
+      "line": 3643,
       "properties": [
         {
           "name": "Id",
@@ -15547,27 +15562,27 @@
         },
         {
           "name": "Text",
-          "line": 3650,
-          "declaringType": "ui_Expander"
-        },
-        {
-          "name": "Content",
-          "line": 3651,
-          "declaringType": "ui_Expander"
-        },
-        {
-          "name": "Command",
-          "line": 3652,
-          "declaringType": "ui_Expander"
-        },
-        {
-          "name": "CommandParameter",
           "line": 3653,
           "declaringType": "ui_Expander"
         },
         {
-          "name": "CommandMode",
+          "name": "Content",
           "line": 3654,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "Command",
+          "line": 3655,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "CommandParameter",
+          "line": 3656,
+          "declaringType": "ui_Expander"
+        },
+        {
+          "name": "CommandMode",
+          "line": 3657,
           "declaringType": "ui_Expander"
         },
         {
@@ -15587,7 +15602,7 @@
         },
         {
           "name": "Template",
-          "line": 3658,
+          "line": 3661,
           "declaringType": "ui_Expander"
         },
         {
@@ -15647,7 +15662,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3670,
+          "line": 3673,
           "declaringType": "ui_Expander"
         },
         {
@@ -15797,17 +15812,17 @@
         },
         {
           "name": "Header",
-          "line": 3700,
+          "line": 3703,
           "declaringType": "ui_Expander"
         },
         {
           "name": "IsExpanded",
-          "line": 3701,
+          "line": 3704,
           "declaringType": "ui_Expander"
         },
         {
           "name": "ExpandDirection",
-          "line": 3702,
+          "line": 3705,
           "declaringType": "ui_Expander"
         }
       ],
@@ -15817,7 +15832,7 @@
       "group": "",
       "name": "CommandBar",
       "className": "ui_CommandBar",
-      "line": 3704,
+      "line": 3707,
       "properties": [
         {
           "name": "Id",
@@ -15836,7 +15851,7 @@
         },
         {
           "name": "Text",
-          "line": 3714,
+          "line": 3717,
           "declaringType": "ui_CommandBar"
         },
         {
@@ -15901,12 +15916,12 @@
         },
         {
           "name": "AccessibleName",
-          "line": 3727,
+          "line": 3730,
           "declaringType": "ui_CommandBar"
         },
         {
           "name": "IsEqualWidth",
-          "line": 3728,
+          "line": 3731,
           "declaringType": "ui_CommandBar"
         },
         {
@@ -15921,7 +15936,7 @@
         },
         {
           "name": "ChildCornerMode",
-          "line": 3731,
+          "line": 3734,
           "declaringType": "ui_CommandBar"
         },
         {
@@ -16073,39 +16088,876 @@
       "baseType": "ui_LayoutElement"
     },
     {
+      "group": "",
+      "name": "ComboBoxItem",
+      "className": "ui_ComboBoxItem",
+      "line": 3765,
+      "properties": [
+        {
+          "name": "Id",
+          "line": 24,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsEnabled",
+          "line": 25,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "DataContext",
+          "line": 23,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Text",
+          "line": 3775,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "Content",
+          "line": 3776,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "Command",
+          "line": 3777,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "CommandParameter",
+          "line": 3778,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 3779,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "Style",
+          "line": 22,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Template",
+          "line": 3781,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "Height",
+          "line": 48,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Width",
+          "line": 49,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxWidth",
+          "line": 51,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxHeight",
+          "line": 53,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Margin",
+          "line": 54,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "HorizontalAlignment",
+          "line": 55,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "VerticalAlignment",
+          "line": 56,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Weight",
+          "line": 57,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Dock",
+          "line": 58,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinWidth",
+          "line": 50,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinHeight",
+          "line": 52,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 3793,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 3794,
+          "declaringType": "ui_ComboBoxItem"
+        },
+        {
+          "name": "Visibility",
+          "line": 26,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LayoutTransform",
+          "line": 27,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransform",
+          "line": 28,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransformOrigin",
+          "line": 29,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Opacity",
+          "line": 30,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TabIndex",
+          "line": 32,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsFocusScope",
+          "line": 31,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsTabStop",
+          "line": 33,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ClipToBounds",
+          "line": 34,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsHitTestVisible",
+          "line": 35,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontFamily",
+          "line": 36,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontSize",
+          "line": 37,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontWeight",
+          "line": 38,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStyle",
+          "line": 39,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStretch",
+          "line": 40,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Foreground",
+          "line": 41,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextAlignment",
+          "line": 42,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextWrapping",
+          "line": 43,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextTrimming",
+          "line": 44,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LineHeight",
+          "line": 45,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextDecorations",
+          "line": 46,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FlowDirection",
+          "line": 47,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Row",
+          "line": 59,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Column",
+          "line": 60,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.RowSpan",
+          "line": 61,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.ColumnSpan",
+          "line": 62,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Panel.ZIndex",
+          "line": 63,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Left",
+          "line": 64,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Top",
+          "line": 65,
+          "declaringType": "ui_VisualElement"
+        }
+      ],
+      "baseType": "ui_VisualElement"
+    },
+    {
+      "group": "",
+      "name": "ListViewItem",
+      "className": "ui_ListViewItem",
+      "line": 3825,
+      "properties": [
+        {
+          "name": "Id",
+          "line": 24,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsEnabled",
+          "line": 25,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "DataContext",
+          "line": 23,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Text",
+          "line": 3835,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "Content",
+          "line": 3836,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "Command",
+          "line": 3837,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "CommandParameter",
+          "line": 3838,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 3839,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "Style",
+          "line": 22,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Template",
+          "line": 3841,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "Height",
+          "line": 48,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Width",
+          "line": 49,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxWidth",
+          "line": 51,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxHeight",
+          "line": 53,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Margin",
+          "line": 54,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "HorizontalAlignment",
+          "line": 55,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "VerticalAlignment",
+          "line": 56,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Weight",
+          "line": 57,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Dock",
+          "line": 58,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinWidth",
+          "line": 50,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinHeight",
+          "line": 52,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 3853,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 3854,
+          "declaringType": "ui_ListViewItem"
+        },
+        {
+          "name": "Visibility",
+          "line": 26,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LayoutTransform",
+          "line": 27,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransform",
+          "line": 28,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransformOrigin",
+          "line": 29,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Opacity",
+          "line": 30,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TabIndex",
+          "line": 32,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsFocusScope",
+          "line": 31,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsTabStop",
+          "line": 33,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ClipToBounds",
+          "line": 34,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsHitTestVisible",
+          "line": 35,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontFamily",
+          "line": 36,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontSize",
+          "line": 37,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontWeight",
+          "line": 38,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStyle",
+          "line": 39,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStretch",
+          "line": 40,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Foreground",
+          "line": 41,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextAlignment",
+          "line": 42,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextWrapping",
+          "line": 43,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextTrimming",
+          "line": 44,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LineHeight",
+          "line": 45,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextDecorations",
+          "line": 46,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FlowDirection",
+          "line": 47,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Row",
+          "line": 59,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Column",
+          "line": 60,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.RowSpan",
+          "line": 61,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.ColumnSpan",
+          "line": 62,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Panel.ZIndex",
+          "line": 63,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Left",
+          "line": 64,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Top",
+          "line": 65,
+          "declaringType": "ui_VisualElement"
+        }
+      ],
+      "baseType": "ui_VisualElement"
+    },
+    {
+      "group": "",
+      "name": "TreeViewItem",
+      "className": "ui_TreeViewItem",
+      "line": 3885,
+      "properties": [
+        {
+          "name": "Id",
+          "line": 24,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsEnabled",
+          "line": 25,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "DataContext",
+          "line": 23,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Text",
+          "line": 3895,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Content",
+          "line": 3896,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Command",
+          "line": 3897,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "CommandParameter",
+          "line": 3898,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "CommandMode",
+          "line": 3899,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Value",
+          "line": 3900,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Spacing",
+          "line": 68,
+          "declaringType": "ui_LayoutElement"
+        },
+        {
+          "name": "Padding",
+          "line": 69,
+          "declaringType": "ui_LayoutElement"
+        },
+        {
+          "name": "Style",
+          "line": 22,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ItemsSource",
+          "line": 3904,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "ItemModel",
+          "line": 3905,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Height",
+          "line": 48,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Width",
+          "line": 49,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxWidth",
+          "line": 51,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MaxHeight",
+          "line": 53,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Margin",
+          "line": 54,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "HorizontalAlignment",
+          "line": 55,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "VerticalAlignment",
+          "line": 56,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Weight",
+          "line": 57,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Dock",
+          "line": 58,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinWidth",
+          "line": 50,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "MinHeight",
+          "line": 52,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "CornerRadius",
+          "line": 3917,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "CornerMode",
+          "line": 3918,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "ChildCornerMode",
+          "line": 3919,
+          "declaringType": "ui_TreeViewItem"
+        },
+        {
+          "name": "Visibility",
+          "line": 26,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LayoutTransform",
+          "line": 27,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransform",
+          "line": 28,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "RenderTransformOrigin",
+          "line": 29,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Opacity",
+          "line": 30,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TabIndex",
+          "line": 32,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsFocusScope",
+          "line": 31,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsTabStop",
+          "line": 33,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "ClipToBounds",
+          "line": 34,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsHitTestVisible",
+          "line": 35,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontFamily",
+          "line": 36,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontSize",
+          "line": 37,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontWeight",
+          "line": 38,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStyle",
+          "line": 39,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FontStretch",
+          "line": 40,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Foreground",
+          "line": 41,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextAlignment",
+          "line": 42,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextWrapping",
+          "line": 43,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextTrimming",
+          "line": 44,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "LineHeight",
+          "line": 45,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "TextDecorations",
+          "line": 46,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "FlowDirection",
+          "line": 47,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Row",
+          "line": 59,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.Column",
+          "line": 60,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.RowSpan",
+          "line": 61,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Grid.ColumnSpan",
+          "line": 62,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Panel.ZIndex",
+          "line": 63,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Left",
+          "line": 64,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "Canvas.Top",
+          "line": 65,
+          "declaringType": "ui_VisualElement"
+        },
+        {
+          "name": "IsExpanded",
+          "line": 3949,
+          "declaringType": "ui_TreeViewItem"
+        }
+      ],
+      "baseType": "ui_LayoutElement"
+    },
+    {
       "group": "Document",
       "name": "Window",
       "className": "ui_DocumentWindow",
-      "line": 3762,
+      "line": 3951,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3763,
+          "line": 3952,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Model",
-          "line": 3764,
+          "line": 3953,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Title",
-          "line": 3765,
+          "line": 3954,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "CornerMode",
-          "line": 3766,
+          "line": 3955,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Width",
-          "line": 3767,
+          "line": 3956,
           "declaringType": "ui_DocumentWindow"
         },
         {
           "name": "Height",
-          "line": 3768,
+          "line": 3957,
           "declaringType": "ui_DocumentWindow"
         }
       ]
@@ -16114,31 +16966,31 @@
       "group": "Document",
       "name": "UserControl",
       "className": "ui_DocumentUserControl",
-      "line": 3770,
+      "line": 3959,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3771,
+          "line": 3960,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Class",
-          "line": 3772,
+          "line": 3961,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Namespace",
-          "line": 3773,
+          "line": 3962,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "Model",
-          "line": 3774,
+          "line": 3963,
           "declaringType": "ui_DocumentUserControl"
         },
         {
           "name": "TargetType",
-          "line": 3775,
+          "line": 3964,
           "declaringType": "ui_DocumentUserControl"
         }
       ]
@@ -16147,31 +16999,31 @@
       "group": "Document",
       "name": "ControlTemplate",
       "className": "ui_DocumentControlTemplate",
-      "line": 3777,
+      "line": 3966,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3778,
+          "line": 3967,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Class",
-          "line": 3779,
+          "line": 3968,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Namespace",
-          "line": 3780,
+          "line": 3969,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "Model",
-          "line": 3781,
+          "line": 3970,
           "declaringType": "ui_DocumentControlTemplate"
         },
         {
           "name": "TargetType",
-          "line": 3782,
+          "line": 3971,
           "declaringType": "ui_DocumentControlTemplate"
         }
       ]
@@ -16180,36 +17032,36 @@
       "group": "Document",
       "name": "Theme",
       "className": "ui_DocumentTheme",
-      "line": 3784,
+      "line": 3973,
       "properties": [
         {
           "name": "xmlns",
-          "line": 3785,
+          "line": 3974,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Version",
-          "line": 3786,
+          "line": 3975,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Base",
-          "line": 3787,
+          "line": 3976,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Dark",
-          "line": 3788,
+          "line": 3977,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Compact",
-          "line": 3789,
+          "line": 3978,
           "declaringType": "ui_DocumentTheme"
         },
         {
           "name": "Skin",
-          "line": 3790,
+          "line": 3979,
           "declaringType": "ui_DocumentTheme"
         }
       ]
@@ -16218,16 +17070,16 @@
       "group": "Document",
       "name": "Resource",
       "className": "ui_DocumentResource",
-      "line": 3792,
+      "line": 3981,
       "properties": [
         {
           "name": "Key",
-          "line": 3793,
+          "line": 3982,
           "declaringType": "ui_DocumentResource"
         },
         {
           "name": "Value",
-          "line": 3794,
+          "line": 3983,
           "declaringType": "ui_DocumentResource"
         }
       ]
@@ -16236,16 +17088,16 @@
       "group": "Document",
       "name": "DockTemplate",
       "className": "ui_DocumentDockTemplate",
-      "line": 3796,
+      "line": 3985,
       "properties": [
         {
           "name": "Part",
-          "line": 3797,
+          "line": 3986,
           "declaringType": "ui_DocumentDockTemplate"
         },
         {
           "name": "State",
-          "line": 3798,
+          "line": 3987,
           "declaringType": "ui_DocumentDockTemplate"
         }
       ]
@@ -16254,56 +17106,56 @@
       "group": "Theme",
       "name": "Fill",
       "className": "ui_ThemeFill",
-      "line": 3800,
+      "line": 3989,
       "properties": [
         {
           "name": "Background",
-          "line": 3801,
+          "line": 3990,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Foreground",
-          "line": 3802,
+          "line": 3991,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Text",
-          "line": 3803,
+          "line": 3992,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Role",
-          "line": 3804,
+          "line": 3993,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Orientation",
-          "line": 3805,
+          "line": 3994,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Radius",
-          "line": 3806,
+          "line": 3995,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Thickness",
-          "line": 3807,
+          "line": 3996,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Width",
-          "line": 3808,
+          "line": 3997,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Height",
-          "line": 3809,
+          "line": 3998,
           "declaringType": "ui_ThemeFill"
         },
         {
           "name": "Padding",
-          "line": 3810,
+          "line": 3999,
           "declaringType": "ui_ThemeFill"
         }
       ]
@@ -16312,56 +17164,56 @@
       "group": "Theme",
       "name": "Border",
       "className": "ui_ThemeBorder",
-      "line": 3812,
+      "line": 4001,
       "properties": [
         {
           "name": "Background",
-          "line": 3813,
+          "line": 4002,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Foreground",
-          "line": 3814,
+          "line": 4003,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Text",
-          "line": 3815,
+          "line": 4004,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Role",
-          "line": 3816,
+          "line": 4005,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Orientation",
-          "line": 3817,
+          "line": 4006,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Radius",
-          "line": 3818,
+          "line": 4007,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Thickness",
-          "line": 3819,
+          "line": 4008,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Width",
-          "line": 3820,
+          "line": 4009,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Height",
-          "line": 3821,
+          "line": 4010,
           "declaringType": "ui_ThemeBorder"
         },
         {
           "name": "Padding",
-          "line": 3822,
+          "line": 4011,
           "declaringType": "ui_ThemeBorder"
         }
       ]
@@ -16370,56 +17222,56 @@
       "group": "Theme",
       "name": "Text",
       "className": "ui_ThemeText",
-      "line": 3824,
+      "line": 4013,
       "properties": [
         {
           "name": "Background",
-          "line": 3825,
+          "line": 4014,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Foreground",
-          "line": 3826,
+          "line": 4015,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Text",
-          "line": 3827,
+          "line": 4016,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Role",
-          "line": 3828,
+          "line": 4017,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Orientation",
-          "line": 3829,
+          "line": 4018,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Radius",
-          "line": 3830,
+          "line": 4019,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Thickness",
-          "line": 3831,
+          "line": 4020,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Width",
-          "line": 3832,
+          "line": 4021,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Height",
-          "line": 3833,
+          "line": 4022,
           "declaringType": "ui_ThemeText"
         },
         {
           "name": "Padding",
-          "line": 3834,
+          "line": 4023,
           "declaringType": "ui_ThemeText"
         }
       ]
@@ -16428,56 +17280,56 @@
       "group": "Theme",
       "name": "Button",
       "className": "ui_ThemeButton",
-      "line": 3836,
+      "line": 4025,
       "properties": [
         {
           "name": "Background",
-          "line": 3837,
+          "line": 4026,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Foreground",
-          "line": 3838,
+          "line": 4027,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Text",
-          "line": 3839,
+          "line": 4028,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Role",
-          "line": 3840,
+          "line": 4029,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Orientation",
-          "line": 3841,
+          "line": 4030,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Radius",
-          "line": 3842,
+          "line": 4031,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Thickness",
-          "line": 3843,
+          "line": 4032,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Width",
-          "line": 3844,
+          "line": 4033,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Height",
-          "line": 3845,
+          "line": 4034,
           "declaringType": "ui_ThemeButton"
         },
         {
           "name": "Padding",
-          "line": 3846,
+          "line": 4035,
           "declaringType": "ui_ThemeButton"
         }
       ]
@@ -16486,56 +17338,56 @@
       "group": "Theme",
       "name": "Stack",
       "className": "ui_ThemeStack",
-      "line": 3848,
+      "line": 4037,
       "properties": [
         {
           "name": "Background",
-          "line": 3849,
+          "line": 4038,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Foreground",
-          "line": 3850,
+          "line": 4039,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Text",
-          "line": 3851,
+          "line": 4040,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Role",
-          "line": 3852,
+          "line": 4041,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Orientation",
-          "line": 3853,
+          "line": 4042,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Radius",
-          "line": 3854,
+          "line": 4043,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Thickness",
-          "line": 3855,
+          "line": 4044,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Width",
-          "line": 3856,
+          "line": 4045,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Height",
-          "line": 3857,
+          "line": 4046,
           "declaringType": "ui_ThemeStack"
         },
         {
           "name": "Padding",
-          "line": 3858,
+          "line": 4047,
           "declaringType": "ui_ThemeStack"
         }
       ]

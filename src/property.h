@@ -67,7 +67,8 @@ inline ui_property canonical(ui_property property) {
 inline std::string_view canonical_name(ui_node_kind kind, std::string_view name) {
     if (name == "IsChecked" && (kind == UI_CHECK_BOX || kind == UI_TOGGLE_BUTTON ||
         kind == UI_RADIO_BUTTON || kind == UI_SWITCH)) return "Value";
-    if (name == "IsExpanded" && kind == UI_TREE_ITEM) return "Value";
+    if (name == "Content" && (kind == UI_COMBO_BOX_ITEM || kind == UI_LIST_VIEW_ITEM || kind == UI_TREE_VIEW_ITEM)) return "Text";
+    if (name == "IsExpanded" && (kind == UI_TREE_ITEM || kind == UI_TREE_VIEW_ITEM)) return "Value";
     if (name == "SelectedIndex" && (kind == UI_COMBO_BOX || kind == UI_LIST_VIEW ||
         kind == UI_TAB_VIEW || kind == UI_NAVIGATION_VIEW || kind == UI_DOCK_GROUP)) return "Value";
     return name;

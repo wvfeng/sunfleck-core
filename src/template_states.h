@@ -37,11 +37,12 @@ inline bool host_property(ui_property property) {
 }
 
 inline bool supports(ui_node_kind kind, State state) {
+    kind = implementation_kind(kind);
     switch (state) {
     case State::Pressed: return is_interactive(kind);
     case State::Checked: return devtools::boolean_target(kind);
-    case State::Expanded: return kind == UI_EXPANDER || kind == UI_COMBO_BOX;
-    case State::Selected: return is_list_item_or_row(kind);
+    case State::Expanded: return kind == UI_EXPANDER || kind == UI_COMBO_BOX || kind == UI_TREE_ITEM;
+    case State::Selected: return is_list_item_or_row(kind) || kind == UI_TREE_ITEM;
     case State::Editing: return false;
     default: return true;
     }

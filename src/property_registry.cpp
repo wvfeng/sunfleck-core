@@ -22,7 +22,7 @@ using components::ExtendedProperty;
 
 Key owner_of(const ui_node& node) {
     if (node.component) return node.component->type->key;
-    const auto* name = devtools::control_name(node.kind);
+    const auto* name = devtools::control_name(node.public_kind());
     return {"urn:sunfleck:v1", name ? name : ""};
 }
 
@@ -188,7 +188,7 @@ ui_result ui_node_resolve_property(ui_node* node, const char* name, ui_property_
         }
     }
     ui_property builtin;
-    if (properties::find(properties::canonical_name(node->kind, name), builtin)) {
+    if (properties::find(properties::canonical_name(node->public_kind(), name), builtin)) {
         Target target;
         const auto id = ui_property_id(builtin) + 1;
         if (resolve(node, id, target) == UI_OK) { *property = id; return UI_OK; }

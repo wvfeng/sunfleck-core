@@ -284,6 +284,7 @@ public:
     using Selector::Selector;
     explicit ComboBox(App& app) : Selector(app.createNode(static_cast<ui_node_kind>(16))) {}
     inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
@@ -444,6 +445,7 @@ class TreeView : public ItemsControlBase {
 public:
     using ItemsControlBase::ItemsControlBase;
     explicit TreeView(App& app) : ItemsControlBase(app.createNode(static_cast<ui_node_kind>(37))) {}
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
 };
 
@@ -451,6 +453,7 @@ class DataGrid : public ItemsControlBase {
 public:
     using ItemsControlBase::ItemsControlBase;
     explicit DataGrid(App& app) : ItemsControlBase(app.createNode(static_cast<ui_node_kind>(38))) {}
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> SelectionModeProperty{"SelectionMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> SelectionUnitProperty{"SelectionUnit", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_model *> SelectedItemProperty{"SelectedItem", "model", true, true, UI_PROPERTY_SELECTED_ITEM, UI_BIND_TWO_WAY};
@@ -739,6 +742,52 @@ public:
     inline static constexpr ElementProperty<std::string> AccessibleNameProperty{"AccessibleName", "string", true, false, UI_PROPERTY_ACCESSIBLE_NAME, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<bool> IsEqualWidthProperty{"IsEqualWidth", "bool", true, false, UI_PROPERTY_IS_EQUAL_WIDTH, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+};
+
+class ComboBoxItem : public VisualElement {
+public:
+    using VisualElement::VisualElement;
+    explicit ComboBoxItem(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(68))) {}
+    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_binding_value> CommandParameterProperty{"CommandParameter", "object", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+};
+
+class ListViewItem : public VisualElement {
+public:
+    using VisualElement::VisualElement;
+    explicit ListViewItem(App& app) : VisualElement(app.createNode(static_cast<ui_node_kind>(69))) {}
+    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_binding_value> CommandParameterProperty{"CommandParameter", "object", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> TemplateProperty{"Template", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+};
+
+class TreeViewItem : public LayoutElement {
+public:
+    using LayoutElement::LayoutElement;
+    explicit TreeViewItem(App& app) : LayoutElement(app.createNode(static_cast<ui_node_kind>(70))) {}
+    inline static constexpr ElementProperty<std::string> TextProperty{"Text", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ContentProperty{"Content", "string", true, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_command *> CommandProperty{"Command", "command", true, false, UI_PROPERTY_COMMAND, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_binding_value> CommandParameterProperty{"CommandParameter", "object", true, false, UI_PROPERTY_COMMAND_PARAMETER, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> CommandModeProperty{"CommandMode", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<int> ValueProperty{"Value", "integer", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
+    inline static constexpr ElementProperty<ui_model *> ItemsSourceProperty{"ItemsSource", "model", true, false, UI_PROPERTY_ITEMS_SOURCE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<std::string> ItemModelProperty{"ItemModel", "string", false, false, UI_PROPERTY_TEXT, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_radius> CornerRadiusProperty{"CornerRadius", "cornerRadius", true, false, UI_PROPERTY_CORNER_RADIUS, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> CornerModeProperty{"CornerMode", "cornerMode", true, false, UI_PROPERTY_CORNER_MODE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<ui_corner_mode> ChildCornerModeProperty{"ChildCornerMode", "cornerMode", true, false, UI_PROPERTY_CHILD_CORNER_MODE, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsExpandedProperty{"IsExpanded", "bool", true, true, UI_PROPERTY_VALUE, UI_BIND_TWO_WAY};
 };
 
 class DocumentWindow : public Element {

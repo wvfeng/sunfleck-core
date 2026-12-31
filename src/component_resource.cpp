@@ -356,6 +356,9 @@ struct Reader {
                      const auto field = std::string_view(property.first).substr(split+1);
                      if (field=="Key") return !fleck::valid_binding_name(property.second);
                      const auto kind = item_container_kind(n.kind);
+                     if (field == ".TemplateName" || field == ".TemplateNamespace")
+                         return implementation_kind(kind) == kind || property.second.empty() ||
+                             (field == ".TemplateName" && !fleck::valid_binding_name(property.second));
                      ui_property target;
                      BindingValue parsed;
                      if (field.starts_with(".DynamicStyle."))

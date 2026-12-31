@@ -37,7 +37,8 @@ public enum NodeKind
     ListItem, TabView, TabItem, WrapPanel = 24, DockPanel, SplitView, Label, Icon,
     ToggleButton = 31, Hyperlink, SpinBox, PasswordBox, TreeView = 37,
     DataGrid, MenuBar, ToolBar, NavigationView, Dialog, Tooltip, ContextMenu, Spinner, InfoBar, TreeItem,
-    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path, Expander, DataGridRow, CommandBar
+    DockHost, DockSplit, DockGroup, DockDocument, DockTool, DocumentView, Border, Run, Span, Canvas, ContentControl, ContentPresenter, Viewbox, Rectangle, Ellipse, Line, Path, Expander, DataGridRow, CommandBar,
+    ComboBoxItem, ListViewItem, TreeViewItem
 }
 
 public class SunfleckException(Result result, string? message = null)

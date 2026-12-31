@@ -919,6 +919,15 @@ struct Painter {
         if (node.kind == UI_BORDER) return (node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front())) +
             2 * scaled(node.padding) + border_inset(node, 0) + border_inset(node, 2);
         if (is_button(node.kind)) return button_width(node);
+        if (node.kind == UI_TREE_ITEM && node.tree_header) {
+            double width = scaled(28);
+            if (node.tree_header->visibility != UI_COLLAPSED) width += measure_width(*node.tree_header);
+            if (node.expanded) {
+                for (const auto* child : node.layout_children)
+                    if (child != node.tree_header) width = std::max(width, scaled(24) + measure_width(*child));
+            }
+            return width + 2 * scaled(node.padding);
+        }
         if (node.component && !is_editor(node.kind)) return node.layout_children.empty() ? 0 : measure_width(*node.layout_children.front());
         if (node.kind == UI_DOCK_PANEL) return dock_extent(node, true);
         if (!is_container(node.kind)) {
@@ -1053,7 +1062,8 @@ struct Painter {
         if (node.kind == UI_CANVAS) return 2 * scaled(node.padding);
         if (node.kind == UI_BORDER) return (node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),remaining(2*scaled(node.padding)+border_inset(node,0)+border_inset(node,2)))) +
             2 * scaled(node.padding) + border_inset(node, 1) + border_inset(node, 3);
-        if (node.component && !is_editor(node.kind)) return node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),width);
+        if (node.component && !is_editor(node.kind) && !node.tree_header)
+            return node.layout_children.empty() ? 0 : measure(*node.layout_children.front(),width);
         if (is_button(node.kind)) {
             const auto m = button_metrics(node);
             if (!node.icon_name.empty() && node.layout_children.empty())
@@ -1795,7 +1805,7 @@ struct Painter {
             if (node.value < items.size() && items[node.value]->selection_visual()) return;
             const bool show_item = (!node.parent || node.parent->kind != UI_MENU_BAR) &&
                 node.value < items.size() && items[node.value]->visibility != UI_COLLAPSED;
-            const auto* caption = show_item ? items[node.value]->text.c_str() : node.text.c_str();
+            const auto* caption = show_item ? items[node.value]->display_text().c_str() : node.display_text().c_str();
             if (glass_bar) append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, caption);
             else append_text(commands, label, clip, ink, dpi, caption);
             return;
@@ -2207,7 +2217,7 @@ struct Painter {
             return;
         }
         // A component boundary contributes scope and behavior, while its visual root owns appearance.
-        if (node.component && !presented) {
+        if (node.component && !presented && !node.tree_header) {
             if (!node.items_presenter && is_interactive(node.kind) && node.is_enabled() && !empty(node.visible)) interactive.push_back(&node);
             for (auto* child : node.layout_children) { draw(*child, area, clip); }
             return;
@@ -3207,6 +3217,7 @@ struct Painter {
 
 bool is_container(ui_node_kind kind)
 {
+    kind = implementation_kind(kind);
     if (kind == UI_COMMAND_BAR) return true;
     return kind == UI_VIEWBOX || has_content(kind) || kind == UI_CANVAS || kind == UI_BORDER || (kind >= UI_STACK_PANEL && kind <= UI_PANEL) || is_popup(kind) ||
         kind == UI_COMBO_BOX || kind == UI_ITEMS_CONTROL || kind == UI_LIST_VIEW ||

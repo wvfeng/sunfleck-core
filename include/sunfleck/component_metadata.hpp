@@ -43,9 +43,9 @@ inline const char *nodeName(ui_node_kind kind) {
         nullptr, "ToggleButton", "Hyperlink", "SpinBox", "PasswordBox",
         nullptr, nullptr, "TreeView", "DataGrid", "MenuBar", "ToolBar",
         "NavigationView", "Dialog", "Tooltip", "ContextMenu", "Spinner", "InfoBar",
-        "TreeItem", "DockHost", "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", nullptr, "CommandBar"
+        "TreeItem", "DockHost", "DockSplit", "DockGroup", "DockDocument", "DockTool", "DocumentView", "Border", "Run", "Span", "Canvas", "ContentControl", "ContentPresenter", "Viewbox", "Rectangle", "Ellipse", "Line", "Path", "Expander", nullptr, "CommandBar", "ComboBoxItem", "ListViewItem", "TreeViewItem"
     };
-    static_assert(sizeof(names) / sizeof(*names) == UI_COMMAND_BAR + 1);
+    static_assert(sizeof(names) / sizeof(*names) == UI_TREE_VIEW_ITEM + 1);
     if (!ui_node_kind_is_declarable(kind)) { throw std::invalid_argument("Unknown template part kind"); }
     return names[kind];
 }

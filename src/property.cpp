@@ -72,6 +72,8 @@ const char* properties::source_name(ui_property_source source) {
 }
 
 ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_property_descriptor* descriptor) {
+    if (property == UI_PROPERTY_CONTENT && implementation_kind(kind) != kind) property = UI_PROPERTY_TEXT;
+    kind = implementation_kind(kind);
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
         !ui_node_kind_is_valid(kind) || !properties::valid(property) ||
         (property >= UI_PROPERTY_ICON && property <= UI_PROPERTY_SMALL_CHANGE && !command_options::property(kind, property)) ||
