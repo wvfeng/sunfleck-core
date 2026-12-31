@@ -16,6 +16,7 @@
 #include "input/text_navigation.h"
 #include "editable_choice.h"
 #include "date_picker.h"
+#include "culture.h"
 #include "numeric_box.h"
 #include "fleck.h"
 #include "dock.h"
@@ -329,6 +330,8 @@ struct ui_app : ui_window_context, ui_window_session {
     windows_text::FontResources font_resources;
     ui_font_id next_font_id=1;
     unsigned hosted_view = 0;
+    const culture::Profile* culture_default = &culture::profiles[0];
+    bool updating_culture = false;
     bool hosted_command_rendering = false;
     std::string hosted_text_snapshot;
     ui_window primary_window;
@@ -3868,6 +3871,8 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
     node->text = decode_ui_text(element.text.c_str());
     if (element.properties.contains(".NumericBox")) {
         ui_numeric_options options{};
+        if (const auto it = element.properties.find(".Numeric.Culture"); it != element.properties.end())
+            node->culture_override = culture::find(it->second);
         if (!numeric_box::configure(element.properties, options) || ui_numeric_box_configure(node.get(), &options) != UI_OK)
             throw std::range_error("Invalid NumericBox settings or initial value");
     }
@@ -8009,6 +8014,79 @@ ui_result ui_app_set_resource(ui_app* app, const char* key, const ui_binding_val
 ui_result ui_app_set_theme_resource(ui_app* app, const char* key, const ui_binding_value* value) {
     return update_resource(app,key,value,true);
 }
+const culture::Profile& culture::current(const ui_app* app) { return *app->culture_default; }
+const culture::Profile& culture::effective(const ui_node& node)
+{
+    return node.culture_override ? *node.culture_override : current(node.owner);
+}
+
+static ui_result update_culture(ui_node& node, bool preview)
+{
+    if (date_picker::root(node)) return date_picker::localize(node,preview);
+    if (node.numeric && node.numeric->fallback_separator) {
+        auto& state = *node.numeric;
+        if (state.dirty || numeric_box::composing(node)) return UI_ERROR_INVALID_STATE;
+        if (!preview) {
+            const auto& region = culture::effective(node);
+            state.options.decimal_separator = *region.name ? region.decimal : state.fallback_separator;
+            numeric_box::format(node,binding_node_focused(&node));
+        }
+    }
+    return UI_OK;
+}
+
+static ui_result change_culture(ui_app* app, ui_node* target, const char* name)
+{
+    if (auto status = check(app); status != UI_OK) return status;
+    if (app->changing_tree || app->updating_culture) return UI_ERROR_INVALID_STATE;
+    if (target && !target->numeric && !date_picker::root(*target)) return UI_ERROR_INVALID_ARGUMENT;
+    const auto* next = name ? culture::find(name) : nullptr;
+    if (name && !next) return UI_ERROR_UNSUPPORTED;
+    auto& slot = target ? target->culture_override : app->culture_default;
+    if (slot == next) return UI_OK;
+    ui_app::DispatchGuard guard(app->updating_culture);
+    try {
+        // Reject a pending draft before changing any other editor's display.
+        for (bool preview : {true,false}) {
+            if (!preview) slot = next;
+            if (target) {
+                if (auto result = update_culture(*target,preview); result != UI_OK) return result;
+            } else {
+                for (auto& node : app->nodes) {
+                    if (node->culture_override) continue;
+                    if (auto result = update_culture(*node,preview); result != UI_OK) return result;
+                }
+            }
+        }
+        binding_app_dirty(app);
+        return UI_OK;
+    } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+}
+
+ui_result ui_app_set_culture(ui_app* app, const char* name)
+{
+    return name ? change_culture(app,nullptr,name) : UI_ERROR_INVALID_ARGUMENT;
+}
+ui_result ui_app_get_culture(ui_app* app, const char** name)
+{
+    if (!name) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    *name = culture::current(app).name;
+    return UI_OK;
+}
+ui_result ui_node_set_culture(ui_node* node, const char* name)
+{
+    return node ? change_culture(node->owner,node,name) : UI_ERROR_INVALID_ARGUMENT;
+}
+ui_result ui_node_get_culture(ui_node* node, const char** name)
+{
+    if (!node || !name) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(node->owner); status != UI_OK) return status;
+    if (!node->numeric && !date_picker::root(*node)) return UI_ERROR_INVALID_ARGUMENT;
+    *name = culture::effective(*node).name;
+    return UI_OK;
+}
+
 ui_result ui_app_set_reduced_motion(ui_app* app,uint32_t enabled) {
     if (enabled > 1) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(app); status != UI_OK) return status;

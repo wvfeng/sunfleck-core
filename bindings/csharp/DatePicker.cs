@@ -4,9 +4,9 @@ namespace Sunfleck;
 
 /// <summary>Dates are inclusive Gregorian calendar days, without a time or time zone.</summary>
 public sealed record DatePickerOptions(DateOnly? Value = null, DateOnly? Minimum = null,
-    DateOnly? Maximum = null, bool Nullable = true, DayOfWeek FirstDayOfWeek = DayOfWeek.Monday);
+    DateOnly? Maximum = null, bool Nullable = true, DayOfWeek FirstDayOfWeek = (DayOfWeek)(-1));
 
-/// <summary>An editable ISO date with a popup calendar. Attach Root to a panel or window.</summary>
+/// <summary>An editable civil date with a popup calendar. Attach Root to a panel or window.</summary>
 public class DatePicker
 {
     public DatePicker(App app, DatePickerOptions? options = null) : this(app, options, false) { }
@@ -20,7 +20,7 @@ public class DatePicker
             Size = (uint)Marshal.SizeOf<Native.DateOptions>(),
             Version = 1,
             Nullable = options.Nullable ? 1u : 0u,
-            FirstDayOfWeek = (uint)options.FirstDayOfWeek,
+            FirstDayOfWeek = options.FirstDayOfWeek == (DayOfWeek)(-1) ? uint.MaxValue : (uint)options.FirstDayOfWeek,
             Minimum = new(options.Minimum),
             Maximum = new(options.Maximum),
             Value = new(options.Value)

@@ -36,7 +36,8 @@ public sealed class NumericBox
             Minimum = Decimal128.FromDecimal(options.Minimum ?? 0m), Maximum = Decimal128.FromDecimal(options.Maximum ?? 0m),
             HasMinimum = options.Minimum.HasValue ? 1u : 0u, HasMaximum = options.Maximum.HasValue ? 1u : 0u,
             Step = Decimal128.FromDecimal(options.Step), Nullable = options.Nullable ? 1u : 0u,
-            Digits = options.DisplayDigits, Separator = (byte)separator[0]
+            Digits = options.DisplayDigits, Separator = options.Culture != null
+                ? (byte)separator[0] : (byte)(separator == "," ? 1 : 0)
         };
         SunfleckException.Check(Native.NumericConfigure(Editor.Handle, in native));
     }

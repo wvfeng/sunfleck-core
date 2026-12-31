@@ -168,6 +168,7 @@ struct ui_component;
 namespace routed_events { struct Handlers; }
 namespace adorners { struct Layer; struct Hits; }
 namespace native_control { struct State; }
+namespace culture { struct Profile; }
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
@@ -182,6 +183,7 @@ struct ui_node {
     std::shared_ptr<ui_component> extended_properties;
     std::shared_ptr<struct EditableChoiceState> editable_choice;
     std::shared_ptr<struct DatePickerState> date_picker;
+    const culture::Profile* culture_override = nullptr;
     std::shared_ptr<char> animation_lifetime;
     std::vector<animation::Track> storyboard;
     using StateTracks = std::map<std::string, std::vector<animation::Track>, std::less<>>;
@@ -375,6 +377,7 @@ struct ui_node {
     }
     struct NumericState {
         ui_numeric_options options{};
+        char fallback_separator = 0;
         ui_decimal committed{};
         bool present = false, dirty = false;
     };

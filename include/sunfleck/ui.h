@@ -528,6 +528,9 @@ ui_result ui_app_set_root(ui_app* app, ui_node* root);
 /* NumericBox specializes a single-line TextBox, preserving Text bindings.
    display_digits=-1 preserves significant digits. Bounds are optional.
    Step and edits are drafts until finish(commit=1), Enter or a bound trigger. */
+/* Explicit '.' or ',' takes priority. 0 and UI_NUMERIC_AUTO_COMMA follow the
+   active region with '.' and ',' respectively as the unconfigured fallback. */
+enum { UI_NUMERIC_AUTO_COMMA = 1 };
 typedef struct ui_numeric_options {
     uint32_t struct_size, version;
     ui_decimal minimum, maximum, step;
@@ -862,6 +865,15 @@ ui_result ui_node_set_resource(ui_node* node, const char* key, const ui_binding_
 ui_result ui_app_set_resource(ui_app* app, const char* key, const ui_binding_value* value);
 ui_result ui_app_set_theme_resource(ui_app* app, const char* key, const ui_binding_value* value);
 ui_result ui_app_set_reduced_motion(ui_app* app,uint32_t enabled);
+
+/* Region tags are ASCII case-insensitive. "" restores legacy defaults.
+   NumericBox editors and DatePicker/Calendar roots can override the App
+   (NULL to inherit). Getters return borrowed static effective names.
+   Changing a region during a pending edit returns UI_ERROR_INVALID_STATE. */
+ui_result ui_app_set_culture(ui_app* app, const char* name);
+ui_result ui_app_get_culture(ui_app* app, const char** name);
+ui_result ui_node_set_culture(ui_node* node, const char* name);
+ui_result ui_node_get_culture(ui_node* node, const char** name);
 ui_result ui_node_control_animation(ui_node* node, ui_property property, ui_animation_action action, uint32_t position_ms);
 ui_result ui_node_get_base_property(ui_node* node, ui_property property, ui_binding_value* value);
 /* Common layout values: integer Width/min/max sizes, string Margin/alignment.
@@ -1090,7 +1102,8 @@ ui_result ui_editable_choice_select(ui_node* root, uint64_t identity);
 ui_result ui_editable_choice_finish(ui_node* root, uint32_t commit);
 
 /* A Gregorian civil date in years 1..9999. All-zero means absent.
-   first_day_of_week uses Sunday=0 through Saturday=6. Missing bounds are
+   first_day_of_week uses Sunday=0 through Saturday=6 or UINT32_MAX to
+   inherit the region. Missing bounds are
    unbounded. A required date with no initial value starts at local today
    clamped to the range. NULL options use a nullable date and Monday first. */
 typedef struct ui_date { uint32_t year, month, day; } ui_date;

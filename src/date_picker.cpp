@@ -1,4 +1,5 @@
 #include "date_picker.h"
+#include "culture.h"
 #include "editable_choice.h"
 #include "ui_tree.h"
 #include <algorithm>
@@ -44,24 +45,36 @@ Date local_today()
     return std::chrono::year(date.tm_year + 1900) / (date.tm_mon + 1) / date.tm_mday;
 }
 
-std::string format(Date date)
+std::string format(Date date, const culture::Profile& region)
 {
+    std::array<unsigned,3> fields{unsigned(int(date.year())),unsigned(date.month()),unsigned(date.day())};
+    if (region.order == culture::Order::mdy) std::rotate(fields.begin(),fields.begin()+1,fields.end());
+    if (region.order == culture::Order::dmy) std::swap(fields[0],fields[2]);
     char result[24]{};
-    std::snprintf(result, sizeof(result), "%04d-%02u-%02u", int(date.year()), unsigned(date.month()), unsigned(date.day()));
+    std::snprintf(result,sizeof(result),region.order == culture::Order::ymd ? "%04u%c%02u%c%02u" : "%02u%c%02u%c%04u",
+                  fields[0],region.separator,fields[1],region.separator,fields[2]);
     return result;
 }
 
-bool parse(std::wstring_view text, ui_date& value)
+bool parse(std::wstring_view text, ui_date& value, const culture::Profile& region)
 {
     value = {};
     if (text.empty()) return true;
-    if (text.size() != 10 || text[4] != '-' || text[7] != '-') return false;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (i == 4 || i == 7) continue;
+    if (text.size() != 10) return false;
+    const unsigned first = region.order == culture::Order::ymd ? 4 : 2;
+    std::array<unsigned,3> fields{};
+    for (unsigned i = 0; i < text.size(); ++i) {
+        if (i == first || i == first+3) {
+            if (text[i] != region.separator) return false;
+            continue;
+        }
         if (text[i] < '0' || text[i] > '9') return false;
-        auto& field = i < 4 ? value.year : i < 7 ? value.month : value.day;
+        auto& field = fields[i < first ? 0 : i < first+3 ? 1 : 2];
         field = field * 10 + (text[i] - '0');
     }
+    if (region.order == culture::Order::mdy) std::rotate(fields.begin(),fields.begin()+2,fields.end());
+    if (region.order == culture::Order::dmy) std::swap(fields[0],fields[2]);
+    value = {fields[0],fields[1],fields[2]};
     return value.year != 0 && (std::chrono::year(int(value.year)) / value.month / value.day).ok();
 }
 
@@ -102,6 +115,9 @@ struct DatePickerState {
     ui_node *root{}, *editor{}, *button{}, *popup{}, *calendar{}, *grid{}, *caption{};
     std::array<ui_node*, 4> arrows{};
     std::array<ui_node*, 42> cells{};
+    std::array<ui_node*, 7> weekdays{};
+    const culture::Profile* region = nullptr;
+    bool inherit_first = true;
     static constexpr int moves[] = {-12, -1, 1, 12};
     Date minimum = earliest, maximum = latest, cursor = earliest;
     std::chrono::year_month rendered{};
@@ -118,8 +134,10 @@ struct DatePickerState {
     {
         if (options) {
             if (options->struct_size != sizeof(*options) || options->version != 1 ||
-                options->nullable > 1 || options->first_day_of_week > 6) throw UI_ERROR_INVALID_ARGUMENT;
-            first_day = options->first_day_of_week;
+                options->nullable > 1 || (options->first_day_of_week != UINT32_MAX && options->first_day_of_week > 6))
+                throw UI_ERROR_INVALID_ARGUMENT;
+            inherit_first = options->first_day_of_week == UINT32_MAX;
+            if (!inherit_first) first_day = options->first_day_of_week;
             nullable = options->nullable != 0;
             if (!empty(options->minimum)) minimum = civil(options->minimum);
             if (!empty(options->maximum)) maximum = civil(options->maximum);
@@ -138,7 +156,10 @@ struct DatePickerState {
         if (new_month) {
             const auto weekday = std::chrono::weekday(Days(month / 1)).c_encoding();
             start = (weekday + 7 - first_day) % 7;
-            check_date(ui_node_set_text(caption, format(cursor).substr(0, 7).c_str()));
+            auto label = format(cursor,*region);
+            label = region->order == culture::Order::ymd ? label.substr(0,7) :
+                label.substr(region->order == culture::Order::mdy ? 0 : 3,2) + region->separator + label.substr(6);
+            check_date(ui_node_set_text(caption,label.c_str()));
         }
         for (unsigned i = 0; i < arrows.size(); ++i) {
             const bool enabled = clamp(shift(cursor, moves[i], 0)) != cursor;
@@ -172,7 +193,7 @@ struct DatePickerState {
     void apply(ui_date next)
     {
         if (empty(next) ? !nullable : !within(civil(next))) throw UI_ERROR_INVALID_ARGUMENT;
-        check_date(ui_node_set_text(editor, empty(next) ? "" : format(civil(next)).c_str()));
+        check_date(ui_node_set_text(editor, empty(next) ? "" : format(civil(next),*region).c_str()));
         if (popup) check_date(ui_node_set_value(popup, 0));
         value = next;
         editing = invalid = false;
@@ -185,7 +206,7 @@ struct DatePickerState {
         editing = true;
         invalid = false;
         ui_date next{};
-        if (parse(editor->text, next) && !empty(next) && within(civil(next))) {
+        if (parse(editor->text, next,*region) && !empty(next) && within(civil(next))) {
             cursor = civil(next);
             redraw();
         }
@@ -195,7 +216,7 @@ struct DatePickerState {
     {
         if (popup && !popup->value) {
             ui_date next{};
-            cursor = parse(editor->text, next) && !empty(next) && within(civil(next)) ? civil(next) : fallback();
+            cursor = parse(editor->text, next,*region) && !empty(next) && within(civil(next)) ? civil(next) : fallback();
             redraw();
             check_date(ui_node_set_value(popup, 1));
         }
@@ -205,7 +226,7 @@ struct DatePickerState {
     {
         show();
         cursor = clamp(shift(cursor, months, offset));
-        check_date(ui_node_set_text(editor, format(cursor).c_str()));
+        check_date(ui_node_set_text(editor, format(cursor,*region).c_str()));
         editing = true;
         invalid = false;
         redraw();
@@ -214,7 +235,7 @@ struct DatePickerState {
     void finish(bool commit)
     {
         ui_date next = value;
-        if (commit && (!parse(editor->text, next) || (empty(next) ? !nullable : !within(civil(next))))) {
+        if (commit && (!parse(editor->text, next,*region) || (empty(next) ? !nullable : !within(civil(next))))) {
             invalid = editing = true;
             throw UI_ERROR_INVALID_ARGUMENT;
         }
@@ -241,6 +262,8 @@ ui_result create(ui_app* app, const ui_date_picker_options* options, ui_node** r
     return guarded([&] {
         auto picker = std::make_shared<DatePickerState>();
         auto& p = *picker;
+        p.region = &culture::current(app);
+        p.first_day = p.region->first;
         p.configure(options);
         auto add = [&](ui_node* parent, ui_node_kind kind, const char* label = nullptr) {
             ui_node* node{};
@@ -280,7 +303,7 @@ ui_result create(ui_app* app, const ui_date_picker_options* options, ui_node** r
         const ui_grid_track fields[] = {star, button};
         check_date(ui_grid_set_tracks(field, &button, 1, fields, embedded ? 1 : 2));
         p.editor = cell(field, UI_TEXT_BOX, 0, 0);
-        check_date(ui_node_set_placeholder_text(p.editor, "yyyy-MM-dd"));
+        check_date(ui_node_set_placeholder_text(p.editor, p.region->pattern));
         if (p.nullable) check_date(ui_node_set_is_clear_button_enabled(p.editor, 1));
         if (!embedded) {
             p.button = cell(field, UI_BUTTON, 0, 1, "\xE2\x96\xBE");
@@ -301,15 +324,34 @@ ui_result create(ui_app* app, const ui_date_picker_options* options, ui_node** r
         const ui_grid_track rows[] = {{UI_GRID_PIXELS, 24}, button, button, button, button, button, button};
         const ui_grid_track week[] = {star, star, star, star, star, star, star};
         check_date(ui_grid_set_tracks(p.grid, rows, 7, week, 7));
-        constexpr const char* weekdays[] = {"日", "一", "二", "三", "四", "五", "六"};
         for (unsigned i = 0; i < 7; ++i)
-            cell(p.grid, UI_TEXT_BLOCK, 0, i, weekdays[(i + p.first_day) % 7]);
+            p.weekdays[i] = cell(p.grid, UI_TEXT_BLOCK, 0, i, p.region->days[(i + p.first_day) % 7]);
         for (unsigned i = 0; i < p.cells.size(); ++i)
             p.cells[i] = cell(p.grid, UI_TOGGLE_BUTTON, i / 7 + 1, i % 7);
         p.apply(p.value);
         *root = p.root;
     });
 }
+}
+
+bool date_picker::root(const ui_node& node)
+{
+    return node.date_picker && node.date_picker->root == &node;
+}
+
+ui_result date_picker::localize(ui_node& node, bool preview)
+{
+    return access(&node,true,[&](auto& p) {
+        if (p.editing || (p.popup && p.open())) throw UI_ERROR_INVALID_STATE;
+        if (preview) return;
+        p.region = &culture::effective(node);
+        if (p.inherit_first) p.first_day = p.region->first;
+        p.rendered = {};
+        check_date(ui_node_set_placeholder_text(p.editor,p.region->pattern));
+        for (unsigned i = 0; i < 7; ++i)
+            check_date(ui_node_set_text(p.weekdays[i],p.region->days[(i+p.first_day)%7]));
+        p.apply(p.value);
+    });
 }
 
 ui_result ui_date_picker_create(ui_app* app, const ui_date_picker_options* options, ui_node** root)

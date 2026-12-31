@@ -6,7 +6,7 @@ namespace sunfleck {
 
 struct DatePickerOptions {
     bool nullable = true;
-    unsigned firstDayOfWeek = 1;
+    unsigned firstDayOfWeek = UINT32_MAX; // Follow App culture unless explicitly set.
     std::optional<std::chrono::year_month_day> minimum, maximum, value;
 };
 

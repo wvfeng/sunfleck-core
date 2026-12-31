@@ -11,7 +11,7 @@ public:
         decimal step{1};
         bool nullable = false;
         int displayDigits = -1;
-        char decimalSeparator = '.';
+        char decimalSeparator = 0;
     };
     // Wrap a NumericBox declared by Fleck.
     explicit NumericBox(Node editor) : editor_(editor) { (void)value(); }

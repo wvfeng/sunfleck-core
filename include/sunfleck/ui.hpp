@@ -165,6 +165,12 @@ public:
     using Action = void (*)(ui_node*, void*) noexcept;
 
     ui_node* nativeHandle() const noexcept { return node_; }
+    void setCulture(const char* name) const { detail::check(ui_node_set_culture(node_,name)); }
+    std::string_view culture() const {
+        const char* name = nullptr;
+        detail::check(ui_node_get_culture(node_,&name));
+        return name;
+    }
     struct Validation { ui_result status; std::string code, message; };
     Validation validation(ui_property property) const {
         ui_validation_result result{};
@@ -1012,6 +1018,12 @@ public:
     }
     void advanceAnimationClock(uint32_t elapsedMs) { detail::check(ui_app_advance_animation_clock(app_.get(),elapsedMs)); }
     void setReducedMotion(bool enabled) { detail::check(ui_app_set_reduced_motion(app_.get(),enabled)); }
+    void setCulture(const char* name) { detail::check(ui_app_set_culture(app_.get(),name)); }
+    std::string_view culture() const {
+        const char* name = nullptr;
+        detail::check(ui_app_get_culture(app_.get(),&name));
+        return name;
+    }
     void setAnimationCompleted(ui_animation_completed callback,void* context = nullptr) {
         detail::check(ui_app_set_animation_completed(app_.get(),callback,context));
     }

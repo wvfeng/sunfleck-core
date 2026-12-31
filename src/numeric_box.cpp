@@ -1,4 +1,5 @@
 #include "numeric_box.h"
+#include "culture.h"
 #include "ui_tree.h"
 #include "utf8_text.h"
 #include <algorithm>
@@ -17,7 +18,8 @@ int order(ui_decimal a, ui_decimal b)
 bool valid(const ui_numeric_options& o)
 {
     return o.struct_size == sizeof(o) && o.version == 1 && o.nullable <= 1 &&
-        o.has_minimum <= 1 && o.has_maximum <= 1 && (o.decimal_separator == '.' || o.decimal_separator == ',') &&
+        o.has_minimum <= 1 && o.has_maximum <= 1 && (o.decimal_separator == '.' || o.decimal_separator == ',' ||
+        o.decimal_separator == 0 || o.decimal_separator == UI_NUMERIC_AUTO_COMMA) &&
         o.display_digits >= -1 && o.display_digits <= 34 && order(o.step, {}) > 0 &&
         (!o.has_minimum || order(o.minimum, o.minimum) == 0) &&
         (!o.has_maximum || order(o.maximum, o.maximum) == 0) &&
@@ -90,7 +92,7 @@ template<class Action> ui_result access(ui_node* editor, Action op, bool writing
 bool attribute(std::string_view name)
 {
     return name == "Step" || name == "Minimum" || name == "Maximum" ||
-           name == "Nullable" || name == "DisplayDigits" || name == "DecimalSeparator";
+           name == "Nullable" || name == "DisplayDigits" || name == "DecimalSeparator" || name == "Culture";
 }
 
 bool configure(const Attributes& a, ui_numeric_options& o)
@@ -98,7 +100,6 @@ bool configure(const Attributes& a, ui_numeric_options& o)
     o = {};
     o.struct_size = sizeof(o);
     o.version = 1;
-    o.decimal_separator = '.';
     o.display_digits = -1;
     ui_decimal_from_int(1, &o.step);
     for (const auto& [key, value] : a) {
@@ -113,7 +114,9 @@ bool configure(const Attributes& a, ui_numeric_options& o)
             if (value != "true" && value != "false") return false;
             o.nullable = value == "true";
         } else if (name == "DecimalSeparator" && value.size() == 1) o.decimal_separator = value.front();
-        else if (name == "DisplayDigits") {
+        else if (name == "Culture") {
+            if (!culture::find(value)) return false;
+        } else if (name == "DisplayDigits") {
             auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), o.display_digits);
             if (ec != std::errc{} || end != value.data() + value.size()) return false;
         } else return false;
@@ -179,6 +182,11 @@ ui_result ui_numeric_box_configure(ui_node* editor, const ui_numeric_options* op
         if (!numeric_box::valid(*options)) return UI_ERROR_INVALID_ARGUMENT;
         auto next = std::make_unique<ui_node::NumericState>();
         next->options = *options;
+        if (!options->decimal_separator || options->decimal_separator == UI_NUMERIC_AUTO_COMMA) {
+            next->fallback_separator = options->decimal_separator ? ',' : '.';
+            const auto& region = culture::effective(*editor);
+            next->options.decimal_separator = *region.name ? region.decimal : next->fallback_separator;
+        }
         auto old = std::exchange(editor->numeric, std::move(next));
         ui_result status;
         if (numeric_box::bound(*editor)) status = ui_node_update_target(editor, UI_PROPERTY_TEXT);
