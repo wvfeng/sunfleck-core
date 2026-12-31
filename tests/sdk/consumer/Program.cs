@@ -1,9 +1,15 @@
 using Sunfleck;
+if (args is ["--native-control-desktop"])
+{
+    NativeControlChecks.Desktop();
+    return;
+}
 NodeChildrenChecks.Run();
 ExtendedPropertyChecks.Run();
 RoutedEventChecks.Run();
 DrawingChecks.Run();
 AdornerChecks.Run();
+NativeControlChecks.Run();
 SelectionChecks.Run();
 GridCommitChecks.Run();
 ClosingChecks.Run();

@@ -1,5 +1,6 @@
 #include "ui_tree.h"
 #include "adorner_layer.h"
+#include "native_control_host.h"
 #include "control_glyphs.h"
 #include "fluent_icons.h"
 #include <numeric>
@@ -2161,6 +2162,10 @@ struct Painter {
         const bool clip_children = node.clip_to_bounds || viewport || !is_container(node.kind);
         if (clip_children && empty(node.visible)) return;
         if (paint_order && !empty(node.visible)) paint_order->push_back(&node);
+#ifdef _WIN32
+        if (node.native_control && node.accepts_input() && !empty(node.visible) && native_control::handle(node))
+            interactive.push_back(&node);
+#endif
         if (clip_children) clip = node.visible;
         if (node.component && is_editor(node.kind)) {
             // Keep the same editor bounds and a single native interaction target.

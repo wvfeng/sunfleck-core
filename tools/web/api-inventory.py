@@ -29,7 +29,8 @@ ui_app_register_dock_skin
 ui_document_load ui_document_scroll_to ui_document_set_scroll ui_document_get_scroll
 ui_document_selection ui_document_select_all ui_document_take_event
 ui_document_scroll_horizontal ui_document_set_font'''.split())
-UNSUPPORTED = {'ui_app_run', 'ui_app_create_window', 'ui_app_set_debug_picking', 'ui_app_enable_debug_server'}
+UNSUPPORTED = {'ui_app_run', 'ui_app_create_window', 'ui_app_set_debug_picking', 'ui_app_enable_debug_server',
+               'ui_node_attach_native_control', 'ui_node_detach_native_control', 'ui_node_get_native_control'}
 
 def inventory():
     header = (ROOT / 'include/sunfleck/ui.h').read_text(encoding='utf-8')

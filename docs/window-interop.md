@@ -2,6 +2,40 @@
 
 适用范围为 Windows 桌面顶层窗口。以下新增接口在 headless、X11、macOS 和 Web 返回 `UI_ERROR_UNSUPPORTED`。普通的 `OpenWindow`、`Window.Open` 和 [窗口关闭确认](sdk.md#窗口关闭确认) 继续使用各自的平台实现。
 
+## 原生子控件 NativeControlHost
+
+先查询 `ui_app_get_native_control_backend`。Windows 桌面会话返回 `UI_NATIVE_CONTROL_WIN32_CHILD`，无窗口应用和其他平台返回 `UI_NATIVE_CONTROL_NONE`，后者挂接、查询子句柄和摘下均返回 `UI_ERROR_UNSUPPORTED`。
+
+在 `CreateHidden` 或 `Open` 后，用该会话的 HWND 作父窗口，在同一 UI 线程创建带 `WS_CHILD` 的矩形子控件。选择树中的空 `Canvas`、`Border` 或 `Panel` 作为布局位置，指定尺寸。不要复用已有自定义区域的子窗口，也不要自行改变已挂接窗口的父级。
+
+```cpp
+if (sunfleck::NativeControlHost::getBackend(app) == UI_NATIVE_CONTROL_WIN32_CHILD) {
+    auto parent = static_cast<HWND>(app.currentWindow().nativeWindowHandle());
+    auto slot = app.findFleckNode("slot");
+    auto edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL,
+                                0, 0, 1, 1, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (edit) {
+        try {
+            sunfleck::NativeControlHost::attach(slot, edit, UI_NATIVE_CONTROL_OWNED);
+        } catch (...) {
+            DestroyWindow(edit);
+            throw;
+        }
+    }
+}
+```
+
+| 操作 | C | C++ 与 C# 的 `NativeControlHost` |
+| --- | --- | --- |
+| 查询后端 | `ui_app_get_native_control_backend` | `getBackend(app)` / `GetBackend(app)` |
+| 挂接 | `ui_node_attach_native_control` | `attach(slot, handle)` / `Attach(slot, handle)` |
+| 查询当前句柄 | `ui_node_get_native_control` | `getHandle(slot)` / `GetHandle(slot)` |
+| 摘下 | `ui_node_detach_native_control` | `detach(slot)` / `Detach(slot)` |
+
+- 默认借用。摘下时隐藏、清除宿主设置的裁剪区域并恢复原启用状态。父窗口关闭仍会销毁其 Win32 子窗口。显式选择 `UI_NATIVE_CONTROL_OWNED` 或 `NativeControlOwnership.Owned` 后，挂接成功才转移所有权。摘下、移除祖先、刷新替换节点会销毁已接管的控件，原子换父或复用同一节点则保留。重复摘下安全，外部销毁后句柄查询返回空。
+- 在下一次布局同步像素位置、大小、滚动裁剪和可用状态。用节点焦点接口切换焦点，原生控件自行处理字符、输入法和控件内部导航。未请求保留 Tab 的直接子控件可通过 Tab 返回框架。
+- 同窗矩形宿主受原生窗口层级限制。后绘制节点按可见矩形保守避让，模态框外的宿主隐藏。使用独立区域，避免重叠半透明内容、圆角裁剪、装饰层覆盖和浮动 Dock 跨窗迁移。旋转、镜像及倾斜时隐藏。WebView2、WinForms 等组件还需要应用管理其运行时及消息协议。
+
 ## 在首次显示前定位
 
 先配置页面和标题，调用 `CreateHidden()` 建立隐藏的原生窗口。此时可以借用 HWND 作为系统对话框的所有者，或设置位置和尺寸。调用 `Show()` 首次显示。普通 `Open()` 会一次完成创建和显示。创建后不能重复创建，关闭后如需再次显示，请创建新的窗口会话。

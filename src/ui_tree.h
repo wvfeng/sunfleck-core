@@ -127,6 +127,7 @@ struct SharedGridSizes {
 struct ui_component;
 namespace routed_events { struct Handlers; }
 namespace adorners { struct Layer; struct Hits; }
+namespace native_control { struct State; }
 struct ui_node {
     ui_node() = default;
     // Keep the small stack-node construction form used by render/layout tests
@@ -195,6 +196,7 @@ struct ui_node {
     std::shared_ptr<ui_panel_callbacks> panel_callbacks;
     std::shared_ptr<ui_render_callback> render_callback;
     std::shared_ptr<adorners::Layer> adorners;
+    std::shared_ptr<native_control::State> native_control;
     mutable ui_size panel_desired{};
     mutable std::vector<ui_layout_rect> panel_slots;
     ui_node* presented_button = nullptr;

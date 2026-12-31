@@ -1201,4 +1201,26 @@ private:
     std::unique_ptr<ui_app, decltype(&ui_app_destroy)> app_{nullptr, ui_app_destroy};
 };
 
+// Host an existing platform child control on a Canvas, Border or Panel.
+// Owned handles transfer only after attach succeeds. Use Node::focus() for focus.
+class NativeControlHost {
+public:
+    static ui_native_control_backend getBackend(App& app) {
+        ui_native_control_backend backend = UI_NATIVE_CONTROL_NONE;
+        detail::check(ui_app_get_native_control_backend(app.nativeHandle(), &backend));
+        return backend;
+    }
+    static void attach(Node target, void* handle, ui_native_control_ownership ownership = UI_NATIVE_CONTROL_BORROWED) {
+        detail::check(ui_node_attach_native_control(target.nativeHandle(), handle, ownership));
+    }
+    static void detach(Node target) {
+        detail::check(ui_node_detach_native_control(target.nativeHandle()));
+    }
+    static void* getHandle(Node target) {
+        void* handle = nullptr;
+        detail::check(ui_node_get_native_control(target.nativeHandle(), &handle));
+        return handle;
+    }
+};
+
 } // namespace sunfleck

@@ -7,6 +7,7 @@
 #include "dwrite_text.h"
 #include "ui_tree.h"
 #include "adorner_layer.h"
+#include "native_control_host.h"
 #include "command_options.h"
 #include "template_states.h"
 #include "utf8_text.h"
@@ -168,6 +169,7 @@ struct ui_window_context {
     ui_node* pressed_control = nullptr;
     ui_node* captured_control = nullptr;
     std::shared_ptr<adorners::Hits> adorner_hits;
+    native_control::Registry native_controls;
     bool repaint_after_draw = false;
     std::shared_ptr<adorners::Entry> captured_adorner;
     bool changing_capture = false;
@@ -1061,6 +1063,12 @@ struct ui_app : ui_window_context, ui_window_session {
         }
         focus = target;
 #ifdef _WIN32
+        if (target && target->native_control) {
+            auto child = static_cast<HWND>(native_control::handle(*target));
+            if (child && IsWindowVisible(child) && IsWindowEnabled(child)) SetFocus(child);
+        } else if (target && window && !native_controls.empty() && native_control::find(native_controls,GetFocus())) {
+            SetFocus(window);
+        }
         if (changed && focused) accessibility::focus_changed(accessibility_window,target ? target->debug_id : 0);
 #endif
         if (target)
@@ -2935,8 +2943,15 @@ struct ui_app : ui_window_context, ui_window_session {
             render_tree_with_pick_order(*root, {padding, padding + caption, width - padding, height - padding},
                         palette, paint_shape, dpi, focused ? focus : nullptr, keyboard_focus, caret_visible,
                         hovered_control, pressed_control == hovered_control ? pressed_control : nullptr,
-                        commands, interactive, scrollable, &overlays, (debug_picking || debug_highlight || track_drop_targets) ? &debug_paint_order : nullptr,recording,
+                        commands, interactive, scrollable, &overlays, (debug_picking || debug_highlight || track_drop_targets || !native_controls.empty()) ? &debug_paint_order : nullptr,recording,
                         [&](ui_node& content) { clear(clear, content); }, adorner_hits.get());
+#ifdef _WIN32
+            if (!native_controls.empty()) {
+                const auto previous = std::exchange(drawing,true);
+                native_control::arrange(native_controls,debug_paint_order,overlays,modal_scope());
+                drawing = previous;
+            }
+#endif
             headless_button_id = 0;
             rendered_dialog_revision = dialog_revision;
             // Shrinking moves focus to More. Growing restores a reachable
@@ -5656,6 +5671,7 @@ static ui_result install_fleck_page(ui_app* app, fleck::Page&& page, std::string
                 next.panel_callbacks = existing.panel_callbacks;
                 next.render_callback = existing.render_callback;
                 next.adorners = existing.adorners;
+                next.native_control = existing.native_control;
                 next.routed_handlers = existing.routed_handlers;
                 next.tree_selected = existing.tree_selected;
                 if (!next.component_scope) {
@@ -6575,6 +6591,68 @@ ui_result ui_window_get_native_handle(ui_window* window, void** handle)
     return status;
 }
 
+ui_result ui_app_get_native_control_backend(ui_app* app, ui_native_control_backend* backend)
+{
+    if (!backend) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status = check(app); status != UI_OK) return status;
+    *backend = UI_NATIVE_CONTROL_NONE;
+#ifdef _WIN32
+    if (!app->headless) *backend = UI_NATIVE_CONTROL_WIN32_CHILD;
+#endif
+    return UI_OK;
+}
+
+static ui_result native_control_access(ui_node* target)
+{
+    if (!target) return UI_ERROR_INVALID_ARGUMENT;
+    ui_native_control_backend backend{};
+    if (auto status = ui_app_get_native_control_backend(target->owner,&backend); status != UI_OK) return status;
+    if (backend == UI_NATIVE_CONTROL_NONE) return UI_ERROR_UNSUPPORTED;
+    if (target->kind != UI_CANVAS && target->kind != UI_PANEL && target->kind != UI_BORDER)
+        return UI_ERROR_UNSUPPORTED;
+    return UI_OK;
+}
+
+ui_result ui_node_attach_native_control(ui_node* target, void* handle, ui_native_control_ownership ownership)
+{
+    if (!handle || (ownership != UI_NATIVE_CONTROL_BORROWED && ownership != UI_NATIVE_CONTROL_OWNED))
+        return UI_ERROR_INVALID_ARGUMENT;
+    auto status = native_control_access(target);
+#ifdef _WIN32
+    if (status != UI_OK) return status;
+    auto& app = *target->owner;
+    SessionScope session(app,target->window_owner);
+    WindowScope context(app,app.main_state.get());
+    if (!app.opened || app.closing || !app.window || !app.owns_input(target) || app.changing_tree)
+        return UI_ERROR_INVALID_STATE;
+    status = native_control::attach(app.native_controls,*target,app.window,handle,ownership);
+    if (status == UI_OK) binding_app_dirty(&app);
+#endif
+    return status;
+}
+
+ui_result ui_node_detach_native_control(ui_node* target)
+{
+    if (auto status = native_control_access(target); status != UI_OK) return status;
+    if (target->owner->changing_tree) return UI_ERROR_INVALID_STATE;
+    if (target->native_control) {
+        target->native_control.reset();
+        binding_app_dirty(target->owner);
+    }
+    return UI_OK;
+}
+
+ui_result ui_node_get_native_control(ui_node* target, void** handle)
+{
+    if (!handle) return UI_ERROR_INVALID_ARGUMENT;
+    *handle = nullptr;
+    auto status = native_control_access(target);
+#ifdef _WIN32
+    if (status == UI_OK) *handle = native_control::handle(*target);
+#endif
+    return status;
+}
+
 ui_result ui_window_get_state(ui_window* window, ui_window_state* state)
 {
     if (!state || state->struct_size < sizeof(ui_window_state) || state->version != 1) return UI_ERROR_INVALID_ARGUMENT;
@@ -6736,6 +6814,31 @@ static ui_result poll_window(ui_app* app, uint32_t timeout_ms)
                 PostQuitMessage(static_cast<int>(msg.wParam));
                 app->closing = true;
                 break;
+            }
+            bool child_tab = false;
+            if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && msg.hwnd) {
+                auto parent = GetParent(msg.hwnd);
+                if (parent && GetClassLongPtrW(parent,GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(window_proc)) {
+                    auto* context = reinterpret_cast<ui_window_context*>(GetWindowLongPtrW(parent,GWLP_USERDATA));
+                    if (context && context->application) {
+                        auto& owner = *context->application;
+                        WindowScope scope(owner,context);
+                        if (native_control::find(owner.native_controls,msg.hwnd) &&
+                            !(SendMessageW(msg.hwnd,WM_GETDLGCODE,VK_TAB,reinterpret_cast<LPARAM>(&msg)) &
+                              (DLGC_WANTTAB | DLGC_WANTALLKEYS))) {
+                            if (auto* target = native_control::find(owner.native_controls,msg.hwnd)) {
+                                owner.assign_focus(target);
+                                owner.key(true,GetKeyState(VK_SHIFT) < 0,0);
+                                child_tab = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (child_tab) {
+                handled = true;
+                if (++events >= 256) break;
+                continue;
             }
             if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||
                  msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP) && msg.hwnd &&
@@ -8046,7 +8149,10 @@ static ui_result edit_children(ui_node* from, ui_node* to, ui_node* child, uint3
             clear_visual_input(app,detached,true);
             // A single move keeps decorations. A committed removal expires
             // the whole subtree only after binding and resource updates succeed.
-            if (!destination) for (auto* node : detached) node->adorners.reset();
+            if (!destination) for (auto* node : detached) {
+                node->adorners.reset();
+                node->native_control.reset();
+            }
             previous.restore();
         }
         if (destination) {
@@ -12522,6 +12628,9 @@ bool binding_node_focused(const ui_node* node)
 {
     auto* app = node->owner;
     if (!node->is_enabled() || !node->is_visible()) { return false; }
+#ifdef _WIN32
+    if (node->native_control) return native_control::focused(*node);
+#endif
     const auto focused = [&](const ui_window_context& window) { return window.focus == node && ((app->headless && !window.hosted_input) || window.focused); };
     bool result = focused(*app);
     const auto inspect = [&](const ui_window_session& session) {

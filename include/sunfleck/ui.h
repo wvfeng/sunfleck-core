@@ -119,6 +119,19 @@ ui_result ui_window_set_state_handler(ui_window* window, ui_window_state_handler
 ui_result ui_window_create_hidden(ui_window* window);
 ui_result ui_window_show(ui_window* window);
 ui_result ui_window_get_native_handle(ui_window* window, void** handle);
+
+/* Attach a child of the target's native window on the UI thread. Ownership
+   transfers only on success. A borrowed child is hidden on detach. */
+typedef enum ui_native_control_backend {
+    UI_NATIVE_CONTROL_NONE, UI_NATIVE_CONTROL_WIN32_CHILD
+} ui_native_control_backend;
+typedef enum ui_native_control_ownership {
+    UI_NATIVE_CONTROL_BORROWED, UI_NATIVE_CONTROL_OWNED
+} ui_native_control_ownership;
+ui_result ui_app_get_native_control_backend(ui_app* app, ui_native_control_backend* backend);
+ui_result ui_node_attach_native_control(ui_node* target, void* handle, ui_native_control_ownership ownership);
+ui_result ui_node_detach_native_control(ui_node* target);
+ui_result ui_node_get_native_control(ui_node* target, void** handle);
 ui_result ui_window_get_state(ui_window* window, ui_window_state* state);
 ui_result ui_window_set_position(ui_window* window, int32_t x, int32_t y);
 ui_result ui_window_set_client_size(ui_window* window, uint32_t width, uint32_t height); /* pixels */

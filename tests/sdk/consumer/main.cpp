@@ -6,6 +6,7 @@
 #include <sunfleck/elements.hpp>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 class Counter {
 public:
@@ -14,6 +15,11 @@ public:
 };
 #include "counter.hpp"
 #include "edit_text.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 static bool decimal_binding()
 {
@@ -100,6 +106,72 @@ static bool adorner_layer()
     return false;
 }
 
+template<class Action>
+static bool native_control_error(ui_result expected, Action action)
+{
+    try { action(); }
+    catch (const sunfleck::Error& error) { return error.result() == expected; }
+    return false;
+}
+
+static bool native_control_headless()
+{
+    using Host = sunfleck::NativeControlHost;
+    sunfleck::App app(UI_SOFTWARE, true);
+    auto target = app.createNode(UI_BORDER);
+    app.setRoot(target);
+    app.openWindow();
+    int handle = 0;
+    return Host::getBackend(app) == UI_NATIVE_CONTROL_NONE &&
+        native_control_error(UI_ERROR_UNSUPPORTED, [&] { Host::attach(target, &handle); }) &&
+        native_control_error(UI_ERROR_UNSUPPORTED, [&] { Host::detach(target); }) &&
+        native_control_error(UI_ERROR_UNSUPPORTED, [&] { (void)Host::getHandle(target); });
+}
+
+#ifdef _WIN32
+static int native_control_desktop()
+{
+    using Host = sunfleck::NativeControlHost;
+    sunfleck::App app(UI_SOFTWARE);
+    auto canvas = app.createNode(UI_CANVAS), target = app.createNode(UI_BORDER);
+    target.setCanvasPosition(16, 12);
+    target.setWidth(160);
+    target.setHeight(32);
+    canvas.append(target);
+    app.setRoot(canvas);
+    app.openWindow();
+    app.poll(0);
+    if (Host::getBackend(app) != UI_NATIVE_CONTROL_WIN32_CHILD || Host::getHandle(target)) return 29;
+    const auto parent = static_cast<HWND>(app.currentWindow().nativeWindowHandle());
+    const auto create = [&] {
+        return CreateWindowExW(0, L"EDIT", L"Sunfleck SDK", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+            0, 0, 1, 1, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    };
+    const auto edit = create();
+    if (!edit) return 30;
+    Host::attach(target, edit);
+    app.poll(0);
+    RECT bounds{};
+    if (Host::getHandle(target) != edit || GetParent(edit) != parent || !IsWindowVisible(edit) ||
+        !GetWindowRect(edit, &bounds) || bounds.right - bounds.left <= 1 || bounds.bottom - bounds.top <= 1) return 31;
+    if (!native_control_error(UI_ERROR_INVALID_STATE, [&] { Host::attach(target, edit); })) return 32;
+    target.focus();
+    if (!target.hasFocus() || GetFocus() != edit) return 33;
+    Host::detach(target);
+    Host::detach(target);
+    if (Host::getHandle(target) || !IsWindow(edit) || IsWindowVisible(edit) || GetWindowRgnBox(edit, &bounds) != ERROR) return 34;
+
+    Host::attach(target, edit, UI_NATIVE_CONTROL_OWNED);
+    Host::detach(target);
+    if (IsWindow(edit) || Host::getHandle(target)) return 35;
+    const auto owned = create();
+    if (!owned) return 36;
+    Host::attach(target, owned, UI_NATIVE_CONTROL_OWNED);
+    target.detach();
+    return !IsWindow(owned) && !Host::getHandle(target) ? 0 : 37;
+}
+#endif
+
 static bool input_and_close()
 {
     uint64_t request = 0;
@@ -150,6 +222,10 @@ static bool calendar_and_input()
 int main(int argc, char** argv)
 {
     if (argc != 2) return 1;
+#ifdef _WIN32
+    if (std::string_view(argv[1]) == "--native-control-desktop") return native_control_desktop();
+#endif
+    if (!native_control_headless()) return 28;
     if (!decimal_binding()) return 21;
     if (!input_and_close()) return 22;
     if (!calendar_and_input()) return 25;

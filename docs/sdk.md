@@ -351,6 +351,10 @@ C 接口使用 `ui_node_set_render_callback`，传入大小为 `sizeof(ui_render
 
 弹层外壳、页签项、行内文本、Dock 分割与分组、DataGrid 生成行由专用流程绘制，直接注册返回 `UI_ERROR_UNSUPPORTED`。可在内容或模板中使用普通节点。既有 Dock 皮肤的 `ui_draw_context` 仍采用窗口像素坐标，与自绘的 `ui_drawing_context` 分开使用。
 
+## 原生控件宿主 NativeControlHost
+
+Windows 桌面下可将已有的子窗口挂接到布局节点。参见[能力查询、所有权、焦点及裁剪边界](window-interop.md#原生子控件-nativecontrolhost)。C++ 与 C# 的安装版示例可用 `--native-control-desktop` 运行真实子控件回归。
+
 ## 装饰层 AdornerLayer
 
 当选框、操作手柄或校验提示需要盖住普通兄弟节点时，可以给目标添加装饰。装饰使用同一个 `DrawingContext`，跟随节点移动、滚动、DPI 和变换，不占布局空间，也不改变逻辑树、视觉树、焦点顺序或无障碍节点。普通内容绘制完毕后合成装饰，再绘制弹层。弹层内普通节点的装饰随所在弹层合成。同一目标可添加多项装饰，后添加的在上方，输入优先检查上方装饰。不同目标按节点完成绘制的顺序叠放。
