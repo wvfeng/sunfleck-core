@@ -74,6 +74,10 @@ public sealed partial class PropertyModel : IDisposable
     {
         internal required Native.BindingConvert Convert;
         internal PropertyModel? BackValue;
+        internal Func<object?, IReadOnlyList<object?>>? ConvertBack;
+        internal PropertyModel? Owner;
+        internal List<PropertyModel>? BackValues;
+        internal GCHandle BackState;
         internal ComponentValues? Output;
         internal GCHandle BrowserState;
     }
@@ -141,6 +145,73 @@ public sealed partial class PropertyModel : IDisposable
         hasTextFormatter = true;
     }
 
+    private TTarget ConverterTarget<TTarget>(object? value)
+    {
+        var type = typeof(TTarget);
+        if (value is string text && type != typeof(string))
+        {
+            value = App.BindingTextConverters.GetValueOrDefault(type)?.Parse is { } parse
+                ? parse(text) : BindingValueConversion.Parse(text, type);
+        }
+        else if (value is not null && value is not TTarget)
+        {
+            var target = Nullable.GetUnderlyingType(type) ?? type;
+            value = target.IsEnum ? Enum.ToObject(target, value) : Convert.ChangeType(value, target, CultureInfo.CurrentCulture);
+        }
+        return (TTarget)value!;
+    }
+
+    /// <summary>Return one CLR value per input path, in declaration order. Throw FormatException to reject a draft.</summary>
+    public unsafe PropertyModel AddMultiConverter<TTarget>(string name, Func<IReadOnlyList<object?>, TTarget> convert,
+        Func<TTarget, IReadOnlyList<object?>> convertBack)
+    {
+        ArgumentNullException.ThrowIfNull(convertBack);
+        AddConverter(name, convert);
+        var entry = converters[^1];
+        entry.Owner = this;
+        entry.ConvertBack = value => convertBack(ConverterTarget<TTarget>(value));
+        entry.BackValues = new();
+        entry.BackState = GCHandle.Alloc(entry);
+        var callback = (nint)(delegate* unmanaged[Cdecl]<nint, Native.PropertyValue*, uint, Native.PropertyValue*, Result>)&ConvertMultiBack;
+        SunfleckException.Check(Native.SetMultiConvertBack(Handle, name, callback, GCHandle.ToIntPtr(entry.BackState)));
+        return this;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe Result ConvertMultiBack(nint context, Native.PropertyValue* input, uint count, Native.PropertyValue* outputs)
+    {
+        var entry = (ConverterEntry)GCHandle.FromIntPtr(context).Target!;
+        var app = entry.Owner!.App;
+        app.EnterBindingCallback();
+        try
+        {
+            var result = entry.ConvertBack!(ComponentValues.Decode(*input, null, app));
+            if (result is null || result.Count != count) { return Result.InvalidArgument; }
+            var carriers = entry.BackValues!;
+            for (var i = 0; i < count; ++i)
+            {
+                // Keep CLR types (and typed nulls) intact through validation.
+                // Each slot must outlive the callback without aliasing its peers.
+                if (i == carriers.Count) { carriers.Add(app.CreatePropertyModel()); }
+                var carrier = carriers[i];
+                carrier.parameterCarrier = true;
+                carrier.parameterValue = result[i];
+                outputs[i] = new Native.PropertyValue { Kind = Native.ValueKind.Model, Command = carrier.Handle };
+            }
+            return Result.Ok;
+        }
+        catch (Exception error) when (error is FormatException or OverflowException or InvalidCastException or ArgumentException)
+        {
+            return Result.InvalidArgument;
+        }
+        catch (Exception error)
+        {
+            app.CaptureBindingError(error);
+            return Result.InvalidState;
+        }
+        finally { app.ExitBindingCallback(); }
+    }
+
     /// <summary>Register a reversible, single-input converter. Select TwoWay on bindings that write back.</summary>
     public PropertyModel AddConverter<TSource, TTarget>(string name, Func<TSource, TTarget> convert,
         Func<TTarget, TSource> convertBack)
@@ -151,19 +222,7 @@ public sealed partial class PropertyModel : IDisposable
         var forward = converters[^1];
         AddConverter<PropertyModel?>("__SunfleckBack_" + name, values =>
         {
-            var type = typeof(TTarget);
-            var value = values.Single();
-            if (value is string text && type != typeof(string))
-            {
-                value = App.BindingTextConverters.GetValueOrDefault(type)?.Parse is { } parse
-                    ? parse(text) : BindingValueConversion.Parse(text, type);
-            }
-            else if (value is not null && value is not TTarget)
-            {
-                var target = Nullable.GetUnderlyingType(type) ?? type;
-                value = target.IsEnum ? Enum.ToObject(target, value) : Convert.ChangeType(value, target, CultureInfo.CurrentCulture);
-            }
-            var raw = convertBack((TTarget)value!);
+            var raw = convertBack(ConverterTarget<TTarget>(values.Single()));
             if (raw is null) { return null; }
             var carrier = forward.BackValue ??= App.CreatePropertyModel();
             carrier.parameterCarrier = true;
@@ -537,13 +596,14 @@ public sealed partial class PropertyModel : IDisposable
                     object? converted;
                     try
                     {
-                        if (type != typeof(PropertyModel) && value.Kind == Native.ValueKind.Model)
+                        if (value.Kind == Native.ValueKind.Model)
                         {
                             var row = value.Command == 0 ? null : App.ResolveComponentModel(value.Command);
-                            converted = row is { parameterCarrier: true } ? row.parameterValue : row?.RowObject;
+                            converted = row is { parameterCarrier: true } ? row.parameterValue :
+                                type == typeof(PropertyModel) ? row : row?.RowObject;
                             if (converted is null && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
                             {
-                                return Result.Ok;
+                                return row is { parameterCarrier: true } ? Result.InvalidArgument : Result.Ok;
                             }
                             if (converted is not null && !(Nullable.GetUnderlyingType(type) ?? type).IsInstanceOfType(converted))
                             {
@@ -666,6 +726,11 @@ public sealed partial class PropertyModel : IDisposable
         foreach (var converter in converters)
         {
             converter.BackValue?.ReleaseOwned();
+            if (converter.BackValues is { } carriers)
+            {
+                foreach (var carrier in carriers) { carrier.ReleaseOwned(); }
+            }
+            if (converter.BackState.IsAllocated) { converter.BackState.Free(); }
             converter.Output?.Dispose();
             if (converter.BrowserState.IsAllocated) { converter.BrowserState.Free(); }
         }

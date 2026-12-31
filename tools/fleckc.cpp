@@ -233,8 +233,7 @@ ModelMembers analyze(const fleck::Page& page, std::string_view source, bool mana
             if (auto spec=node.properties.find(".Conversion."+binding.path); spec!=node.properties.end()) {
                 fleck::Conversion conversion;
                 if (fleck::parse_conversion(spec->second,conversion)) {
-                    const bool write = conversion.inputs.size() == 1 &&
-                        (binding.mode == UI_BIND_TWO_WAY || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE);
+                    const bool write = binding.mode == UI_BIND_TWO_WAY || binding.mode == UI_BIND_ONE_WAY_TO_SOURCE;
                     for (const auto& path : conversion.inputs) add(owner,path,where,write,false,binding.mode,conversion.converter);
                 }
                 continue;

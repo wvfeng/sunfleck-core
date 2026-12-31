@@ -1236,7 +1236,14 @@ ui_result ui_model_set_property_validator(ui_model* model, const char* path, ui_
 ui_result ui_model_set_property_contract(ui_model* model, const char* path, const char* clr_type, const char* item_model, const char* item_kind, uint32_t flags, uint64_t receiver_revision);
 typedef ui_result (*ui_binding_convert)(void* context,const ui_binding_value* inputs,uint32_t count,ui_binding_value* result);
 ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind output,ui_binding_convert convert,void* context);
-/* Creates a read-only model property and subscribes it to the ordered inputs. */
+/* Register once after the forward converter, before its first binding. Fill
+   exactly count entries in input order. Returned storage must remain valid
+   until copied by the caller, as for ui_binding_convert. An error cancels
+   the whole proposal without invoking any source setter. */
+typedef ui_result (*ui_multi_convert_back)(void* context,const ui_binding_value* value,uint32_t count,ui_binding_value* outputs);
+ui_result ui_model_set_multi_convert_back(ui_model* model,const char* name,ui_multi_convert_back convert_back,void* context);
+/* Creates a derived property subscribed to the ordered inputs. Writable
+   bindings require a reverse converter and distinct writable input paths. */
 ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char* converter,const char* const* inputs,uint32_t count);
 /* Convenience adapters for existing UI-thread sources and commands. */
 ui_result ui_model_add_text_source(ui_model* model, const char* path, ui_text_source* source);

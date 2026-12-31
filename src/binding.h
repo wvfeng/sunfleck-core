@@ -25,6 +25,7 @@ struct PropertyBinding {
     uint64_t edit_owner = 0;
     uint64_t edit_revision = 0;
     std::string edit_path;
+    bool rejected_proposal = false;
 };
 struct ElementPropertySource {
     ui_node* node = nullptr;
@@ -87,6 +88,9 @@ struct ui_model {
         // Native decimal display separator, also used by legacy textual adapters.
         // A nonzero separator applies only at the editor/display boundary.
         char decimal_separator = 0;
+        ui_multi_convert_back convert_back = nullptr;
+        void* convert_back_context = nullptr;
+        bool writable_binding() const { return set || convert_back; }
     };
     ui_app* owner;
     std::map<std::string, Property> properties;
@@ -97,7 +101,11 @@ struct ui_model {
     bool has_context_targets = false; // Conservative hint; avoids a second node scan for scalar-only models.
     struct Adapter { ui_text_source* source = nullptr; ui_command* command = nullptr; std::string text; };
     std::vector<std::unique_ptr<Adapter>> adapters;
-    struct Converter { ui_value_kind output; ui_binding_convert convert; void* context; };
+    struct Converter {
+        ui_value_kind output; ui_binding_convert convert; void* context;
+        ui_multi_convert_back convert_back = nullptr;
+        void* convert_back_context = nullptr;
+    };
     std::map<std::string,Converter,std::less<>> converters;
     std::map<std::string,std::vector<std::string>,std::less<>> conversion_inputs;
     std::weak_ptr<ui_model> adapter_owner;
@@ -106,16 +114,17 @@ struct ui_model {
 };
 const std::string* binding_validation_error(const PropertyBinding& binding);
 struct BindingGroupState;
-ui_result binding_preview_value(ui_node* node, ui_property property, BindingValue* proposal);
+ui_result binding_preview_values(ui_node* node, ui_property property, std::vector<BindingValue>& proposals);
 const char* binding_group_error(const ui_node& root);
 bool binding_group_busy(const ui_node& root);
 bool binding_model_alive(ui_app* app, ui_model* model, uint64_t id);
-bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path);
-bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path);
+size_t binding_proposal_count(const PropertyBinding& binding);
+bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path,size_t index);
+ui_result binding_commit_multi(ui_node& node,ui_property target);
 bool binding_grid_committing(const ui_app* app);
 ui_result binding_finish_grid_row(ui_node* row, bool commit, bool on_blur);
-ui_result binding_group_commit_grid(std::span<ui_node* const> inputs, ui_node** failed,
-                                    ui_binding_group_handler handler, void* context);
+ui_result binding_group_commit_inputs(std::span<ui_node* const> inputs, ui_node** failed,
+                                      ui_binding_group_handler handler, void* context, const ui_property* target=nullptr);
 bool binding_receiver_matches(const PropertyBinding& binding);
 ui_result binding_app_check(ui_app* app);
 std::set<ui_model*>& binding_collections(ui_app* app);

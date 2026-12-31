@@ -2120,10 +2120,23 @@ private:
                                 }))
                                 fail(UI_FLECK_ATTRIBUTE,"Duplicate bound property");
                             open_tag(); if (name()!="MultiBinding") fail(UI_FLECK_ELEMENT,"Expected MultiBinding");
-                            const auto attrs=attributes();
-                            if (attrs.size()!=1 || attrs[0].name!="Converter" || !binding_path(attrs[0].value))
-                                fail(UI_FLECK_ATTRIBUTE,"MultiBinding requires a converter name");
-                            std::string encoded=attrs[0].value;
+                            std::string encoded,expression="{Binding Path=.";
+                            for (const auto& attr:attributes()) {
+                                if (attr.name=="Converter" && encoded.empty() && binding_path(attr.value)) {
+                                    encoded=attr.value;
+                                } else if ((attr.name=="Mode" || attr.name=="UpdateSourceTrigger" ||
+                                            attr.name=="BindingGroupName") && valid_binding_name(attr.value)) {
+                                    expression+=","+std::string(attr.name)+"="+attr.value;
+                                } else fail(UI_FLECK_ATTRIBUTE,"Invalid MultiBinding option");
+                            }
+                            if (encoded.empty()) fail(UI_FLECK_ATTRIBUTE,"MultiBinding requires a converter name");
+                            auto binding=parse_binding({"Binding",expression+"}",start},bound_property);
+                            if (binding.mode==UI_BIND_DEFAULT) binding.mode=UI_BIND_ONE_WAY;
+                            ui_node probe; probe.kind=node.kind;
+                            const ui_binding_options options{sizeof(options),1,bound_property,binding.path.c_str(),
+                                binding.mode,binding.trigger,binding.format.c_str()};
+                            if (binding_validate(probe,options)!=UI_OK)
+                                fail(UI_FLECK_VALUE,"Invalid MultiBinding mode or target");
                             expect(">"); trivia();
                             unsigned count=0;
                             while (!input_.substr(offset_).starts_with("</")) {
@@ -2137,10 +2150,7 @@ private:
                             }
                             if (!count) fail(UI_FLECK_VALUE,"MultiBinding needs at least one input");
                             close_tag("MultiBinding"); trivia(); close_tag(full);
-                            Binding binding;
-                            binding.property=bound_property;
                             binding.path=conversion_path(encoded);
-                            binding.mode=UI_BIND_ONE_WAY;
                             node.properties[".Conversion."+binding.path]=std::move(encoded);
                             node.bindings.push_back(std::move(binding));
                             node.location.attributes.push_back({std::string(key),source_index_.span(start,offset_-start),source_index_.span(before,offset_-before)});

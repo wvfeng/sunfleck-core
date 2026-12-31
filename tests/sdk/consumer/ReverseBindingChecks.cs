@@ -49,8 +49,83 @@ internal static class ReverseBindingChecks
         }
     }
 
+    private static void Multi()
+    {
+        using var app = new App(Renderer.Software, headless: true);
+        var first = 7;
+        var second = 8;
+        var writes = 0;
+        using var model = app.CreatePropertyModel()
+            .Add("First", () => first, value => { ++writes; first = value; })
+            .Add("Second", () => second, value =>
+            {
+                ++writes;
+                second = value;
+                if (value == 99) { throw new InvalidOperationException("reject after mutation"); }
+            })
+            .AddMultiConverter<string>("Pair", values => $"{values[0]},{values[1]}", text =>
+            {
+                if (text == "short") { return [11]; }
+                if (text == "wrong") { return [11, "12"]; }
+                if (text == "null") { return [11, null]; }
+                var parts = text.Split(',');
+                if (parts.Length != 2) { throw new FormatException(); }
+                return [int.Parse(parts[0]), int.Parse(parts[1])];
+            })
+            .AddMultiBinding("Combined", "Pair", "First", "Second");
+        app.LoadFleck("""
+            <Window xmlns="urn:sunfleck:v1"><StackPanel>
+              <TextBox Id="input"><TextBox.Text>
+                <MultiBinding Converter="Pair" Mode="TwoWay" UpdateSourceTrigger="Explicit">
+                  <Binding Path="First"/><Binding Path="Second"/>
+                </MultiBinding>
+              </TextBox.Text></TextBox>
+              <TextBlock Id="output" Text="{Binding Combined}"/>
+            </StackPanel></Window>
+            """, model);
+        var input = app.FindFleckNode("input");
+        var output = app.FindFleckNode("output");
+        app.OpenWindow();
+        var host = new HostedSurface(app);
+        host.Focus(true);
+        app.Poll();
+        foreach (var draft in new[] { "11,12x", "short", "wrong", "null" })
+        {
+            Edit(app, host, input, draft);
+            try
+            {
+                input.UpdateSource(PropertyTarget.Text);
+                throw new InvalidOperationException("Invalid reverse conversion succeeded.");
+            }
+            catch (SunfleckException error) when (error.Result == Result.InvalidArgument) { }
+            model.NotifyPropertyChanged("First");
+            if (writes != 0 || first != 7 || second != 8 || input.Text != draft || output.Text != "7,8")
+            {
+                throw new InvalidOperationException("Failed conversion changed the model or discarded the draft.");
+            }
+        }
+        Edit(app, host, input, "11,99");
+        try
+        {
+            input.UpdateSource(PropertyTarget.Text);
+            throw new InvalidOperationException("Failed setter was ignored.");
+        }
+        catch (InvalidOperationException error) when (error.Message == "reject after mutation") { }
+        if (first != 7 || second != 8 || input.Text != "11,99" || output.Text != "7,8")
+        {
+            throw new InvalidOperationException("MultiBinding rollback did not restore all values.");
+        }
+        Edit(app, host, input, "11,12");
+        input.UpdateSource(PropertyTarget.Text);
+        if (first != 11 || second != 12 || output.Text != "11,12")
+        {
+            throw new InvalidOperationException("Corrected draft did not commit.");
+        }
+    }
+
     public static void Run()
     {
         SourceOnly();
+        Multi();
     }
 }

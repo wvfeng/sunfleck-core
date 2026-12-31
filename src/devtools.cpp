@@ -542,7 +542,7 @@ std::string schema_json()
     object("ItemsPresenter",{});
     object("HierarchicalDataTemplate",{"ItemsSource","Model"});
     object("DataGridTextColumn",{"Header","Binding","Width"});
-    object("MultiBinding",{"Converter"});
+    object("MultiBinding",{"Converter","Mode","UpdateSourceTrigger","BindingGroupName"});
     object("PriorityBinding",{"FallbackValue","TargetNullValue","StringFormat","BindingGroupName"});
     object("BindingGroup",{"Name"});
     object("Binding",{"Path","Mode","StringFormat","TargetNullValue","FallbackValue","Converter","UpdateSourceTrigger"});

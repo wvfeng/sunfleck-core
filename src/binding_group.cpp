@@ -17,6 +17,7 @@ struct Member {
     ui_model* source;
     Field field;
     bool pending;
+    size_t index;
     bool operator==(const Member&) const = default;
 };
 
@@ -38,18 +39,30 @@ ui_result check_group(ui_node* root)
     return root->binding_group ? UI_OK : UI_ERROR_INVALID_STATE;
 }
 
+// A single editor can propose more than one field. Keep all its members
+// contiguous so ConvertBack runs only once per validation pass.
+void append_members(std::vector<Member>& result,ui_node& node,const PropertyBinding& binding)
+{
+    const auto count=binding_proposal_count(binding);
+    for (size_t i=0;i<count;++i) {
+        ui_model* model=nullptr;
+        const std::string* path=nullptr;
+        const bool resolved=binding_proposal_source(binding,model,path,i) && model && path && model->properties.contains(*path);
+        result.push_back({&node,binding.property,binding.expression_id,resolved ? model : nullptr,
+            {resolved ? model->debug_id : 0,resolved ? model->properties.at(*path).receiver_revision : 0,
+             resolved ? *path : ""},binding.pending,i});
+    }
+}
+
 std::vector<Member> members(ui_node& root)
 {
     std::vector<Member> result;
     for (const auto& node:binding_app_nodes(root.owner)) {
         for (const auto& binding:node->bindings) {
-            ui_model* model=nullptr;
-            const std::string* path=nullptr;
-            if (!binding_group_source(root,*node,binding,model,path)) continue;
-            const bool resolved=model && path && model->properties.contains(*path);
-            result.push_back({node.get(),binding.property,binding.expression_id,resolved ? model : nullptr,
-                {resolved ? model->debug_id : 0,resolved ? model->properties.at(*path).receiver_revision : 0,
-                 resolved ? *path : ""},binding.pending});
+            ui_binding_mode mode;
+            ui_update_source_trigger trigger;
+            if (binding.model && binding_effective_options(*node,binding,mode,trigger)==&root)
+                append_members(result,*node,binding);
         }
     }
     return result;
@@ -57,20 +70,19 @@ std::vector<Member> members(ui_node& root)
 
 // A cell or row supplies a precise list of inputs. Do not change a user-defined
 // BindingGroup on the row, or accidentally include unrelated template bindings.
-std::vector<Member> grid_members(std::span<ui_node* const> inputs)
+std::vector<Member> input_members(std::span<ui_node* const> inputs,const ui_property* target)
 {
     std::vector<Member> result;
     result.reserve(inputs.size());
     for (auto* node : inputs) {
-        const auto* binding = node->grid_edit_binding();
+        const PropertyBinding* binding = nullptr;
+        if (target) {
+            for (const auto& candidate:node->bindings) {
+                if (candidate.property==*target) { binding=&candidate; break; }
+            }
+        } else binding = node->grid_edit_binding();
         if (!binding) continue;
-        ui_model* model = nullptr;
-        const std::string* path = nullptr;
-        const bool resolved = binding_proposal_source(*binding, model, path) &&
-            model && path && model->properties.contains(*path);
-        result.push_back({node, binding->property, binding->expression_id, resolved ? model : nullptr,
-            {resolved ? model->debug_id : 0, resolved ? model->properties.at(*path).receiver_revision : 0,
-             resolved ? *path : ""}, binding->pending});
+        append_members(result,*node,*binding);
     }
     return result;
 }
@@ -82,6 +94,17 @@ bool same_receiver(const Member& member)
     for (const auto& binding:member.node->bindings) {
         if (binding.expression_id!=member.expression || !binding.pending || !binding.model) continue;
         BindingValue current;
+        if (binding.model->properties.at(binding.path).convert_back) {
+            // Do not re-run the display converter on a half-written tuple.
+            const auto& input=binding.model->conversion_inputs.at(binding.path).at(member.index+1);
+            if (binding_read_value(*binding.model,input,current)!=UI_OK ||
+                binding.model->properties.at(input).unresolved) return false;
+            ui_model* owner=nullptr;
+            const std::string* path=nullptr;
+            return binding_receiver_matches(binding) && binding_proposal_source(binding,owner,path,member.index) &&
+                owner && owner==member.source && owner->debug_id==member.field.id && path && *path==member.field.path &&
+                owner->properties.at(*path).receiver_revision==member.field.revision;
+        }
         if (binding_read_value(*binding.model,binding.path,current)!=UI_OK) return false;
         return binding_receiver_matches(binding) && !binding.model->properties.at(binding.path).unresolved;
     }
@@ -196,10 +219,11 @@ struct Operation {
     std::vector<Proposal> changes;
     std::span<ui_node* const> inputs{};
     ui_node** failed_input = nullptr;
+    const ui_property* target = nullptr;
 
     std::vector<Member> current_members() const
     {
-        return inputs.empty() ? members(root) : grid_members(inputs);
+        return inputs.empty() ? members(root) : input_members(inputs,target);
     }
 
     ui_result invoke(ui_binding_group_phase phase,const Member* member=nullptr)
@@ -219,13 +243,18 @@ struct Operation {
 
     ui_result prepare()
     {
+        std::vector<BindingValue> proposals;
         for (const auto& item:list) {
             if (!item.pending) continue;
             if (failed_input) *failed_input = item.node;
             if (!item.source) return fail(UI_ERROR_INVALID_STATE,"Binding source unavailable");
-            BindingValue value;
-            const auto status=binding_preview_value(item.node,item.target,&value);
-            if (status!=UI_OK) return fail(status,"Invalid value for '"+item.field.path+"'.");
+            if (item.index==0) {
+                proposals.clear();
+                const auto status=binding_preview_values(item.node,item.target,proposals);
+                if (status!=UI_OK) return fail(status,"Invalid value for '"+item.field.path+"'.");
+            }
+            if (item.index>=proposals.size()) return UI_ERROR_INVALID_STATE;
+            auto& value=proposals[item.index];
             auto& property=item.source->properties.at(item.field.path);
             auto [pos,added]=state.values.try_emplace(item.field,value);
             if (!added) {
@@ -282,6 +311,7 @@ struct Operation {
     ui_result refresh(bool all)
     {
         for (const auto& item:current_members()) {
+            if (item.index) continue;
             // Notifications during a write may have attached a new editor.
             // Its draft was never validated by this operation.
             if (all || (item.pending && std::find(list.begin(),list.end(),item)!=list.end())) {
@@ -366,18 +396,19 @@ struct Operation {
         if (commit) { state.originals.clear(); state.editing=false; }
         else state.originals.swap(undo);
         if (auto status=batch.close();status!=UI_OK) return status;
-        return refresh(false);
+        return target ? UI_OK : refresh(false);
     }
 };
 }
 
-ui_result binding_group_commit_grid(std::span<ui_node* const> inputs, ui_node** failed,
-                                    ui_binding_group_handler handler, void* context)
+ui_result binding_group_commit_inputs(std::span<ui_node* const> inputs, ui_node** failed,
+                                      ui_binding_group_handler handler, void* context,const ui_property* target)
 {
     try {
         BindingGroupState state;
-        Operation op{*inputs.front(), state, handler, context, grid_members(inputs), {}, inputs, failed};
-        if (op.list.size() != inputs.size()) return UI_ERROR_INVALID_STATE;
+        Operation op{*inputs.front(), state, handler, context, input_members(inputs,target), {}, inputs, failed, target};
+        if (static_cast<size_t>(std::count_if(op.list.begin(),op.list.end(),[](const auto& m) { return !m.index; }))!=inputs.size())
+            return UI_ERROR_INVALID_STATE;
         if (std::none_of(op.list.begin(), op.list.end(), [](const auto& m) { return m.pending; })) return UI_OK;
         if (auto status = op.invoke(UI_GROUP_BEGINNING); status != UI_OK) return status;
         struct Capture {

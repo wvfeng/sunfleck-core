@@ -60,6 +60,9 @@ public:
     void addConverter(const char* name,ui_value_kind output,ui_binding_convert convert,void* context=nullptr) {
         detail::check(ui_model_add_converter(model_,name,output,convert,context));
     }
+    void setMultiConvertBack(const char* name,ui_multi_convert_back convertBack,void* context=nullptr) {
+        detail::check(ui_model_set_multi_convert_back(model_,name,convertBack,context));
+    }
     void addMultiBinding(const char* path,const char* converter,std::span<const char* const> inputs) {
         if (inputs.size()>UINT32_MAX) throw Error(UI_ERROR_INVALID_ARGUMENT);
         detail::check(ui_model_add_multi_binding(model_,path,converter,inputs.data(),static_cast<uint32_t>(inputs.size())));

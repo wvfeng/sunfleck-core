@@ -324,7 +324,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
             target = value;
             return UI_OK;
         } else return UI_ERROR_INVALID_ARGUMENT;
-        if (binding.mode == UI_BIND_TWO_WAY && !source.set) return UI_ERROR_INVALID_ARGUMENT;
+        if (binding.mode == UI_BIND_TWO_WAY && !source.writable_binding()) return UI_ERROR_INVALID_ARGUMENT;
         target.value.kind = UI_VALUE_STRING;
         target.text = text;
         target.repoint();
@@ -348,7 +348,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     }
     // The leaf's type and setter may only have become known on this read.
     if (binding.mode == UI_BIND_TWO_WAY && binding.property != UI_PROPERTY_SELECTED_ITEMS &&
-        (!source.set || (binding.property == UI_PROPERTY_TEXT && !editable_text(source))))
+        (!source.writable_binding() || (binding.property == UI_PROPERTY_TEXT && !editable_text(source))))
         return UI_ERROR_INVALID_ARGUMENT;
     const auto& v = value.value;
     if (slider_number) {
@@ -1857,6 +1857,20 @@ ui_result ui_model_add_converter(ui_model* model,const char* name,ui_value_kind 
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
 }
 
+ui_result ui_model_set_multi_convert_back(ui_model* model,const char* name,ui_multi_convert_back convert_back,void* context)
+{
+    if (!model || !name || !convert_back) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status=binding_app_check(model->owner);status!=UI_OK) return status;
+    if (model->callbacks || model->notifying) return UI_ERROR_INVALID_STATE;
+    const auto method=model->converters.find(name);
+    if (method==model->converters.end() || method->second.convert_back) return UI_ERROR_INVALID_ARGUMENT;
+    for (const auto& [_,spec]:model->conversion_inputs)
+        if (spec.front()==name) return UI_ERROR_INVALID_STATE;
+    method->second.convert_back=convert_back;
+    method->second.convert_back_context=context;
+    return UI_OK;
+}
+
 ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char* converter,const char* const* inputs,uint32_t count)
 {
     if (!model || !path || !binding_path(path) || !converter || !inputs || !count) return UI_ERROR_INVALID_ARGUMENT;
@@ -1868,7 +1882,7 @@ ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char
         ui_model* model;
         ui_model::Converter converter;
         ui_model::Converter reverse{};
-        uint64_t owner_id=0, revision=0;
+        std::vector<std::pair<uint64_t,uint64_t>> receivers;
         std::string path;
         std::vector<std::string> inputs;
         BindingValue result;
@@ -1882,14 +1896,13 @@ ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char
                 const auto& input=self.model->properties.at(self.inputs[i]);
                 const char* code=nullptr;
                 if (auto status=read(*self.model,input,owned[i],code);status!=UI_OK) return status;
-                if (self.reverse.convert) {
+                if (!self.receivers.empty()) {
                     const PropertyBinding original{self.model,UI_PROPERTY_TEXT,self.inputs[i]};
                     const auto [owner,path]=binding_leaf(original);
                     const auto revision=owner ? owner->properties.at(path).receiver_revision : 0;
                     const auto id=owner ? owner->debug_id : 0;
-                    if (self.owner_id!=id || self.revision!=revision) {
-                        self.owner_id=id;
-                        self.revision=revision;
+                    if (self.receivers[i]!=std::pair{id,revision}) {
+                        self.receivers[i]={id,revision};
                         ++property.receiver_revision;
                     }
                 }
@@ -1952,14 +1965,24 @@ ui_result ui_model_add_multi_binding(ui_model* model,const char* path,const char
         conversions.emplace(path,std::move(specification));
         model->derived_properties.reserve(model->derived_properties.size()+1);
         ui_model_property property{sizeof(property),1,path,method->second.output,Computed::get,nullptr,state.get()};
-        if (count==1 && model->properties.at(inputs[0]).set) {
+        const bool reversible=method->second.convert_back &&
+            std::all_of(state->inputs.begin(),state->inputs.end(),[&](const auto& name){
+                return model->properties.at(name).set!=nullptr;
+            }) && std::set<std::string>(state->inputs.begin(),state->inputs.end()).size()==state->inputs.size();
+        if (!method->second.convert_back && count==1 && model->properties.at(inputs[0]).set) {
             const auto back=model->converters.find(std::string("__SunfleckBack_")+converter);
             if (back!=model->converters.end() && back->second.output==UI_VALUE_MODEL) {
                 state->reverse=back->second;
                 property.set=Computed::set;
             }
         }
+        if (reversible || state->reverse.convert) state->receivers.resize(count);
         if (auto status=ui_model_add_property(model,&property);status!=UI_OK) return status;
+        if (reversible) {
+            auto& computed=model->properties.at(state->path);
+            computed.convert_back=method->second.convert_back;
+            computed.convert_back_context=method->second.convert_back_context;
+        }
         model->derived_properties.push_back(std::move(state));
         model->dependents.swap(dependencies);
         model->conversion_inputs.swap(conversions);
@@ -2248,7 +2271,7 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
     try {
         const auto property = canonical(options->property);
         const auto mode = options->mode == UI_BIND_DEFAULT ? (writable(*node, property) ? UI_BIND_TWO_WAY : UI_BIND_ONE_WAY) : options->mode;
-        if (writes_source(mode) && property != UI_PROPERTY_SELECTED_ITEMS && !found->second.set) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "Binding requires a writable source property"); }
+        if (writes_source(mode) && property != UI_PROPERTY_SELECTED_ITEMS && !found->second.writable_binding()) { return fail(UI_ERROR_INVALID_ARGUMENT, "read_only", "Binding requires a writable source property"); }
         if (writes_source(mode) && property == UI_PROPERTY_TEXT && !editable_text(found->second)) {
             return fail(UI_ERROR_INVALID_ARGUMENT, "type_mismatch", "Unsupported source type for editable text");
         }
@@ -2258,7 +2281,7 @@ ui_result ui_node_bind_property(ui_node* node, ui_model* model, const ui_binding
         binding.adapter_source = model->adapter_owner.lock();
         Value value;
         const char* code = nullptr;
-        if (const auto status = mode == UI_BIND_ONE_WAY_TO_SOURCE ? UI_OK : read(*model, found->second, value, code); status != UI_OK) {
+        if (const auto status = mode == UI_BIND_ONE_WAY_TO_SOURCE && !found->second.convert_back ? UI_OK : read(*model, found->second, value, code); status != UI_OK) {
             devtools::report(*node, model, *options, status, code, "bind", "Model getter failed or returned an invalid value", code == std::string_view("getter_failed") ? nullptr : devtools::value_type(value.value.kind));
             return status;
         }
@@ -2391,7 +2414,7 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
             if (auto status=ensure_node_path(node,*source,declaration.path,declaration.property);status!=UI_OK) return status;
             auto property = source->properties.find(declaration.path);
             if (property == source->properties.end() ||
-                (writes_source(declaration.mode) && declaration.property != UI_PROPERTY_SELECTED_ITEMS && (!property->second.set ||
+                (writes_source(declaration.mode) && declaration.property != UI_PROPERTY_SELECTED_ITEMS && (!property->second.writable_binding() ||
                  (declaration.property == UI_PROPERTY_TEXT && !editable_text(property->second)))))
                 return UI_ERROR_INVALID_ARGUMENT;
             if (declaration.mode != UI_BIND_ONE_WAY_TO_SOURCE) {
@@ -2400,6 +2423,9 @@ ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& upda
                 if (prepared) value = *prepared;
                 else if (auto status = read(*source, property->second, value, code); status != UI_OK) return status;
                 if (auto status = convert(node, update.binding, value, update.value, update.clear, true, prepared_items); status != UI_OK) return status;
+            } else if (property->second.convert_back) {
+                Value current;
+                if (auto status=binding_read_value(*source,declaration.path,current);status!=UI_OK) return status;
             }
         }
         if (declaration.mode == UI_BIND_ONE_WAY_TO_SOURCE) {
@@ -2991,7 +3017,7 @@ ui_update_source_trigger effective_trigger(ui_node& node,const PropertyBinding& 
     return binding_group_owner(node,binding) ? UI_UPDATE_EXPLICIT : UI_UPDATE_PROPERTY_CHANGED;
 }
 // Follow the input of a reversible converter without invoking a setter.
-std::pair<ui_model*,const std::string*> group_source(const PropertyBinding& binding,ui_binding_value* proposed=nullptr)
+std::pair<ui_model*,const std::string*> group_source(const PropertyBinding& binding,ui_binding_value* proposed=nullptr,size_t index=0)
 {
     const auto& active=active_binding(binding);
     auto input=active.model->conversion_inputs.find(active.path);
@@ -3000,17 +3026,18 @@ std::pair<ui_model*,const std::string*> group_source(const PropertyBinding& bind
         return {model,&path};
     }
     const auto& spec=input->second;
-    if (spec.size()!=2) return {};
-    if (proposed) {
+    const bool multi=active.model->properties.at(active.path).convert_back;
+    if ((!multi && spec.size()!=2) || index>=spec.size()-1) return {};
+    if (proposed && !multi) {
         auto back=active.model->converters.find("__SunfleckBack_"+spec.front());
         if (back==active.model->converters.end()) return {};
         ui_binding_value converted{};
         if (back->second.convert(back->second.context,proposed,1,&converted)!=UI_OK) return {};
         *proposed=converted;
     }
-    PropertyBinding original{active.model,active.property,spec.back()};
+    PropertyBinding original{active.model,active.property,spec[index+1]};
     const auto [model,path]=binding_leaf(original);
-    return {model,model ? &model->properties.find(path)->first : nullptr};
+    return {model,model && model->properties.contains(path) ? &model->properties.find(path)->first : nullptr};
 }
 }
 
@@ -3042,15 +3069,19 @@ ui_result ui_node_get_binding_group(ui_node* node,const char** name)
     return UI_OK;
 }
 bool binding_receiver_matches(const PropertyBinding& binding) { return current_receiver(binding); }
-bool binding_group_source(ui_node& root,ui_node& node,const PropertyBinding& binding,ui_model*& model,const std::string*& path)
+size_t binding_proposal_count(const PropertyBinding& binding)
 {
-    return binding.model && writes_source(active_binding(binding).mode) &&
-        binding_group_owner(node,binding)==&root && binding_proposal_source(binding,model,path);
+    const auto& active=active_binding(binding);
+    if (!active.model || !writes_source(active.mode)) return 0;
+    const auto property=active.model->properties.find(active.path);
+    if (property!=active.model->properties.end() && property->second.convert_back)
+        return active.model->conversion_inputs.at(active.path).size()-1;
+    return 1;
 }
-bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path)
+bool binding_proposal_source(const PropertyBinding& binding,ui_model*& model,const std::string*& path,size_t index)
 {
     if (!binding.model || !writes_source(active_binding(binding).mode)) return false;
-    auto result=group_source(binding);
+    auto result=group_source(binding,nullptr,index);
     model=result.first;
     path=result.second;
     return true;
@@ -3065,8 +3096,9 @@ ui_result ui_node_group_member(ui_node* root,uint32_t index,ui_node** member,ui_
             for (const auto& binding:node->bindings) {
                 if (!binding.model || !writes_source(active_binding(binding).mode) ||
                     binding_group_owner(*node,binding)!=root) continue;
-                if (index) { --index; continue; }
-                const auto [model,name]=group_source(binding);
+                const auto count=binding_proposal_count(binding);
+                if (index>=count) { index-=static_cast<uint32_t>(count); continue; }
+                const auto [model,name]=group_source(binding,nullptr,index);
                 *member=node.get();
                 *target=binding.property;
                 *pending=binding.pending;
@@ -3098,7 +3130,62 @@ static ui_result canonical_decimal_text(std::string& text, char separator)
     return UI_OK;
 }
 
-static ui_result update_source(ui_node* node, ui_property property, bool interactive,bool preview=false,Value* proposal=nullptr)
+static ui_result preview_proposals(const PropertyBinding& binding,ui_binding_value value,std::vector<Value>& proposals)
+{
+    if (previewing_source) return UI_ERROR_INVALID_STATE;
+    auto& model=*binding.model;
+    const auto& property=model.properties.at(binding.path);
+    const auto count=binding_proposal_count(binding);
+    std::vector<ui_binding_value> outputs(count);
+    if (property.convert_back) {
+        ++model.callbacks;
+        ui_result status;
+        try {
+            status=property.convert_back(property.convert_back_context,&value,static_cast<uint32_t>(count),outputs.data());
+        } catch (...) { status=UI_ERROR_INVALID_STATE; }
+        --model.callbacks;
+        if (status!=UI_OK) return status;
+    } else {
+        if (count!=1) return UI_ERROR_INVALID_STATE;
+        outputs.front()=value;
+    }
+    // Own all strings and geometries before the first user validator runs.
+    proposals.resize(count);
+    std::vector<std::pair<ui_model*,const std::string*>> fields;
+    fields.reserve(count);
+    for (size_t i=0;i<count;++i) {
+        auto& output=outputs[i];
+        const auto field=group_source(binding,&output,i);
+        if (!field.first || !field.second) return UI_ERROR_INVALID_ARGUMENT;
+        if (std::find(fields.begin(),fields.end(),field)!=fields.end()) return UI_ERROR_INVALID_ARGUMENT;
+        fields.push_back(field);
+        if (auto status=binding_copy_value(output,proposals[i],output.kind);status!=UI_OK) return status;
+    }
+    for (size_t i=0;i<count;++i) {
+        const auto [owner,name]=fields[i];
+        auto& leaf=owner->properties.at(*name);
+        if (!leaf.set || leaf.unresolved || owner->callbacks || owner->notifying) return UI_ERROR_INVALID_STATE;
+        const auto& proposed=proposals[i].value;
+        if (proposed.kind==UI_VALUE_MODEL && proposed.model && proposed.model->owner!=owner->owner)
+            return UI_ERROR_INVALID_ARGUMENT;
+        previewing_source=true;
+        ++owner->callbacks;
+        ui_result status=UI_OK;
+        try {
+            // Managed adapters retain the actual CLR object. A native
+            // business setter must never run during validation.
+            if (leaf.managed) status=leaf.set(leaf.context,&proposed);
+            else if (leaf.validate) status=leaf.validate(leaf.context,&proposed);
+            else if (leaf.kind!=proposed.kind) status=UI_ERROR_INVALID_ARGUMENT;
+        } catch (...) { status=UI_ERROR_INVALID_STATE; }
+        --owner->callbacks;
+        previewing_source=false;
+        if (status!=UI_OK) return status;
+    }
+    return UI_OK;
+}
+
+static ui_result update_source(ui_node* node, ui_property property, bool interactive,bool preview=false,std::vector<Value>* proposals=nullptr)
 {
     if (!node) { return UI_ERROR_INVALID_ARGUMENT; }
     if (const auto status = binding_app_check(node->owner); status != UI_OK) { return status; }
@@ -3133,15 +3220,42 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
         return interactive ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
     };
     if (model->callbacks || model->notifying) { return fail(UI_ERROR_INVALID_STATE, "model_busy", "Cannot write back during a model callback"); }
-    if (!preview) {
-        if (node->grid_cell_editor && binding_grid_committing(node->owner)) return UI_ERROR_INVALID_STATE;
-        found->pending = false;
-        found->normalize_on_blur = false;
-    }
     const auto path = found->path;
     const auto source = model->properties.find(path);
-    if (source == model->properties.end() || !source->second.set) { return fail(UI_ERROR_INVALID_STATE, "read_only", "Binding source is missing or read-only"); }
+    if (source == model->properties.end() || !source->second.writable_binding()) { return fail(UI_ERROR_INVALID_STATE, "read_only", "Binding source is missing or read-only"); }
     try {
+        if (!preview) {
+            if ((node->grid_cell_editor || source->second.convert_back) && binding_grid_committing(node->owner)) return UI_ERROR_INVALID_STATE;
+            found->normalize_on_blur = false;
+            if (source->second.convert_back) {
+                if (!found->pending) {
+                    found->edit_owner=model->debug_id;
+                    found->edit_path=path;
+                    found->edit_revision=source->second.receiver_revision;
+                    found->pending=true;
+                }
+                const auto status=binding_commit_multi(*node,binding.property);
+                // User converters and setters can replace an expression.
+                for (auto& active:node->bindings) {
+                    if (active.expression_id!=binding.expression_id || active.model!=model) continue;
+                    if (status!=UI_OK) {
+                        active.rejected_proposal=true;
+                        fail(status,"invalid_source_value","MultiBinding conversion, validation or write failed");
+                        return interactive && status==UI_ERROR_INVALID_ARGUMENT ? UI_OK : status;
+                    }
+                    active.pending=false;
+                    active.rejected_proposal=false;
+                    outcome(*node,binding,UI_OK,nullptr,"write",nullptr);
+                    if (interactive && binding.trigger==UI_UPDATE_PROPERTY_CHANGED && binding.property==UI_PROPERTY_TEXT && !node->numeric) {
+                        active.normalize_on_blur=true;
+                        return UI_OK;
+                    }
+                    return ui_node_update_target(node,binding.property);
+                }
+                return status;
+            }
+            found->pending = false;
+        }
         Value current;
         const char* code = nullptr;
         if (const auto status = read(*model, source->second, current, code); status != UI_OK) {
@@ -3157,7 +3271,7 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
             if (interactive && canonical(property) == UI_PROPERTY_TEXT) return UI_OK;
             return apply(*node, binding, current);
         }
-        if (!source->second.set) return fail(UI_ERROR_INVALID_STATE, "read_only", "Binding source is read-only");
+        if (!source->second.writable_binding()) return fail(UI_ERROR_INVALID_STATE, "read_only", "Binding source is read-only");
         ui_binding_value value{};
         value.kind = source->second.kind;
         std::string text;
@@ -3297,27 +3411,8 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
         }
         if (source->second.is_null && value.kind!=UI_VALUE_MODEL) equal=false;
         if (preview) {
-            auto [owner,name]=group_source(binding,&value);
-            if (!owner || !name) return invalid_text(current);
-            auto& leaf=owner->properties.at(*name);
-            if (!leaf.set || leaf.unresolved) return UI_ERROR_INVALID_STATE;
-            if (proposal) {
-                if (auto status=binding_copy_value(value,*proposal,value.kind);status!=UI_OK) return status;
-            }
-            if (previewing_source) return UI_ERROR_INVALID_STATE;
-            previewing_source=true;
-            ++owner->callbacks;
-            ui_result status=UI_OK;
-            try {
-                // Language adapters retain unprojected values in their capture
-                // callback. Never call a native business setter while previewing.
-                if (leaf.managed) status=leaf.set(leaf.context,&value);
-                else if (leaf.validate) status=leaf.validate(leaf.context,&value);
-                else if (leaf.kind!=value.kind) status=UI_ERROR_INVALID_ARGUMENT;
-            }
-            catch (...) { status=UI_ERROR_INVALID_STATE; }
-            --owner->callbacks;
-            previewing_source=false;
+            std::vector<Value> local;
+            const auto status=preview_proposals(binding,value,proposals ? *proposals : local);
             if (status!=UI_OK) return fail(status,"invalid_source_value","The group contains an invalid proposed value");
             outcome(*node,binding,UI_OK,nullptr,"validate",nullptr);
             return UI_OK;
@@ -3370,9 +3465,9 @@ ui_result ui_node_preview_source(ui_node* node,ui_property property)
 {
     return update_source(node,property,false,true);
 }
-ui_result binding_preview_value(ui_node* node,ui_property property,BindingValue* proposal)
+ui_result binding_preview_values(ui_node* node,ui_property property,std::vector<BindingValue>& proposals)
 {
-    return update_source(node,property,false,true,proposal);
+    return update_source(node,property,false,true,&proposals);
 }
 bool binding_allows_line_breaks(const ui_node& node)
 {
@@ -3393,6 +3488,7 @@ void binding_user_changed(ui_node& node, ui_property property)
     properties::capture(node, property);
     for (auto& binding : node.bindings) {
         if (binding.property != canonical(property) || !writes_source(active_binding(binding).mode)) { continue; }
+        binding.rejected_proposal=false;
         if (effective_trigger(node,binding) != UI_UPDATE_PROPERTY_CHANGED && !binding.model->properties.at(binding.path).unresolved) {
             const auto [owner, path] = binding_leaf(binding);
             if (!owner) return;
@@ -3423,7 +3519,8 @@ void binding_flush_focus(ui_app* app)
             }
         }
         for (size_t i = 0; i < node->bindings.size(); ++i) {
-            if (node->bindings[i].pending && effective_trigger(*node,node->bindings[i]) != UI_UPDATE_EXPLICIT) { binding_app_error(app, update_source(node.get(), node->bindings[i].property, true)); }
+            if (node->bindings[i].pending && !node->bindings[i].rejected_proposal &&
+                effective_trigger(*node,node->bindings[i]) != UI_UPDATE_EXPLICIT) { binding_app_error(app, update_source(node.get(), node->bindings[i].property, true)); }
             else if (node->bindings[i].normalize_on_blur) {
                 node->bindings[i].normalize_on_blur = false;
                 if (!node->bindings[i].invalid) binding_app_error(app, ui_node_update_target(node.get(), node->bindings[i].property));

@@ -17,3 +17,45 @@ quantity.UpdateSource(PropertyTarget.Text);
 ```
 
 写回失败时保留输入内容，可改正后重新提交。显式刷新目标会撤销待提交状态并保留控件值。直接给属性设置字面量仍会按常规规则解除绑定。该模式面向可编辑标量属性，不支持 `SelectedItems` 集合、显示格式或回退值、`PriorityBinding` 候选和 DataGrid 单元格编辑模板。
+
+## 双向 MultiBinding
+
+`MultiBinding` 默认仍是单向显示。要让一个编辑框修改多个模型字段，给同名转换器注册反向转换，显式声明 `Mode="TwoWay"`。输入是同一模型下的可写路径，按声明顺序对应反向结果。不能用两个路径向同一字段重复写入。
+
+```xml
+<TextBox Id="pair">
+  <TextBox.Text>
+    <MultiBinding Converter="Pair" Mode="TwoWay" UpdateSourceTrigger="Explicit">
+      <Binding Path="First"/>
+      <Binding Path="Second"/>
+    </MultiBinding>
+  </TextBox.Text>
+</TextBox>
+```
+
+模型导出两个可写的 `int` 属性后，在加载页面前注册转换器。
+
+```csharp
+model.AddMultiConverter<string>("Pair",
+    values => $"{values[0]},{values[1]}",
+    text =>
+    {
+        var parts = text.Split(',');
+        if (parts.Length != 2) { throw new FormatException(); }
+        return [int.Parse(parts[0]), int.Parse(parts[1])];
+    });
+```
+
+C 使用 `ui_model_add_converter` 注册正向函数，再用 `ui_model_set_multi_convert_back` 注册反向函数。C++ 对应 `PropertyModel::addConverter` 和 `setMultiConvertBack`。反向回调接收目标值和固定长度的输出数组，每一项都要写入类型和值。字符串和几何数据由回调方保持有效，直到框架复制完成。输入无效时返回 `UI_ERROR_INVALID_ARGUMENT`。原生完整用例见 `tests/reverse_binding.cpp`。
+
+纯代码绑定时用 `ui_model_add_multi_binding`、`PropertyModel::addMultiBinding` 或 `PropertyModel.AddMultiBinding` 给组合属性命名，再按普通属性绑定。Fleck 与编译资源会自动执行命名步骤。
+
+```csharp
+model.AddMultiBinding("Combined", "Pair", "First", "Second");
+model.Bind(input, PropertyTarget.Text, "Combined", PropertyBindingMode.TwoWay, UpdateSourceTrigger.Explicit);
+input.UpdateSource(PropertyTarget.Text);
+```
+
+一次验证只执行一次反向转换。C# 返回的每项应与对应 CLR 字段类型匹配，数量或类型错误、转换时抛出 `FormatException` 等输入错误都会保留草稿，所有业务 setter 均不会执行。验证通过后批量提交，并在某个 setter 拒绝写入时按相反顺序恢复原值，包括已经修改后才失败的字段。setter 应能接受自己的原值，框架无法撤销 setter 中已产生的外部副作用。业务保存操作宜放在提交成功之后。
+
+可在 `MultiBinding` 上设置 `BindingGroupName`。分组验证按输入路径提供各个候选值，整组提交共用一份回滚记录。子 `Binding` 只接受 `Path`，触发方式和模式统一设置在 `MultiBinding` 上。

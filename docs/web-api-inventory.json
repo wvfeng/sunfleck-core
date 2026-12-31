@@ -2924,6 +2924,16 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_model_set_multi_convert_back",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/property_model.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/PropertyNative.cs"
+      ]
+    },
+    {
       "c": "ui_model_set_property_contract",
       "status": "not-in-web-acceptance",
       "cppWrappers": [],

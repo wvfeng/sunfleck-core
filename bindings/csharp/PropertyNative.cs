@@ -71,6 +71,8 @@ internal static unsafe partial class Native
     internal delegate Result BindingConvert(nint context, PropertyValue* inputs, uint count, out PropertyValue value);
     [DllImport(Library, EntryPoint = "ui_model_add_converter", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result AddConverter(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, ValueKind kind, BindingConvert convert, nint context);
+    [DllImport(Library, EntryPoint = "ui_model_set_multi_convert_back", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result SetMultiConvertBack(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, nint convertBack, nint context);
     [DllImport(Library, EntryPoint = "ui_model_add_multi_binding", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result AddMultiBinding(nint model, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string converter, nint[] inputs, uint count);

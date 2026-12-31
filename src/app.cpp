@@ -9768,6 +9768,16 @@ ui_result ui_app_set_grid_edit_adapter(ui_app* app, ui_binding_group_handler han
 
 bool binding_grid_committing(const ui_app* app) { return app->committing_inputs; }
 
+ui_result binding_commit_multi(ui_node& node,ui_property target)
+{
+    auto& app = *node.owner;
+    if (app.committing_inputs) return UI_ERROR_INVALID_STATE;
+    ui_app::DispatchGuard committing(app.committing_inputs);
+    TreeEditScope scope(app);
+    ui_node* inputs[] = {&node};
+    return binding_group_commit_inputs(inputs, nullptr, app.grid_edit_adapter, app.grid_edit_context, &target);
+}
+
 static ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui_node** failed)
 {
     if (failed) *failed = nullptr;
@@ -9783,7 +9793,7 @@ static ui_result binding_commit_grid_inputs(std::span<ui_node* const> inputs, ui
         }
     }
     // Even one setter may mutate its receiver before reporting a failure.
-    return binding_group_commit_grid(inputs, failed, app.grid_edit_adapter, app.grid_edit_context);
+    return binding_group_commit_inputs(inputs, failed, app.grid_edit_adapter, app.grid_edit_context);
 }
 
 static ui_result finish_grid_inputs(std::span<ui_node* const> inputs, ui_node* row, bool commit)
