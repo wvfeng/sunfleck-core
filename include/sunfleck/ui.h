@@ -555,6 +555,15 @@ typedef struct ui_text_selection { uint32_t start, end, backward; } ui_text_sele
 ui_result ui_node_get_text_selection(ui_node* node, ui_text_selection* selection);
 ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward);
 ui_result ui_node_select_all(ui_node* node);
+/* TextBox user edits preserve the Text binding. MaxLength counts UTF-16 units,
+   zero is unlimited. Selection replacement clips at a complete text cluster.
+   An active composition or a read-only editor rejects text mutations. */
+ui_result ui_node_replace_selection(ui_node* node, const char* utf8);
+ui_result ui_node_can_undo(ui_node* node, uint32_t* available);
+ui_result ui_node_can_redo(ui_node* node, uint32_t* available);
+ui_result ui_node_undo(ui_node* node);
+ui_result ui_node_redo(ui_node* node);
+ui_result ui_node_clear_undo(ui_node* node);
 typedef enum ui_stretch { UI_STRETCH_NONE, UI_STRETCH_FILL, UI_STRETCH_UNIFORM, UI_STRETCH_UNIFORM_TO_FILL } ui_stretch;
 ui_result ui_node_set_stretch(ui_node* node, ui_stretch stretch);
 /* Packed, row-major images accept dimensions from 1 to 16384 pixels per axis, up to 16777216 pixels total. */
@@ -772,7 +781,8 @@ typedef enum ui_property { UI_PROPERTY_TEXT, UI_PROPERTY_CONTENT, UI_PROPERTY_IS
     UI_PROPERTY_COMMAND_PARAMETER, UI_PROPERTY_SELECTED_ITEM,
     UI_PROPERTY_ICON, UI_PROPERTY_APPEARANCE, UI_PROPERTY_ACCESSIBLE_NAME, UI_PROPERTY_TOOL_TIP,
     UI_PROPERTY_OVERFLOW, UI_PROPERTY_IS_EQUAL_WIDTH, UI_PROPERTY_IS_THREE_STATE,
-    UI_PROPERTY_MINIMUM, UI_PROPERTY_MAXIMUM, UI_PROPERTY_SMALL_CHANGE } ui_property;
+    UI_PROPERTY_MINIMUM, UI_PROPERTY_MAXIMUM, UI_PROPERTY_SMALL_CHANGE,
+    UI_PROPERTY_IS_READ_ONLY, UI_PROPERTY_MAX_LENGTH } ui_property;
 /* Property descriptor v1 covers existing built-in mutable properties. Querying
    an unsupported kind/property pair fails. String defaults have static lifetime.
    Effects describe dependencies; they do not promise incremental rendering. */
@@ -815,6 +825,16 @@ static inline ui_result ui_node_set_accepts_return(ui_node* node, uint32_t enabl
     ui_binding_value value = {UI_VALUE_BOOL};
     value.integer = enabled;
     return ui_node_set_property(node, UI_PROPERTY_ACCEPTS_RETURN, &value);
+}
+static inline ui_result ui_node_set_is_read_only(ui_node* node, uint32_t enabled) {
+    ui_binding_value value = {UI_VALUE_BOOL};
+    value.integer = enabled;
+    return ui_node_set_property(node, UI_PROPERTY_IS_READ_ONLY, &value);
+}
+static inline ui_result ui_node_set_max_length(ui_node* node, int32_t length) {
+    ui_binding_value value = {UI_VALUE_INT};
+    value.integer = length;
+    return ui_node_set_property(node, UI_PROPERTY_MAX_LENGTH, &value);
 }
 static inline ui_result ui_node_set_placeholder_text(ui_node* node, const char* text) {
     ui_binding_value value = {UI_VALUE_STRING};
@@ -1700,6 +1720,8 @@ typedef struct ui_host_text_state {
     uint32_t text_size;
 } ui_host_text_state;
 ui_result ui_host_text_read(ui_app* app, ui_host_text_state* state);
+/* Read the input policy for an active session without changing the v1 snapshot layout. */
+ui_result ui_host_text_get_options(ui_app* app, uint32_t session, uint32_t* read_only, uint32_t* max_length);
 ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
     const char* utf8, uint32_t size, uint32_t selection_start, uint32_t selection_end, uint32_t backward);
 /* Display an IME draft without changing the bound value or committed revision.

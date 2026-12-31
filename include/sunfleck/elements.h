@@ -1103,6 +1103,8 @@ static inline ui_result ui_TextBox_create(ui_app *app, ui_TextBox *out) {
 static const ui_element_property ui_TextBox_AcceptsReturnProperty = {"AcceptsReturn", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_ACCEPTS_RETURN, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TextBox_PlaceholderTextProperty = {"PlaceholderText", "string", UI_VALUE_STRING, 1, 0, UI_PROPERTY_PLACEHOLDER_TEXT, UI_BIND_ONE_WAY};
 static const ui_element_property ui_TextBox_IsClearButtonEnabledProperty = {"IsClearButtonEnabled", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_IsReadOnlyProperty = {"IsReadOnly", "bool", UI_VALUE_BOOL, 1, 0, UI_PROPERTY_IS_READ_ONLY, UI_BIND_ONE_WAY};
+static const ui_element_property ui_TextBox_MaxLengthProperty = {"MaxLength", "integer", UI_VALUE_INT, 1, 0, UI_PROPERTY_MAX_LENGTH, UI_BIND_ONE_WAY};
 
 typedef struct ui_ItemsControl { ui_LayoutElement base; } ui_ItemsControl;
 static inline ui_node *ui_ItemsControl_node(const ui_ItemsControl *element) { return element ? element->base.base.node : NULL; }

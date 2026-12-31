@@ -296,6 +296,8 @@ public:
     inline static constexpr ElementProperty<bool> AcceptsReturnProperty{"AcceptsReturn", "bool", true, false, UI_PROPERTY_ACCEPTS_RETURN, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<std::string> PlaceholderTextProperty{"PlaceholderText", "string", true, false, UI_PROPERTY_PLACEHOLDER_TEXT, UI_BIND_ONE_WAY};
     inline static constexpr ElementProperty<bool> IsClearButtonEnabledProperty{"IsClearButtonEnabled", "bool", true, false, UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<bool> IsReadOnlyProperty{"IsReadOnly", "bool", true, false, UI_PROPERTY_IS_READ_ONLY, UI_BIND_ONE_WAY};
+    inline static constexpr ElementProperty<int> MaxLengthProperty{"MaxLength", "integer", true, false, UI_PROPERTY_MAX_LENGTH, UI_BIND_ONE_WAY};
 };
 
 class ItemsControl : public ItemsControlBase {

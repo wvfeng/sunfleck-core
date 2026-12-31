@@ -1,4 +1,4 @@
-// A transparent native editor owns browser editing/IME/undo. All visible text,
+// A transparent native editor handles browser input and IME. All visible text,
 // selection, composition and caret pixels come from the core renderer.
 export function attachTextInput(canvas, runtime, onError) {
   let editor = null, state = null, composing = false, syncing = false, disposed = false;
@@ -34,6 +34,8 @@ export function attachTextInput(canvas, runtime, onError) {
     const result = runtime.updateText(state.session, state.revision, editor.value, first, last, backward);
     hadPreview = false;
     reconcile(result);
+    // A paste that exceeds MaxLength can leave the committed revision unchanged.
+    if (editor && state && editor.value !== state.text) sync(true);
   }
   function preview() {
     if (!editor || !state || syncing || !composing || disposed) return;
@@ -143,8 +145,21 @@ export function attachTextInput(canvas, runtime, onError) {
       reconcile(runtime.scrollText(state.session, state.revision, delta(event.deltaX || (!state.multiline ? event.deltaY : 0)), state.multiline ? delta(event.deltaY) : 0));
       event.preventDefault();
     }), { ...options, passive: false });
+    const history = (event, redo) => {
+      if (!runtime.textHistory || !state || state.password || composing || !event.cancelable) return;
+      event.preventDefault();
+      if (!state.isReadOnly) reconcile(runtime.textHistory(redo));
+    };
+    editor.addEventListener('beforeinput', guarded(event => {
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo')
+        history(event, event.inputType === 'historyRedo');
+    }), options);
     editor.addEventListener('keydown', guarded(event => {
       if (event.isComposing || composing || event.keyCode === 229) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key)) {
+        history(event, event.key.toLowerCase() === 'y' || event.shiftKey);
+        return;
+      }
       if (event.key === 'Enter' && state && !state.multiline && !state.password) {
         event.preventDefault();
         commit();
@@ -187,6 +202,7 @@ export function attachTextInput(canvas, runtime, onError) {
     // events cannot overwrite a newer model revision or a different page.
     const staleComposition = composing && (state?.session !== snapshot.session || state?.revision !== snapshot.revision || force);
     if (!editor || state?.session !== snapshot.session || state?.multiline !== snapshot.multiline || state?.password !== snapshot.password || staleComposition) create(snapshot);
+    editor.readOnly = Boolean(snapshot.isReadOnly);
     const bounds = canvas.getBoundingClientRect();
     const sx = bounds.width / canvas.width, sy = bounds.height / canvas.height;
     const inset = value => `${Math.max(0, value - 1)}px`;

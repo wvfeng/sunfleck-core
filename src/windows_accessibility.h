@@ -18,7 +18,7 @@ struct Element {
     std::wstring name, automation_id, value;
     double number{};
     double minimum{}, maximum{100}, small_change{1};
-    bool enabled{}, focusable{}, focused{}, expanded{}, selected{};
+    bool enabled{}, focusable{}, focused{}, expanded{}, selected{}, read_only{};
 };
 struct Request {
     Action action = Action::inspect;

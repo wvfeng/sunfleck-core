@@ -43,7 +43,7 @@ public abstract partial class FrameworkElement
             var number = Node.GetProperty(property.Target.Value);
             return typeof(T) == typeof(double) ? (T)number! : (T)(object)Convert.ToInt32(number);
         }
-        if (property.Target is PropertyTarget.TabIndex or PropertyTarget.Weight) { return (T)(object)checked((int)(long)Node.GetProperty(property.Target.Value)!); }
+        if (property.Target is PropertyTarget.TabIndex or PropertyTarget.Weight or PropertyTarget.MaxLength) { return (T)(object)checked((int)(long)Node.GetProperty(property.Target.Value)!); }
         if (property.Target is >= PropertyTarget.Width and <= PropertyTarget.VerticalAlignment) { return (T)Node.GetLayoutValue(property.Target.Value); }
         if (property.Target == PropertyTarget.ExpandDirection)
         {
@@ -59,7 +59,7 @@ public abstract partial class FrameworkElement
             PropertyTarget.Source or PropertyTarget.Icon or PropertyTarget.Appearance or PropertyTarget.AccessibleName or
                 PropertyTarget.ToolTip or PropertyTarget.Overflow or PropertyTarget.IsEqualWidth or PropertyTarget.IsThreeState => Node.GetProperty(property.Target.Value),
             PropertyTarget.Header => Node.GetProperty(PropertyTarget.Header),
-            PropertyTarget.AcceptsReturn or PropertyTarget.PlaceholderText or PropertyTarget.IsClearButtonEnabled => Node.GetProperty(property.Target.Value),
+            PropertyTarget.IsReadOnly or PropertyTarget.AcceptsReturn or PropertyTarget.PlaceholderText or PropertyTarget.IsClearButtonEnabled => Node.GetProperty(property.Target.Value),
             PropertyTarget.IsExpanded => Node.GetProperty(PropertyTarget.IsExpanded),
             PropertyTarget.DataContext => Node.DataContext,
             PropertyTarget.Text or PropertyTarget.Content => Node.Text,
@@ -97,6 +97,8 @@ public abstract partial class FrameworkElement
             case PropertyTarget.IsEqualWidth:
             case PropertyTarget.IsThreeState:
             case PropertyTarget.Header:
+            case PropertyTarget.IsReadOnly:
+            case PropertyTarget.MaxLength:
             case PropertyTarget.AcceptsReturn:
             case PropertyTarget.PlaceholderText:
             case PropertyTarget.IsClearButtonEnabled:

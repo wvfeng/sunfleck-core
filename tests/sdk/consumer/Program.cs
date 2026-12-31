@@ -20,6 +20,7 @@ ClosingChecks.Run();
 KeyboardChecks.Run();
 WindowStateChecks.Run();
 RegionalSettingsChecks.Run();
+TextEditingChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

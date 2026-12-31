@@ -143,6 +143,11 @@ EMSCRIPTEN_KEEPALIVE const char* sf_snapshot()
 EMSCRIPTEN_KEEPALIVE int sf_resize(unsigned w, unsigned h, unsigned dpi) { return ui_host_resize(app, w, h, dpi); }
 EMSCRIPTEN_KEEPALIVE int sf_pointer(int action, int x, int y) { return ui_host_pointer(app, ui_pointer_action(action), x, y); }
 EMSCRIPTEN_KEEPALIVE int sf_key(int key, int shift) { return ui_host_key_event(app, ui_host_key(key), shift); }
+EMSCRIPTEN_KEEPALIVE int sf_text_history(int redo)
+{
+    uint32_t handled{};
+    return ui_host_key_down(app,redo ? 'Y' : 'Z',UI_KEY_CTRL,0,&handled);
+}
 EMSCRIPTEN_KEEPALIVE int sf_focus(int value) { return ui_host_focus(app, value); }
 EMSCRIPTEN_KEEPALIVE int sf_scroll(int x, int y, int dy) { return ui_host_scroll(app, x, y, dy); }
 EMSCRIPTEN_KEEPALIVE int sf_context_menu(int x, int y) { return ui_host_context_menu(app, x, y); }
@@ -179,7 +184,11 @@ EMSCRIPTEN_KEEPALIVE const char* sf_text_read()
         else if (c < 32) { char escaped[7]; std::snprintf(escaped, sizeof(escaped), "\\u%04x", c); text_state_json += escaped; }
         else { text_state_json += char(c); }
     }
-    text_state_json += "\"}";
+    uint32_t read_only{}, max_length{};
+    const auto options = ui_host_text_get_options(app,s.session,&read_only,&max_length);
+    if (options != UI_OK) text_state_json = "{\"error\":" + std::to_string(options) + "}";
+    else text_state_json += "\",\"isReadOnly\":" + std::to_string(read_only) +
+        ",\"maxLength\":" + std::to_string(max_length) + "}";
     return text_state_json.c_str();
 }
 EMSCRIPTEN_KEEPALIVE unsigned sf_count() { return count; }

@@ -144,7 +144,7 @@ void Session::observe(ui_node* node)
     const bool changed = node_id != node->debug_id || baseline != node->text;
     if (node_id != node->debug_id) {
         advance(serial); id = serial; node_id = node->debug_id; revision = 0;
-    } else if (!changed && caret == node->caret && select_all == node->select_all &&
+    } else if (!changed && read_only == node->read_only && caret == node->caret && select_all == node->select_all &&
         start==first && end==last && backward==reverse) { return; }
     if (changed) {
         auto encoded = encode(node->text);
@@ -152,6 +152,7 @@ void Session::observe(ui_node* node)
         utf8 = std::move(encoded);
     }
     caret = node->caret; select_all = node->select_all;
+    read_only = node->read_only;
     start = first; end = last; backward = reverse; advance(revision);
     const auto scroll_x=node->hosted_editor.scroll_x,scroll_y=node->hosted_editor.scroll_y;
     node->hosted_editor = {};

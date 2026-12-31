@@ -201,7 +201,7 @@ public:
     });}
     IFACEMETHODIMP SetValue(double v) override {return std::isfinite(v) ? action(Action::number,v) : E_INVALIDARG;}
     IFACEMETHODIMP get_Value(double* out) override {return read([&](const Element& e,const auto&){*out=e.number;return S_OK;});}
-    IFACEMETHODIMP get_IsReadOnly(BOOL* out) override {return read([&](const Element& e,const auto&){*out=e.kind==UI_PROGRESS_BAR;return S_OK;});}
+    IFACEMETHODIMP get_IsReadOnly(BOOL* out) override {return read([&](const Element& e,const auto&){*out=e.read_only || e.kind==UI_PROGRESS_BAR;return S_OK;});}
     IFACEMETHODIMP get_Maximum(double* out) override {return read([&](const Element& e,const auto&){*out=e.maximum;return S_OK;});}
     IFACEMETHODIMP get_Minimum(double* out) override {return read([&](const Element& e,const auto&){*out=e.minimum;return S_OK;});}
     IFACEMETHODIMP get_LargeChange(double* out) override {*out=10;return S_OK;}

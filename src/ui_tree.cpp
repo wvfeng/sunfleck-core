@@ -1635,7 +1635,7 @@ struct Painter {
             label=paragraph;
 #endif
             node.clear_button_hit = {};
-            if (node.is_clear_button_enabled && !node.text.empty() && !node.hosted_editor.composing &&
+            if (node.is_clear_button_enabled && !node.read_only && !node.text.empty() && !node.hosted_editor.composing &&
                 area.right-area.left >= px(52) && area.bottom-area.top >= px(20)) {
                 const int side = std::min(px(32), area.bottom-area.top);
                 const int top = node.accepts_return ? area.top : (area.top+area.bottom-side)/2;

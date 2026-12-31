@@ -165,7 +165,7 @@ bool attribute_allowed(ui_node_kind kind, std::string_view name)
     if (name == "SelectedValue" || name == "SelectedValuePath" || name=="IsSynchronizedWithCurrentItem") return is_selector(kind) || kind==UI_DATA_GRID;
     if (name == "IsExpanded" && kind == UI_TREE_ITEM) return true;
     if (name == "IsThreeState") return kind == UI_CHECK_BOX;
-    if (name == "AcceptsReturn" || name == "PlaceholderText" || name == "IsClearButtonEnabled") return kind == UI_TEXT_BOX;
+    if (name == "IsReadOnly" || name == "MaxLength" || name == "AcceptsReturn" || name == "PlaceholderText" || name == "IsClearButtonEnabled") return kind == UI_TEXT_BOX;
     if (name == "Header" || name == "IsExpanded" || name == "ExpandDirection") return kind == UI_EXPANDER;
     if (control_options::supports(kind, name)) return true;
     if (name=="Fill" && kind==UI_LINE) return false;
@@ -247,6 +247,8 @@ std::string property_value(const ui_node& node, std::string_view name)
     if (name == "Header") return quote(utf8_text::encode(node.header));
     if (name == "PlaceholderText") return quote(utf8_text::encode(node.placeholder_text));
     if (name == "IsClearButtonEnabled") return node.is_clear_button_enabled ? "true" : "false";
+    if (name == "IsReadOnly") return node.read_only ? "true" : "false";
+    if (name == "MaxLength") return std::to_string(node.max_length);
     if (name == "AcceptsReturn") return node.accepts_return ? "true" : "false";
     if (name == "IsExpanded") return node.expanded ? "true" : "false";
     if (name == "ExpandDirection") return quote(expand_directions[node.expand_direction]);
@@ -590,8 +592,8 @@ std::string schema_json()
             const bool described = properties::find(properties::canonical_name(kind,name), property) && ui_property_describe(kind, property, &descriptor) == UI_OK;
             const bool bindable = name=="SelectedValue" || (described && (descriptor.flags & UI_PROPERTY_BINDABLE));
             const bool two_way = name=="SelectedValue" || (described && (descriptor.flags & UI_PROPERTY_TWO_WAY));
-            const bool boolean = name == "IsSynchronizedWithCurrentItem" || name == "IsThreeState" || name == "IsChecked" || name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
-            const bool integer = name == "FrozenColumnCount" || name == "SelectedIndex" || name == "Minimum" || name == "Maximum" || name == "SmallChange" || name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
+            const bool boolean = name == "IsReadOnly" || name == "IsSynchronizedWithCurrentItem" || name == "IsThreeState" || name == "IsChecked" || name == "IsEqualWidth" || name == "IsTextSelectionEnabled" || name == "IsClearButtonEnabled" || name == "AcceptsReturn" || name == "IsExpanded" || name == "AllowDrop" || name == "IsFocusScope" || name == "IsTabStop" || name == "ClipToBounds" || name == "IsHitTestVisible" || name == "IsEnabled" || name == "CanClose" || name == "CanFloat" || name == "CanAutoHide";
+            const bool integer = name == "MaxLength" || name == "FrozenColumnCount" || name == "SelectedIndex" || name == "Minimum" || name == "Maximum" || name == "SmallChange" || name == "TabIndex" || name == "Panel.ZIndex" || name.starts_with("Grid.") || visual_layout::numeric(visual_layout::find(name)) || name == "Value" || name == "Spacing" || name == "Padding" || name == "Height" || name == "Weight" || name == "Ratio" || name == "MinWidth" || name == "MinHeight";
             const auto type = kind == UI_SLIDER && (name == "Value" || name == "Minimum" || name == "Maximum" || name == "SmallChange") ? "number" : name == "CommandParameter" || name == "SelectedValue" ? "object" : name == "ExpandDirection" ? "expandDirection" : name == "CornerMode" || name == "ChildCornerMode" ? "cornerMode" : name=="Fill" || name=="Stroke" ? "color" : name=="StrokeThickness" || name=="OverlayOpacity" || control_options::coordinate(name)>=0 ? "number" : name == "LayoutTransform" || name == "RenderTransform" ? "matrix" : name == "RenderTransformOrigin" ? "point" : name == "Opacity" || visual_layout::canvas_coordinate(name) ? "number" : described && visual_layout::dimension(property) ? "length" : name == "Margin" ? "thickness" : name == "Foreground" ? "color" : name == "TextAlignment" ? "textAlignment" : name == "TextWrapping" ? "textWrapping" : name == "TextTrimming" ? "textTrimming" : name == "TextDecorations" ? "textDecorations" : name == "FlowDirection" ? "flowDirection" : name == "FontSize" || name == "LineHeight" || name == "Spacing" || name == "Padding" ? "number" : name == "FontWeight" ? "fontWeight" : name == "FontStyle" ? "fontStyle" : name == "FontStretch" ? "fontStretch" : name == "Visibility" ? "visibility" : described && border::property(property) ? value_type(descriptor.kind) : boolean ? "bool" : integer ? "integer" : name == "Command" ? "command" : (name == "DataContext" || name == "ItemsSource" || name == "SelectedItem" || name == "SelectedItems") ? "model" : "string";
             out << "{\"name\":" << quote(name) << ",\"type\":" << quote(type) << ",\"binding\":" << (bindable ? "true" : "false")
                 << ",\"animatable\":" << (described && (descriptor.flags & UI_PROPERTY_ANIMATABLE) ? "true" : "false")
@@ -647,7 +649,7 @@ std::string schema_json()
             if (name == "Value" && (kind == UI_BUTTON || kind == UI_HYPERLINK)) out << ",\"legacy\":true";
             if (kind == UI_SLIDER && name == "SmallChange")
                 out << ",\"exclusiveMinimum\":0";
-            else if (kind != UI_SLIDER && (name == "Minimum" || name == "Maximum" || name == "SmallChange"))
+            else if (name == "MaxLength" || (kind != UI_SLIDER && (name == "Minimum" || name == "Maximum" || name == "SmallChange")))
                 out << ",\"minimum\":" << (name == "SmallChange" ? 1 : 0) << ",\"maximum\":2147483647";
             if (name == "Value" || name == "SelectedIndex") {
                 if (fleck::range_template(kind)) out << ",\"templateBindingSource\":true";

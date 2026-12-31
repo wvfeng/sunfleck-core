@@ -55,6 +55,7 @@ try {
     resize: (w, h, dpi) => module._sf_resize(w, h, dpi),
     pointer: (kind, x, y) => module._sf_pointer(kind, x, y),
     key: (kind, shift) => module._sf_key(kind, shift),
+    textHistory: redo => module._sf_text_history(Number(redo)),
     focus: value => module._sf_focus(value),
     scroll: (x, y, dy) => module._sf_scroll(x, y, dy),
     contextMenu: (x, y) => module._sf_context_menu(x, y),

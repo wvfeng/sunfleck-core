@@ -433,6 +433,24 @@ public:
     }
     void setCaretIndex(uint32_t index) const { setTextSelection(index, index); }
     void selectAll() const { detail::check(ui_node_select_all(node_)); }
+    void replaceSelection(const char* text) const { detail::check(ui_node_replace_selection(node_,text)); }
+    bool canUndo() const { uint32_t value{}; detail::check(ui_node_can_undo(node_,&value)); return value != 0; }
+    bool canRedo() const { uint32_t value{}; detail::check(ui_node_can_redo(node_,&value)); return value != 0; }
+    void undo() const { detail::check(ui_node_undo(node_)); }
+    void redo() const { detail::check(ui_node_redo(node_)); }
+    void clearUndo() const { detail::check(ui_node_clear_undo(node_)); }
+    void setIsReadOnly(bool enabled) const { detail::check(ui_node_set_is_read_only(node_,enabled)); }
+    bool isReadOnly() const {
+        ui_binding_value value{};
+        detail::check(ui_node_get_property(node_,UI_PROPERTY_IS_READ_ONLY,&value));
+        return value.integer != 0;
+    }
+    void setMaxLength(int32_t length) const { detail::check(ui_node_set_max_length(node_,length)); }
+    int32_t maxLength() const {
+        ui_binding_value value{};
+        detail::check(ui_node_get_property(node_,UI_PROPERTY_MAX_LENGTH,&value));
+        return static_cast<int32_t>(value.integer);
+    }
 
     uint32_t value() const
     {

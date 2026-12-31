@@ -50,12 +50,21 @@ public sealed partial class HostedSurface
     {
         var state = new Native.HostTextState { Size = (uint)Marshal.SizeOf<Native.HostTextState>(), Version = 1 };
         SunfleckException.Check(Native.HostTextRead(app.Handle, ref state));
-        return state.Active == 0 ? null : new HostedTextState(state.Session, state.Revision, state.Multiline, state.Password,
+        if (state.Active == 0)
+        {
+            return null;
+        }
+        SunfleckException.Check(Native.HostTextGetOptions(app.Handle, state.Session, out var readOnly, out var maxLength));
+        return new HostedTextState(state.Session, state.Revision, state.Multiline, state.Password,
             state.Left, state.Top, state.Right, state.Bottom, state.ClipLeft, state.ClipTop, state.ClipRight, state.ClipBottom,
             state.SelectionStart, state.SelectionEnd, state.SelectionBackward, state.Foreground, state.Background, state.FontSize,
             state.TextLeft, state.TextTop, state.TextRight, state.TextBottom, state.LineHeight,
             state.CaretX, state.CaretY, state.ScrollX, state.ScrollY,
-            Marshal.PtrToStringUTF8(state.Text, checked((int)state.TextSize))!);
+            Marshal.PtrToStringUTF8(state.Text, checked((int)state.TextSize))!)
+        {
+            IsReadOnly = readOnly != 0,
+            MaxLength = checked((int)maxLength)
+        };
     }
     /// <summary>Commits a DOM edit. InvalidState means its session/revision became stale; reread before retrying.</summary>
     public Result UpdateText(uint session, uint revision, string text, uint first, uint last, bool backward = false)
@@ -104,7 +113,11 @@ public sealed record HostedTextState(uint Session, uint Revision, uint Multiline
     int Left, int Top, int Right, int Bottom, int ClipLeft, int ClipTop, int ClipRight, int ClipBottom,
     uint SelectionStart, uint SelectionEnd, uint SelectionBackward, uint Foreground, uint Background, uint FontSize,
     int TextLeft, int TextTop, int TextRight, int TextBottom, uint LineHeight,
-    int CaretX, int CaretY, int ScrollX, int ScrollY, string Text);
+    int CaretX, int CaretY, int ScrollX, int ScrollY, string Text)
+{
+    public bool IsReadOnly { get; init; }
+    public int MaxLength { get; init; }
+}
 
 internal static partial class Native
 {
@@ -145,6 +158,8 @@ internal static partial class Native
     }
     [DllImport(Library, EntryPoint = "ui_host_text_read", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result HostTextRead(nint app, ref HostTextState state);
+    [DllImport(Library, EntryPoint = "ui_host_text_get_options", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern Result HostTextGetOptions(nint app, uint session, out uint readOnly, out uint maxLength);
     [DllImport(Library, EntryPoint = "ui_host_text_update", CallingConvention = CallingConvention.Cdecl)]
     internal static extern Result HostTextUpdate(nint app, uint session, uint revision, byte[] text, uint size, uint first, uint last, uint backward);
     [DllImport(Library, EntryPoint = "ui_host_text_preview", CallingConvention = CallingConvention.Cdecl)]

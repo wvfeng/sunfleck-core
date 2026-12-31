@@ -34,6 +34,7 @@ try {
     scroll: app.Scroll,
     contextMenu: app.ContextMenu,
     readText: () => JSON.parse(app.ReadText()), updateText: app.UpdateText,
+    textHistory: app.TextHistory,
     previewText: (session, revision, text, first, last, backward, compositionFirst, compositionLast) =>
       app.PreviewText(session, revision, JSON.stringify({ text, first, last, backward: Boolean(backward), compositionFirst, compositionLast })),
     hitText: app.HitText, scrollText: app.ScrollText,

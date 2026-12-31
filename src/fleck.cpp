@@ -2523,6 +2523,9 @@ bool style_value(ui_node_kind kind, std::string_view name, const std::string& li
     if (!properties::find(name, property) || ui_property_describe(kind, property, &descriptor) != UI_OK) return false;
     if (command_options::property(kind, property))
         return binding_parse_value(literal, descriptor.kind, value) == UI_OK && command_options::valid(property, value.value);
+    if (property == UI_PROPERTY_MAX_LENGTH)
+        return binding_parse_value(literal, UI_VALUE_INT, value) == UI_OK &&
+            value.value.integer >= 0 && value.value.integer <= INT32_MAX;
     if (property == UI_PROPERTY_SEVERITY) {
         const auto severity = control_options::parse(name,literal);
         if (!severity) return false;

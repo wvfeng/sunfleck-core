@@ -8,6 +8,7 @@
 #include "affine.h"
 #include "layout_cache.h"
 #include "text_pages.h"
+#include "input/text_history.h"
 #include "grid_layout.h"
 #include "border.h"
 #include "geometry.h"
@@ -331,6 +332,9 @@ struct ui_node {
     std::unique_ptr<DataGridState> table;
     bool items_refresh_pending = false;
     bool accepts_return = false;
+    bool read_only = false;
+    uint32_t max_length = 0;
+    std::unique_ptr<text_editing::History> text_history;
     std::wstring placeholder_text;
     bool is_clear_button_enabled = false;
     layout::Rect clear_button_hit{};

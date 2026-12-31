@@ -1466,7 +1466,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     bool over_clear_button(const ui_node& node, int x, int y) const
     {
-        if (!node.is_clear_button_enabled || node.text.empty() || node.hosted_editor.composing ||
+        if (node.read_only || !node.is_clear_button_enabled || node.text.empty() || node.hosted_editor.composing ||
             !node.is_enabled() || !node.is_visible() || !contains(node.visible, x, y)) return false;
         const auto point = layout_point(node, x, y);
         return contains(node.clear_button_hit, int(std::floor(point.x)), int(std::floor(point.y)));
@@ -1709,13 +1709,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 cancel_drag();
                 if (!hit_allowed(node, x, y) || !over_clear_button(*node, x, y)) return;
                 assign_focus(node);
-                node->text.clear();
-                node->clear_selection();
-                node->caret = node->pending_surrogate = 0;
-                node->caret_trailing = false;
-                node->text_stops.clear();
-                publish_editor_text(*node);
-                reset_caret();
+                edit_range(*node,0,node->text.size(),{});
                 return;
             }
             if(node->kind == UI_DOCUMENT_VIEW && node->document && node->document->selecting) {
@@ -1903,6 +1897,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void replace_node_text(ui_node& node, const std::wstring& value)
     {
+        if (node.text != value) node.text_history.reset();
         node.text.assign(value);
         node.text_stops.clear();
         node.caret_trailing=false;
@@ -1940,6 +1935,7 @@ struct ui_app : ui_window_context, ui_window_session {
 
     void publish_editor_text(ui_node& node)
     {
+        node.text_stops.clear();
         node.caret_column.reset();
         if (node.editable_choice) binding_app_error(this, editable_choice::typed(node));
         if (node.date_picker) binding_app_error(this, date_picker::typed(node));
@@ -1947,6 +1943,135 @@ struct ui_app : ui_window_context, ui_window_session {
         if (node.text_source) {
             update_text_source(*node.text_source, node.text, &node);
         }
+    }
+
+    static text_editing::Selection edit_selection(const ui_node& node)
+    {
+        const auto [first,last] = node.selection();
+        return {first,last,first != last && node.caret == first};
+    }
+
+    // MaxLength and public selections use UTF-16 even when wchar_t is 32 bits.
+    // Keep the suffix after the replaced range and never split a shaped cluster.
+    static size_t fitting_prefix(const ui_node& node, size_t first, size_t last, std::wstring_view input)
+    {
+        if (!node.max_length || input.empty()) return input.size();
+        const auto text = std::wstring_view(node.text);
+        const auto suffix = text.substr(last);
+        const size_t kept = size_t(hosted_text::utf16_offset(text,first)) +
+            hosted_text::utf16_offset(suffix,suffix.size());
+        if (kept >= node.max_length) return 0;
+        const auto room = node.max_length - kept;
+        if (hosted_text::utf16_offset(input,input.size()) <= room) return input.size();
+#ifdef _WIN32
+        const auto font = text_format::effective(node);
+        TextFormatScope font_scope(font);
+        const auto stops = editor_clusters(input,room);
+        const auto end = std::upper_bound(stops.begin(),stops.end(),room);
+        return end == stops.begin() ? 0 : *std::prev(end);
+#else
+        size_t count = 0, offset = 0;
+        while (offset < input.size()) {
+            count += uint32_t(input[offset]) > 0xffff ? 2 : 1;
+            if (count > room) break;
+            ++offset;
+        }
+        while (offset && !editor_boundary(input,offset)) --offset;
+        return offset;
+#endif
+    }
+
+    void finish_edit(ui_node& node, text_editing::Selection selection, bool changed)
+    {
+        node.set_text_selection(selection.first,selection.last,selection.backward);
+        if (changed) publish_editor_text(node);
+        if (focus == &node) reset_caret();
+        else binding_app_dirty(this);
+    }
+
+    // All committed input, including paste and IME results, enters here once.
+    // A replacement that cannot fit even one cluster keeps the original selection.
+    void edit_range(ui_node& node, size_t first, size_t last, std::wstring_view input,
+                    std::optional<text_editing::Selection> selection = {})
+    {
+        if (node.read_only) return;
+        const auto length = fitting_prefix(node,first,last,input);
+        if (!length && !input.empty()) return;
+        if (length != input.size()) selection.reset();
+        const auto inserted = input.substr(0,length);
+        const auto removed = std::wstring_view(node.text).substr(first,last-first);
+        const auto after = selection.value_or(text_editing::Selection{first+length,first+length,false});
+        const bool changed = removed != inserted;
+        if (changed) {
+            const auto next_size = node.text.size() - removed.size() + inserted.size();
+            if (node.kind == UI_TEXT_BOX) {
+                if (removed.size() + inserted.size() > text_editing::History::max_units) {
+                    node.text_history.reset();
+                } else {
+                    if (!node.text_history) node.text_history = std::make_unique<text_editing::History>();
+                    text_editing::Change change{first,std::wstring(removed),std::wstring(inserted),edit_selection(node),after};
+                    if (next_size > node.text.capacity()) node.text.reserve(next_size);
+                    node.text_history->push(std::move(change));
+                }
+            }
+            node.text.replace(first,last-first,inserted);
+        }
+        finish_edit(node,after,changed);
+    }
+
+    void replace_selection(ui_node& node, std::wstring_view text)
+    {
+        const auto [first,last] = node.selection();
+        edit_range(node,first,last,text);
+    }
+
+    // A host supplies the complete value. Preserve the original replacement
+    // range when possible, including a suffix that repeats the pasted text.
+    void edit_snapshot(ui_node& node, std::wstring_view text, text_editing::Selection selection)
+    {
+        const auto old = std::wstring_view(node.text);
+        auto [first,last] = node.selection();
+        size_t tail = old.size()-last;
+        if (text.size() < first+tail || !text.starts_with(old.substr(0,first)) || !text.ends_with(old.substr(last))) {
+            const auto common = std::min(old.size(),text.size());
+            first = tail = 0;
+            while (first < common && old[first] == text[first]) ++first;
+            while (first && (!editor_boundary(old,first) || !editor_boundary(text,first))) --first;
+            while (tail < common-first && old[old.size()-tail-1] == text[text.size()-tail-1]) ++tail;
+            while (tail && (!editor_boundary(old,old.size()-tail) || !editor_boundary(text,text.size()-tail))) --tail;
+        }
+        edit_range(node,first,old.size()-tail,text.substr(first,text.size()-first-tail),selection);
+    }
+
+    void backspace(ui_node& node)
+    {
+        const auto [first,last] = node.selection();
+        edit_range(node,first == last ? previous_character(node,first) : first,last,{});
+    }
+
+    bool can_replay(const ui_node& node, bool redo) const
+    {
+        const auto* history = node.text_history.get();
+        if (!history || node.read_only || node.hosted_editor.composing || (focus == &node && ime_composing)) return false;
+        return redo ? history->cursor < history->changes.size() : history->cursor != 0;
+    }
+
+    void replay(ui_node& node, bool redo)
+    {
+        if (!can_replay(node,redo)) return;
+        auto& history = *node.text_history;
+        const auto& change = history.changes[redo ? history.cursor : history.cursor-1];
+        const auto& removed = redo ? change.removed : change.inserted;
+        const auto& inserted = redo ? change.inserted : change.removed;
+        if (change.start > node.text.size() || node.text.compare(change.start,removed.size(),removed) != 0 ||
+            (!allows_line_breaks(node) && inserted.find_first_of(L"\r\n") != inserted.npos)) {
+            node.text_history.reset();
+            return;
+        }
+        node.text.replace(change.start,removed.size(),inserted);
+        if (redo) ++history.cursor;
+        else --history.cursor;
+        finish_edit(node,redo ? change.after : change.before,true);
     }
 
     enum class EditKey { left, right, up, down, home, end, remove };
@@ -2022,6 +2147,15 @@ struct ui_app : ui_window_context, ui_window_session {
                 }
             }
             if (is_editor(source->kind)) {
+                if (code == UI_KEY_BACKSPACE && !modifiers) {
+                    backspace(*source);
+                    return true;
+                }
+                if (source->kind == UI_TEXT_BOX && ((code == 'Z' && (modifiers == UI_KEY_CTRL ||
+                    modifiers == (UI_KEY_CTRL | UI_KEY_SHIFT))) || (code == 'Y' && modifiers == UI_KEY_CTRL))) {
+                    replay(*source,code == 'Y' || (modifiers & UI_KEY_SHIFT));
+                    return true;
+                }
                 if (code == 'A' && modifiers == UI_KEY_CTRL) {
                     result = ui_node_select_all(source);
                     return true;
@@ -2054,12 +2188,6 @@ struct ui_app : ui_window_context, ui_window_session {
         return handled;
     }
 
-    static bool erase_selection(ui_node& node) {
-        const auto [first,last]=node.selection();
-        if (first==last) return false;
-        node.text.erase(first,last-first); node.caret=first; node.caret_trailing=false;
-        node.clear_selection(); return true;
-    }
     bool editor_key(EditKey key, bool extend=false, bool document_edge=false)
     {
         if (!focus || !is_editor(focus->kind) || !focus->is_enabled() || !in_scope(focus,modal_scope()) ||
@@ -2081,8 +2209,7 @@ struct ui_app : ui_window_context, ui_window_session {
 #endif
         if (!vertical) node.caret_column.reset();
         if (key==EditKey::remove) {
-            if (!erase_selection(node)) node.text.erase(node.caret,next_character(node,node.caret)-node.caret);
-            node.clear_selection(); node.caret_trailing=false; publish_editor_text(node);
+            edit_range(node,first,first == last ? next_character(node,first) : last,{});
         } else {
             const bool left=key==EditKey::left, right=key==EditKey::right;
             if (extend && !node.selection_anchor) {
@@ -2189,14 +2316,12 @@ struct ui_app : ui_window_context, ui_window_session {
         }
         auto& node = *focus;
         try {
-            const auto replace_selection = [&] {
-                erase_selection(node);
-            };
             if (character == 1) {
                 node.set_text_selection(0, node.text.size());
                 reset_caret();
                 return;
             }
+            if (node.read_only && character != 3) return;
             if (character == 3 || character == 24) {
                 if (node.kind != UI_PASSWORD_BOX && node.selection().first!=node.selection().second && OpenClipboard(hwnd)) {
                     const auto selected=node.selected_text();
@@ -2208,11 +2333,7 @@ struct ui_app : ui_window_context, ui_window_session {
                             GlobalUnlock(memory);
                             if (EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory)) {
                                 memory = nullptr;
-                                if (character == 24) {
-                                    erase_selection(node);
-                                    publish_editor_text(node);
-                                    reset_caret();
-                                }
+                                if (character == 24) replace_selection(node,{});
                             }
                         }
                         if (memory) {
@@ -2232,12 +2353,7 @@ struct ui_app : ui_window_context, ui_window_session {
                     if (!allows_line_breaks(node)) {
                         return;
                     }
-                    replace_selection();
-                    node.text.insert(node.caret++, 1, L'\n');
-                    node.clear_selection();
-                    node.caret_trailing=false;
-                    publish_editor_text(node);
-                    reset_caret();
+                    replace_selection(node,L"\n");
                 }
                 return;
             }
@@ -2261,16 +2377,10 @@ struct ui_app : ui_window_context, ui_window_session {
                         }
                         GlobalUnlock(memory);
                         CloseClipboard();
-                        replace_selection();
                         if (length && buffer[length - 1] >= 0xd800 && buffer[length - 1] <= 0xdbff) {
                             --length;
                         }
-                        node.text.insert(node.caret, buffer.data(), length);
-                        node.caret += length;
-                        node.clear_selection();
-                        node.caret_trailing=false;
-                        publish_editor_text(node);
-                        reset_caret();
+                        if (length) replace_selection(node,{buffer.data(),length});
                         return;
                     }
                 }
@@ -2278,36 +2388,23 @@ struct ui_app : ui_window_context, ui_window_session {
                 return;
             }
             if (character == 8) {
-                if (node.selection().first!=node.selection().second) {
-                    replace_selection();
-                } else if (node.caret) {
-                    const auto previous = previous_character(node, node.caret);
-                    node.text.erase(previous, node.caret - previous);
-                    node.caret = previous;
-                }
+                backspace(node);
             } else if (character >= 32 && character != 127) {
                 if (character >= 0xd800 && character <= 0xdbff) {
                     node.pending_surrogate = character;
                     return;
                 }
-                replace_selection();
                 if (character >= 0xdc00 && character <= 0xdfff) {
                     if (node.pending_surrogate) {
-                        const wchar_t pair[] = {node.pending_surrogate, character};
-                        node.text.insert(node.caret, pair, 2);
-                        node.caret += 2;
+                        const wchar_t pair[] = {std::exchange(node.pending_surrogate,wchar_t{}), character};
+                        replace_selection(node,{pair,2});
                     }
                 } else {
-                    node.text.insert(node.caret++, 1, character);
+                    node.pending_surrogate = 0;
+                    replace_selection(node,{&character,1});
                 }
-            } else {
-                return;
             }
-            node.pending_surrogate = 0;
-            node.caret_trailing=false;
-            node.clear_selection();
-            publish_editor_text(node);
-            reset_caret();
+        } catch (const std::range_error&) {
         } catch (const std::bad_alloc&) {
             closing = true;
         }
@@ -2408,12 +2505,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 return c < L' ' && (!multiline || (c != L'\r' && c != L'\n'));
             });
             value.erase(end, value.end());
-            erase_selection(*node);
-            node->text.insert(node->caret, value);
-            node->caret += value.size();
-            node->clear_selection();
-            publish_editor_text(*node);
-            reset_caret();
+            if (!value.empty()) replace_selection(*node,value);
         } catch (const std::range_error&) {
         } catch (const std::bad_alloc&) {
             closing = true;
@@ -2504,11 +2596,7 @@ struct ui_app : ui_window_context, ui_window_session {
                            node.kind != UI_PASSWORD_BOX) {
                     clipboard_text = utf8_text::encode(node.selected_text());
                     XSetSelectionOwner(display, clipboard, window, event.time);
-                    if (key == XK_x) {
-                        erase_selection(node);
-                        publish_editor_text(node);
-                        reset_caret();
-                    }
+                    if (key == XK_x) replace_selection(node,{});
                 } else if (key == XK_v) {
                     paste_target = &node;
                     XConvertSelection(display, clipboard, utf8, paste_property, window, event.time);
@@ -2516,11 +2604,7 @@ struct ui_app : ui_window_context, ui_window_session {
                 return;
             }
             if (!commit && key == XK_BackSpace) {
-                if (erase_selection(node)) {} else if (node.caret) {
-                    const auto previous = previous_character(node, node.caret);
-                    node.text.erase(previous, node.caret - previous);
-                    node.caret = previous;
-                }
+                backspace(node);
             } else {
                 std::wstring text;
                 if (!commit && (key == XK_Return || key == XK_KP_Enter)) {
@@ -2542,13 +2626,8 @@ struct ui_app : ui_window_context, ui_window_session {
                         return;
                     }
                 }
-                erase_selection(node);
-                node.text.insert(node.caret, text);
-                node.caret += text.size();
+                replace_selection(node,text);
             }
-            node.clear_selection();
-            publish_editor_text(node);
-            reset_caret();
         } catch (const std::range_error&) {
         } catch (const std::bad_alloc&) {
             closing = true;
@@ -3384,11 +3463,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
                 return false;
             }
             *output = utf8_text::encode(std::wstring_view(editor->text).substr(first, last - first));
-            if (event.kind == Event::cut) {
-                app.erase_selection(*editor);
-                app.publish_editor_text(*editor);
-                app.reset_caret();
-            }
+            if (event.kind == Event::cut) app.replace_selection(*editor,{});
             return true;
         }
         const auto key = event.value;
@@ -3439,11 +3514,7 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             return false;
         }
         if (event.kind == Event::key && key != '\r') {
-            if (!app.erase_selection(*editor) && editor->caret) {
-                const auto previous = app.previous_character(*editor, editor->caret);
-                editor->text.erase(previous, editor->caret - previous);
-                editor->caret = previous;
-            }
+            app.backspace(*editor);
         } else {
             auto value = event.kind == Event::text ? utf8_text::decode(event.characters) : std::wstring(1, L'\n');
             if (!app.allows_line_breaks(*editor)) {
@@ -3452,14 +3523,8 @@ bool macos_event(void* user, const macos::Event& event, std::string* output)
             if (value.empty()) {
                 return true;
             }
-            app.erase_selection(*editor);
-            editor->text.insert(editor->caret, value);
-            editor->caret += value.size();
+            app.replace_selection(*editor,value);
         }
-        editor->clear_selection();
-        editor->caret_trailing = false;
-        app.publish_editor_text(*editor);
-        app.reset_caret();
         return true;
     } catch (...) {
         app.render_failed = true;
@@ -4205,6 +4270,8 @@ ui_node* stage_fleck_node(ui_app* app, const fleck::Element& element, ui_node* p
                 throw std::range_error("Invalid TextBox property");
             if (property == UI_PROPERTY_PLACEHOLDER_TEXT) node->placeholder_text = utf8_text::decode(parsed.value.string);
             else if (property == UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED) node->is_clear_button_enabled = parsed.value.integer != 0;
+            else if (property == UI_PROPERTY_IS_READ_ONLY) node->read_only = parsed.value.integer != 0;
+            else if (property == UI_PROPERTY_MAX_LENGTH) node->max_length = static_cast<uint32_t>(parsed.value.integer);
             else node->accepts_return = parsed.value.integer != 0;
             properties::written(*node,property);
             continue;
@@ -4473,6 +4540,7 @@ ui_drop_effect deliver_drag(ui_app& app, ui_drag_action action, int x, int y, ui
     allowed &= drop_effects;
     const bool feedback = (node->feedback_kinds & kind) != 0;
     const bool paste = kind == UI_DROP_TEXT && node->allow_text_drop && !node->drop_handler;
+    if (paste && node->read_only) allowed = 0;
     if (!feedback || paste) allowed &= UI_DROP_EFFECT_COPY;
     auto notify = [&](ui_drag_action stage, const ui_drop_data* payload) {
         if (!feedback) return allowed ? UI_DROP_EFFECT_COPY : UI_DROP_EFFECT_NONE;
@@ -4509,8 +4577,10 @@ ui_drop_effect deliver_drag(ui_app& app, ui_drag_action action, int x, int y, ui
         DropDispatch guard(app);
         if (!node->drop_handler(node,data,node->drop_context)) return UI_DROP_EFFECT_NONE;
     } else if (paste) {
-        app.replace_node_text(*node,utf8_text::decode(data->text));
-        app.publish_editor_text(*node);
+        const auto text = utf8_text::decode(data->text);
+        if (node->read_only || (!app.allows_line_breaks(*node) && text.find_first_of(L"\r\n") != text.npos))
+            return UI_DROP_EFFECT_NONE;
+        app.edit_range(*node,0,node->text.size(),text);
     }
     return effect;
 }
@@ -4689,6 +4759,7 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                     e.minimum=node.minimum; e.maximum=node.maximum; e.small_change=node.small_change;
                     e.enabled=node.is_enabled(); e.focusable=focusable; e.focused=app.focused && app.focus==&node;
                     e.expanded=node.expanded;
+                    e.read_only=node.read_only;
                     e.selected=node.kind==UI_RADIO_BUTTON ? node.value!=0 : node.kind==UI_TREE_ITEM ? node.tree_selected :
                         (is_list_item_or_row(node.kind) || node.kind==UI_TAB_ITEM) && node.is_selected_item();
                     e.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
@@ -4747,9 +4818,10 @@ static HRESULT access_window(void* context, accessibility::Request& request)
         if (request.number < target->minimum || request.number > target->maximum) return E_INVALIDARG;
         app.invoke(*target,target->kind == UI_SLIDER ? request.number : std::round(request.number)); break;
     case Action::text:
-        if(!is_editor(target->kind)) return UIA_E_INVALIDOPERATION;
-        app.replace_node_text(*target,request.text);
-        app.publish_editor_text(*target);
+        if(!is_editor(target->kind) || target->read_only ||
+            (!app.allows_line_breaks(*target) && request.text.find_first_of(L"\r\n") != request.text.npos))
+            return UIA_E_INVALIDOPERATION;
+        app.edit_range(*target,0,target->text.size(),request.text);
         break;
     default: return UIA_E_INVALIDOPERATION;
     }
@@ -5171,12 +5243,41 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         return 0;
     case WM_CHAR:
+        if (wparam == '\b' && app->consumed_keys.test(VK_BACK)) return 0;
         if (wparam == '\r' && app->consumed_keys.test(VK_RETURN)) return 0;
         if (app->focus && is_editor(app->focus->kind)) {
             app->edit(window, static_cast<wchar_t>(wparam));
             return 0;
         }
         return DefWindowProcW(window, message, wparam, lparam);
+    case WM_IME_COMPOSITION:
+        // DefWindowProc splits a completed result into WM_CHARs. Record the
+        // entire IME result as one replacement and leave preedit to the IME.
+        if ((lparam & GCS_RESULTSTR) && app->focus && app->focus->kind == UI_TEXT_BOX &&
+            app->focus->is_enabled() && app->in_scope(app->focus,app->modal_scope())) {
+            if (app->focus->read_only) return 0;
+            if (auto context = ImmGetContext(window)) {
+                const auto bytes = ImmGetCompositionStringW(context,GCS_RESULTSTR,nullptr,0);
+                try {
+                    if (bytes > 0 && bytes % sizeof(wchar_t) == 0) {
+                        std::wstring result(bytes/sizeof(wchar_t),L'\0');
+                        if (ImmGetCompositionStringW(context,GCS_RESULTSTR,result.data(),DWORD(bytes)) == bytes) {
+                            ImmReleaseContext(window,context);
+                            context = nullptr;
+                            if (app->allows_line_breaks(*app->focus) || result.find_first_of(L"\r\n") == result.npos)
+                                app->replace_selection(*app->focus,result);
+                            return 0;
+                        }
+                    }
+                } catch (...) {
+                    if (context) ImmReleaseContext(window,context);
+                    app->render_failed = true;
+                    return 0;
+                }
+                ImmReleaseContext(window,context);
+            }
+        }
+        return DefWindowProcW(window,message,wparam,lparam);
     case WM_IME_ENDCOMPOSITION:
         app->ime_composing = false;
         return DefWindowProcW(window, message, wparam, lparam);
@@ -9102,12 +9203,8 @@ ui_result ui_node_get_text_selection(ui_node* node, ui_text_selection* selection
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
-ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward)
+static ui_window_context* editor_window(ui_app& app, ui_node* node)
 {
-    if (!node || !is_editor(node->kind) || start > end || backward > 1) return UI_ERROR_INVALID_ARGUMENT;
-    auto& app = *node->owner;
-    if (auto status = check(&app); status != UI_OK) return status;
-    SessionScope session(app, node->window_owner);
     // Editing a background window must not disturb the current window's IME
     // or reset its caret blink. A detached editor can be prepared before focus.
     auto* target = app.current;
@@ -9117,7 +9214,16 @@ ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end
             if (window.get() != app.current && window->focus == node) target = window.get();
         }
     }
-    WindowScope context(app, target);
+    return target;
+}
+
+ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward)
+{
+    if (!node || !is_editor(node->kind) || start > end || backward > 1) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *node->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    SessionScope session(app, node->window_owner);
+    WindowScope context(app, editor_window(app,node));
     if (app.focus == node && (app.ime_composing || node->hosted_editor.composing)) return UI_ERROR_INVALID_STATE;
     try {
         const auto first = hosted_text::native_offset(node->text, start);
@@ -9149,6 +9255,67 @@ ui_result ui_node_select_all(ui_node* node)
         return ui_node_set_text_selection(node, 0, hosted_text::utf16_offset(node->text, node->text.size()), 0);
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
       catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+static ui_result editor_action(ui_node* node, auto action)
+{
+    if (!node || node->kind != UI_TEXT_BOX) return UI_ERROR_INVALID_ARGUMENT;
+    auto& app = *node->owner;
+    if (auto status = check(&app); status != UI_OK) return status;
+    SessionScope session(app,node->window_owner);
+    WindowScope context(app,editor_window(app,node));
+    try {
+        return action(app);
+    } catch (const std::range_error&) { return UI_ERROR_INVALID_ARGUMENT; }
+      catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
+      catch (...) { return UI_ERROR_INVALID_STATE; }
+}
+
+ui_result ui_node_replace_selection(ui_node* node, const char* utf8)
+{
+    if (!utf8) return UI_ERROR_INVALID_ARGUMENT;
+    return editor_action(node,[&](ui_app& app) {
+        if (node->read_only || node->hosted_editor.composing || (app.focus == node && app.ime_composing))
+            return UI_ERROR_INVALID_STATE;
+        const auto text = hosted_text::decode(utf8);
+        if (!app.allows_line_breaks(*node) && text.find_first_of(L"\r\n") != text.npos)
+            return UI_ERROR_INVALID_ARGUMENT;
+        app.replace_selection(*node,text);
+        return UI_OK;
+    });
+}
+
+static ui_result editor_history(ui_node* node, bool redo, uint32_t* available)
+{
+    return editor_action(node,[&](ui_app& app) {
+        if (available) *available = app.can_replay(*node,redo);
+        else {
+            if (!app.can_replay(*node,redo)) return UI_ERROR_INVALID_STATE;
+            app.replay(*node,redo);
+        }
+        return UI_OK;
+    });
+}
+
+ui_result ui_node_can_undo(ui_node* node, uint32_t* available)
+{
+    return available ? editor_history(node,false,available) : UI_ERROR_INVALID_ARGUMENT;
+}
+
+ui_result ui_node_can_redo(ui_node* node, uint32_t* available)
+{
+    return available ? editor_history(node,true,available) : UI_ERROR_INVALID_ARGUMENT;
+}
+
+ui_result ui_node_undo(ui_node* node) { return editor_history(node,false,nullptr); }
+ui_result ui_node_redo(ui_node* node) { return editor_history(node,true,nullptr); }
+
+ui_result ui_node_clear_undo(ui_node* node)
+{
+    return editor_action(node,[&](ui_app&) {
+        node->text_history.reset();
+        return UI_OK;
+    });
 }
 
 static void clear_visual_input(ui_app* app, const std::set<ui_node*>& old, bool detach)
@@ -14078,6 +14245,19 @@ ui_result ui_host_text_read(ui_app* app, ui_host_text_state* state)
       catch (...) { return UI_ERROR_INVALID_STATE; }
 }
 
+ui_result ui_host_text_get_options(ui_app* app, uint32_t session, uint32_t* read_only, uint32_t* max_length)
+{
+    if (!read_only || !max_length) return UI_ERROR_INVALID_ARGUMENT;
+    HostedViewScope view(app);
+    if (!view.valid) return UI_ERROR_INVALID_STATE;
+    if (auto status = check_host(app); status != UI_OK) return status;
+    if (!session || session != app->host_text.id || !app->focused || !app->focus ||
+        app->focus->debug_id != app->host_text.node_id) return UI_ERROR_INVALID_STATE;
+    *read_only = app->focus->read_only;
+    *max_length = app->focus->max_length;
+    return UI_OK;
+}
+
 ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
     const char* utf8, uint32_t size, uint32_t first, uint32_t last, uint32_t backward)
 {
@@ -14099,10 +14279,16 @@ ui_result ui_host_text_update(ui_app* app, uint32_t session, uint32_t revision,
 #endif
         if (!editor_boundary(text, start) || (start != end && !editor_boundary(text, end))) return UI_ERROR_INVALID_ARGUMENT;
         HostedDispatch dispatch(*app);
-        const bool changed = node.text != text;
-        node.text = std::move(text);
-        node.set_text_selection(start, end, backward != 0);
-        if (changed) { node.text_stops.clear(); app->publish_editor_text(node); }
+        if (node.text != text) {
+            if (node.read_only) return UI_ERROR_INVALID_STATE;
+            app->edit_snapshot(node,text,{start,end,backward != 0});
+            if (node.text != text) {
+                const auto actual = ui_app::edit_selection(node);
+                first = hosted_text::utf16_offset(node.text,actual.first);
+                last = hosted_text::utf16_offset(node.text,actual.last);
+                backward = actual.backward;
+            }
+        } else node.set_text_selection(start,end,backward != 0);
         app->host_text.accept(node, first, last, backward);
         app->reset_caret();
         return UI_OK;
@@ -14126,6 +14312,7 @@ ui_result ui_host_text_preview(ui_app* app, uint32_t session, uint32_t revision,
     if ((!utf8 && size) || size > app->limits.host_input_bytes || first > last || backward > 1 || composition_first > composition_last) {
         return UI_ERROR_INVALID_ARGUMENT;
     }
+    if (app->focus->read_only) return UI_ERROR_INVALID_STATE;
     try {
         auto text = hosted_text::decode(std::string_view(utf8 ? utf8 : "", size));
         if (!state.multiline && text.find_first_of(L"\r\n") != std::wstring::npos) { return UI_ERROR_INVALID_ARGUMENT; }

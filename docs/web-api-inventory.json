@@ -2676,6 +2676,14 @@
       ]
     },
     {
+      "c": "ui_host_text_get_options",
+      "status": "hosted-covered",
+      "cppWrappers": [],
+      "csharpInterop": [
+        "bindings/csharp/HostedSurface.cs"
+      ]
+    },
+    {
       "c": "ui_host_text_hit_test",
       "status": "hosted-covered",
       "cppWrappers": [],
@@ -3149,6 +3157,26 @@
       ]
     },
     {
+      "c": "ui_node_can_redo",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
+      ]
+    },
+    {
+      "c": "ui_node_can_undo",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
+      ]
+    },
+    {
       "c": "ui_node_capture_pointer",
       "status": "hosted-covered",
       "cppWrappers": [
@@ -3216,6 +3244,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/RegisteredProperties.cs"
+      ]
+    },
+    {
+      "c": "ui_node_clear_undo",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
       ]
     },
     {
@@ -3667,6 +3705,16 @@
       ]
     },
     {
+      "c": "ui_node_redo",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
+      ]
+    },
+    {
       "c": "ui_node_register_visual_state",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3704,6 +3752,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/NodeChildren.cs"
+      ]
+    },
+    {
+      "c": "ui_node_replace_selection",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
       ]
     },
     {
@@ -4250,6 +4308,16 @@
       ],
       "csharpInterop": [
         "bindings/csharp/Native.cs"
+      ]
+    },
+    {
+      "c": "ui_node_undo",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/TextEditing.cs"
       ]
     },
     {

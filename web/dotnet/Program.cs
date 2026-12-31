@@ -190,6 +190,11 @@ public static partial class BrowserApp
     [JSExport] public static int Resize(int width, int height, int dpi) { surface!.Resize((uint)width, (uint)height, (uint)dpi); return 0; }
     [JSExport] public static int Pointer(int action, int x, int y) { surface!.Pointer((PointerAction)action, x, y); return 0; }
     [JSExport] public static int Key(int key, int shift) { surface!.Key((HostedKey)key, shift != 0); return 0; }
+    [JSExport] public static int TextHistory(bool redo)
+    {
+        surface!.KeyDown(redo ? 'Y' : 'Z', KeyModifiers.Ctrl);
+        return 0;
+    }
     [JSExport] public static int Focus(int focused) { surface!.Focus(focused != 0); return 0; }
     [JSExport] public static int Scroll(int x, int y, int dy) { surface!.Scroll(x, y, dy); return 0; }
     [JSExport] public static int ContextMenu(int x, int y) { surface!.ContextMenu(x, y); return 0; }

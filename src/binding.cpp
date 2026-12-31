@@ -136,6 +136,8 @@ const char* apply_error(const ui_node& node, ui_property property, ui_value_kind
     case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER: return type != UI_VALUE_STRING ? "type_mismatch" : "invalid_target_value";
     case UI_PROPERTY_EXPAND_DIRECTION: return type != UI_VALUE_ENUM ? "type_mismatch" : "invalid_target_value";
+    case UI_PROPERTY_MAX_LENGTH: return type == UI_VALUE_INT ? "invalid_target_value" : "type_mismatch";
+    case UI_PROPERTY_IS_READ_ONLY:
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
@@ -407,6 +409,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
     }
     case UI_PROPERTY_PLACEHOLDER_TEXT:
     case UI_PROPERTY_HEADER:
+    case UI_PROPERTY_IS_READ_ONLY:
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
     case UI_PROPERTY_IS_EXPANDED:
@@ -419,6 +422,7 @@ ui_result convert(ui_node& node, const PropertyBinding& binding, const Value& va
         }
         break;
     case UI_PROPERTY_EXPAND_DIRECTION: break;
+    case UI_PROPERTY_MAX_LENGTH:
     case UI_PROPERTY_MINIMUM: case UI_PROPERTY_MAXIMUM: case UI_PROPERTY_SMALL_CHANGE:
         if (v.kind != UI_VALUE_INT) return UI_ERROR_INVALID_ARGUMENT;
         break;

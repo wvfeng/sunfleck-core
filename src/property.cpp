@@ -10,7 +10,8 @@ namespace {
 constexpr const char* names[] = {"Text", "Content", "IsEnabled", "Value", "Command", "Height", "Width",
     "MinWidth", "MaxWidth", "MinHeight", "MaxHeight", "Margin", "HorizontalAlignment", "VerticalAlignment", "Spacing", "Padding", "Weight", "DataContext", "Background", "BorderBrush", "BorderThickness", "CornerRadius", "Visibility", "IsHitTestVisible", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontStretch", "Foreground", "TextAlignment", "TextWrapping", "TextTrimming", "LineHeight", "TextDecorations", "FlowDirection", "ClipToBounds", "Opacity", "RenderTransform", "RenderTransformOrigin", "LayoutTransform", "IsTabStop", "TabIndex", "IsFocusScope", "ItemsSource", "Source", "CornerMode", "ChildCornerMode", "Header", "IsExpanded", "ExpandDirection", "AcceptsReturn", "PlaceholderText", "IsClearButtonEnabled", "SelectedItems",
     "OverlayOpacity", "Severity", "IsTextSelectionEnabled", "X1", "Y1", "X2", "Y2", "StrokeThickness", "Fill", "Stroke", "Data", "CommandParameter", "SelectedItem",
-    "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth", "IsThreeState", "Minimum", "Maximum", "SmallChange"};
+    "Icon", "Appearance", "AccessibleName", "ToolTip", "Overflow", "IsEqualWidth", "IsThreeState", "Minimum", "Maximum", "SmallChange",
+    "IsReadOnly", "MaxLength"};
 static_assert(std::size(names) == properties::count);
 ui_binding_value floating(double number) { ui_binding_value value{}; value.kind=UI_VALUE_DOUBLE; value.number=number; return value; }
 ui_binding_value integer(int64_t number) { ui_binding_value value{}; value.kind = UI_VALUE_INT; value.integer = number; return value; }
@@ -73,7 +74,7 @@ const char* properties::source_name(ui_property_source source) {
 ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_property_descriptor* descriptor) {
     if (!descriptor || descriptor->struct_size != sizeof(*descriptor) || descriptor->version != 1 ||
         !ui_node_kind_is_valid(kind) || !properties::valid(property) ||
-        (property >= UI_PROPERTY_ICON && !command_options::property(kind, property)) ||
+        (property >= UI_PROPERTY_ICON && property <= UI_PROPERTY_SMALL_CHANGE && !command_options::property(kind, property)) ||
         (property == UI_PROPERTY_IS_EXPANDED && kind == UI_TREE_ITEM) ||
         (!devtools::attribute_allowed(kind, names[property]) && property != UI_PROPERTY_DATA_CONTEXT && !(property == UI_PROPERTY_COMMAND && devtools::indexed(kind)))) return UI_ERROR_INVALID_ARGUMENT;
     ui_property_descriptor result{};
@@ -190,6 +191,11 @@ ui_result ui_property_describe(ui_node_kind kind, ui_property property, ui_prope
         result.default_value = string("");
         result.flags |= UI_PROPERTY_AFFECTS_MEASURE | UI_PROPERTY_AFFECTS_RENDER;
         break;
+    case UI_PROPERTY_MAX_LENGTH:
+        result.default_value = integer(0);
+        result.flags |= UI_PROPERTY_AFFECTS_INPUT;
+        break;
+    case UI_PROPERTY_IS_READ_ONLY:
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_ACCEPTS_RETURN:
         result.default_value.kind = UI_VALUE_BOOL;
@@ -372,6 +378,19 @@ static ui_result apply_property(ui_node* node, ui_property property, const ui_bi
         invalidate_layout(*node, descriptor.flags);
         binding_app_dirty(node->owner);
         return UI_OK;
+    case UI_PROPERTY_IS_READ_ONLY:
+        node->read_only = value->integer != 0;
+        if (node->read_only) {
+            node->pending_surrogate = 0;
+            node->hosted_editor.composing = false;
+            node->hosted_editor.draft.clear();
+        }
+        invalidate_layout(*node, descriptor.flags);
+        binding_app_dirty(node->owner);
+        return UI_OK;
+    case UI_PROPERTY_MAX_LENGTH:
+        node->max_length = static_cast<uint32_t>(value->integer);
+        return UI_OK;
     case UI_PROPERTY_HEADER:
         node->header = utf8_text::decode(value->string);
         invalidate_layout(*node, descriptor.flags);
@@ -507,6 +526,8 @@ ui_result ui_node_get_property(ui_node* node, ui_property property, ui_binding_v
             node->property_text = utf8_text::encode(node->placeholder_text); result.string = node->property_text.c_str(); break;
         case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED: result.integer = node->is_clear_button_enabled; break;
         case UI_PROPERTY_ACCEPTS_RETURN: result.integer = node->accepts_return; break;
+        case UI_PROPERTY_IS_READ_ONLY: result.integer = node->read_only; break;
+        case UI_PROPERTY_MAX_LENGTH: result.integer = node->max_length; break;
         case UI_PROPERTY_EXPAND_DIRECTION: result.integer = node->expand_direction; break;
         case UI_PROPERTY_TEXT: case UI_PROPERTY_CONTENT:
             node->property_text = utf8_text::encode(node->display_text()); result.string = node->property_text.c_str(); break;
@@ -590,6 +611,9 @@ ui_result validate_value(ui_node& node, ui_property property, const ui_binding_v
         if (!value.integer && node.display_text().find_first_of(L"\r\n") != std::wstring::npos)
             return UI_ERROR_INVALID_ARGUMENT;
         return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_MAX_LENGTH:
+        return value.integer >= 0 && value.integer <= INT32_MAX ? UI_OK : UI_ERROR_INVALID_ARGUMENT;
+    case UI_PROPERTY_IS_READ_ONLY:
     case UI_PROPERTY_IS_CLEAR_BUTTON_ENABLED:
     case UI_PROPERTY_IS_EXPANDED:
         return value.integer == 0 || value.integer == 1 ? UI_OK : UI_ERROR_INVALID_ARGUMENT;

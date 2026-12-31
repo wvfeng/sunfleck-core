@@ -22,7 +22,7 @@ struct Session {
     std::wstring baseline;
     std::string utf8;
     size_t caret = 0;
-    bool select_all = false;
+    bool select_all = false, read_only = false;
     uint32_t start = 0, end = 0, backward = 0;
 
     void observe(ui_node* node);
