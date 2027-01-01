@@ -4,6 +4,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace sunfleck;
 #define CHECK(expression) do { if (!(expression)) throw std::runtime_error(std::to_string(__LINE__) + ": " #expression); } while (false)
@@ -340,6 +341,72 @@ static void inheritedNotifications() {
     CHECK(changes.calls == 4 && child.propertyValue(level).integer == 2);
 }
 
+static void inheritedBatch() {
+    struct Trace {
+        ui_node* root;
+        ui_node* last;
+        ui_result reentrant = UI_OK;
+        std::vector<ui_node*> seen;
+    } trace{};
+    App app(UI_SOFTWARE, true);
+    auto root = app.createNode(UI_STACK_PANEL), next = app.createNode(UI_STACK_PANEL);
+    auto branch = app.createNode(UI_STACK_PANEL);
+    root.append(branch);
+    std::vector<ui_node*> expected{root.nativeHandle(), branch.nativeHandle()};
+    for (int i = 0; i < 64; ++i) {
+        auto child = app.createNode(UI_BUTTON);
+        branch.append(child);
+        expected.push_back(child.nativeHandle());
+    }
+    trace.root = expected.front();
+    trace.last = expected.back();
+    auto metadata = propertyMetadata(number(0), UI_PROPERTY_INHERITS | UI_PROPERTY_BINDABLE);
+    metadata.context = &trace;
+    metadata.validate = [](ui_node* node, const ui_binding_value* value, void* context) {
+        return node == static_cast<Trace*>(context)->last && value->integer == 99 ? UI_ERROR_INVALID_ARGUMENT : UI_OK;
+    };
+    metadata.changed = [](ui_node* node, ui_property_id id, const ui_binding_value*, const ui_binding_value*, void* context) {
+        auto& state = *static_cast<Trace*>(context);
+        state.seen.push_back(node);
+        if (node == state.root) {
+            const auto local = number(5);
+            state.reentrant = ui_node_set_registered_property(state.last, id, UI_PRECEDENCE_LOCAL, &local);
+        }
+    };
+    auto level = app.registerAttachedProperty("Scope", "Level", metadata);
+    root.setPropertyValue(level, number(7));
+    CHECK(trace.seen == expected && trace.reentrant == UI_ERROR_INVALID_STATE);
+    trace.seen.clear();
+    const auto rejected = number(99);
+    CHECK(ui_node_set_registered_property(trace.root, level.id, UI_PRECEDENCE_LOCAL, &rejected) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(trace.seen.empty());
+    for (auto* node : expected) {
+        ui_binding_value value{};
+        CHECK(ui_node_get_registered_property(node, level.id, &value) == UI_OK && value.integer == 7);
+    }
+
+    // The last slot receives both an inherited and a context binding update
+    // in the same move. Only the final effective value should be published.
+    auto last = branch.child(UI_LOGICAL_TREE, 63);
+    last.bindContext(level, "Count", UI_BIND_ONE_WAY);
+    int count = 12;
+    PropertyModel model(app);
+    model.property("Count", [&] { return count; });
+    next.setDataContext(model.nativeHandle());
+    next.setPropertyValue(level, number(3));
+    trace.seen.clear();
+    branch.moveTo(next);
+    expected.erase(expected.begin());
+    CHECK(trace.seen == expected && branch.propertyValue(level).integer == 3);
+    CHECK(last.propertyValue(level).integer == 12 && last.propertySource(level) == UI_PROPERTY_SOURCE_BINDING);
+    trace.seen.clear();
+    count = 13;
+    model.notify("Count");
+    CHECK(trace.seen.size() == 1 && trace.seen.front() == trace.last && last.propertyValue(level).integer == 13);
+    last.clearProperty(level);
+    CHECK(last.propertyValue(level).integer == 3 && last.propertySource(level) == UI_PROPERTY_SOURCE_INHERITED);
+}
+
 static const void* referenceOf(const ui_binding_value& value) {
     return value.kind == UI_VALUE_COMMAND ? static_cast<const void*>(value.command) : value.model;
 }
@@ -542,6 +609,7 @@ int main() try {
     coercedWriteback();
     changedDependencies();
     inheritedNotifications();
+    inheritedBatch();
     retiredReferences(UI_VALUE_COMMAND);
     retiredReferences(UI_VALUE_MODEL);
     releaseDuringContextDetach();

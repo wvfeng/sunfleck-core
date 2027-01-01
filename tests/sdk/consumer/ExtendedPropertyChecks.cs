@@ -153,6 +153,7 @@ internal static class ExtendedPropertyChecks
         {
             throw new Exception("App shutdown published a property change.");
         }
+        CheckInheritedBatch();
     }
 
     private static void CheckChangedWrites(App app, Node button)
@@ -193,6 +194,42 @@ internal static class ExtendedPropertyChecks
         if (button.GetProperty(first) != 3 || button.GetProperty(second) != 4 || blocked != 3)
         {
             throw new Exception("A Changed callback could not update another property on the same node.");
+        }
+    }
+
+    private static void CheckInheritedBatch()
+    {
+        using var app = new App(Renderer.Software, headless: true);
+        var root = new StackPanel(app);
+        var children = Enumerable.Range(0, 64).Select(_ => new Button(app)).ToArray();
+        foreach (var child in children) { root.Children.Add(child); }
+        var last = children[^1].Node.DebugId;
+        var changes = new List<ulong>();
+        var property = app.RegisterAttachedProperty("Scope", "Level", new PropertyMetadata<int>(0,
+            PropertyEffects.Inherits, Validate: (node, value) => value != 99 || node.DebugId != last,
+            Changed: (node, _, _) => changes.Add(node.DebugId)));
+        root.SetValue(property, 7);
+        if (!changes.SequenceEqual(children.Select(child => child.Node.DebugId).Prepend(root.Node.DebugId)))
+        {
+            throw new Exception("Inherited changes were duplicated or delivered out of tree order.");
+        }
+        changes.Clear();
+        try
+        {
+            root.SetValue(property, 99);
+            throw new Exception("An inherited value rejected by the last child was accepted.");
+        }
+        catch (SunfleckException ex) when (ex.Result == Result.InvalidArgument) { }
+        if (changes.Count != 0 || root.GetValue(property) != 7 || children.Any(child => child.GetValue(property) != 7))
+        {
+            throw new Exception("An invalid inherited value was partially published.");
+        }
+        children[15].SetValue(property, 4);
+        changes.Clear();
+        root.SetValue(property, 8);
+        if (changes.Count != children.Length || children[15].GetValue(property) != 4 || changes.Contains(children[15].Node.DebugId))
+        {
+            throw new Exception("An inherited change escaped a local override.");
         }
     }
 

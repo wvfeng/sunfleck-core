@@ -5,8 +5,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace routed_events { struct Registry; }
 namespace components {
@@ -144,12 +146,23 @@ struct ContextBindingUpdate {
     BindingValue effective;
     bool reconnect = false, disconnect = false;
 };
-const ContextBindingUpdate* pending_property(const std::vector<ContextBindingUpdate>& updates, const ui_component& component, const std::string& name);
-void record_property_update(std::vector<ContextBindingUpdate>& updates, ContextBindingUpdate update);
-ui_result prepare_inherited_values(ui_node& node, std::vector<ContextBindingUpdate>& updates);
-ui_result prepare_inherited_subtree(ui_node& node, std::vector<ContextBindingUpdate>& updates);
+// Publish in traversal order. Large batches also index the stable property
+// slots so sibling lookups do not rescan all earlier changes.
+struct ContextBindingUpdates {
+    std::vector<ContextBindingUpdate> entries;
+    struct Index {
+        std::unordered_map<const ui_component::Value*, size_t> slots;
+        std::unordered_map<const ui_model*, ui_component*> models;
+    };
+    std::optional<Index> index;
+    size_t position(const ui_component& component, const std::string& name) const;
+    const ContextBindingUpdate* pending(const ui_component& component, const std::string& name) const;
+    void record(ContextBindingUpdate update);
+};
+ui_result prepare_inherited_values(ui_node& node, ContextBindingUpdates& updates);
+ui_result prepare_inherited_subtree(ui_node& node, ContextBindingUpdates& updates);
 ui_result bind_context_property(ui_component& component, const char* name, const char* path, ui_binding_mode mode);
-ui_result prepare_context_bindings(ui_component& component, ui_model* model, std::vector<ContextBindingUpdate>& updates);
-const BindingValue* prepared_binding_value(const std::vector<ContextBindingUpdate>& updates, ui_model* model, const std::string& path);
-ui_result commit_context_bindings(std::vector<ContextBindingUpdate>& updates);
+ui_result prepare_context_bindings(ui_component& component, ui_model* model, ContextBindingUpdates& updates);
+const BindingValue* prepared_binding_value(const ContextBindingUpdates& updates, ui_model* model, const std::string& path);
+ui_result commit_context_bindings(ContextBindingUpdates& updates);
 }

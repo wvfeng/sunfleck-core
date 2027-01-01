@@ -2547,7 +2547,7 @@ struct ContextPlan {
     std::vector<ui_node*> routed;
     std::vector<ui_node*> content_hosts;
     std::vector<std::pair<ui_node*, ui_model*>> grids;
-    std::vector<components::ContextBindingUpdate> components;
+    components::ContextBindingUpdates components;
 };
 ui_result prepare_node_context(ui_node& node, ui_model* model, ContextPlan& updates)
 {

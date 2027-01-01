@@ -164,14 +164,14 @@ ui_result set(ui_component &c, const std::string &name,
             }
         }
     }
-    std::vector<components::ContextBindingUpdate> updates(1);
-    auto& update = updates.front();
+    components::ContextBindingUpdates updates;
+    auto& update = updates.entries.emplace_back();
     update.component = &c; update.name = name;
     update.layers = std::move(layers); update.effective = std::move(effective);
     update.disconnect = clear && !from_binding && precedence == UI_PRECEDENCE_LOCAL;
     if (target.metadata.flags & UI_PROPERTY_INHERITS)
         if (auto status = components::prepare_inherited_subtree(*c.host, updates); status != UI_OK) return status;
-    PreparedCommit commit(updates);
+    PreparedCommit commit(updates.entries);
     if (write_local) {
         const auto connected = c.connections.find(name);
         if (connected != c.connections.end() &&
@@ -188,7 +188,7 @@ ui_result set(ui_component &c, const std::string &name,
             ++model->callbacks;
             ui_result result;
             try {
-                const auto& candidate = masked ? copied : updates.front().effective;
+                const auto& candidate = masked ? copied : updates.entries.front().effective;
                 result = property->second.set(property->second.context, &candidate.value);
             } catch (...) {
                 result = UI_ERROR_INVALID_STATE;
@@ -201,7 +201,7 @@ ui_result set(ui_component &c, const std::string &name,
             // on equality.
         }
     }
-    auto result = commit.publish(updates);
+    auto result = commit.publish(updates.entries);
     if (write_local) {
         const auto connected = c.connections.find(name);
         if (connected != c.connections.end() &&
@@ -838,7 +838,7 @@ void components::prepare(ui_node &node, const fleck::Element &element,
 ui_result components::bind(ui_node &node, const fleck::Element &element,
                            ui_model *inherited) {
     if (node.component) {
-        std::vector<ContextBindingUpdate> updates;
+        ContextBindingUpdates updates;
         if (auto status = prepare_inherited_values(node, updates); status != UI_OK) return status;
     // A descendant validator must not rewrite an ancestor whose value it is validating.
     std::optional<PropertyChangeScope> ancestor;
@@ -1267,19 +1267,40 @@ ui_result prepare_connection(ui_component& c, const char* name, ui_model* model,
     return UI_OK;
 }
 }
-const BindingValue* components::prepared_binding_value(const std::vector<ContextBindingUpdate>& updates, ui_model* model, const std::string& path) {
-    for (auto it = updates.rbegin(); it != updates.rend(); ++it)
-        if (model && it->component->properties.get() == model && it->name == path) return &it->effective;
+const BindingValue* components::prepared_binding_value(const ContextBindingUpdates& updates, ui_model* model, const std::string& path) {
+    if (!model) return nullptr;
+    if (updates.index) {
+        const auto found = updates.index->models.find(model);
+        if (found == updates.index->models.end()) return nullptr;
+        const auto* pending = updates.pending(*found->second, path);
+        return pending ? &pending->effective : nullptr;
+    }
+    for (auto it = updates.entries.rbegin(); it != updates.entries.rend(); ++it)
+        if (it->component->properties.get() == model && it->name == path) return &it->effective;
     return nullptr;
 }
-const components::ContextBindingUpdate* components::pending_property(const std::vector<ContextBindingUpdate>& updates,
-    const ui_component& component, const std::string& name) {
-    for (auto it = updates.rbegin(); it != updates.rend(); ++it)
-        if (it->component == &component && it->name == name) return &*it;
-    return nullptr;
+size_t components::ContextBindingUpdates::position(const ui_component& component, const std::string& name) const {
+    if (index) {
+        const auto slot = component.values.find(name);
+        if (slot == component.values.end()) return entries.size();
+        const auto found = index->slots.find(&slot->second);
+        return found == index->slots.end() ? entries.size() : found->second;
+    }
+    for (size_t i = entries.size(); i > 0; --i) {
+        const auto& item = entries[i-1];
+        if (item.component == &component && item.name == name) return i-1;
+    }
+    return entries.size();
 }
-void components::record_property_update(std::vector<ContextBindingUpdate>& updates, ContextBindingUpdate update) {
-    for (auto& pending : updates) if (pending.component == update.component && pending.name == update.name) {
+const components::ContextBindingUpdate* components::ContextBindingUpdates::pending(
+    const ui_component& component, const std::string& name) const {
+    const auto pos = position(component, name);
+    return pos == entries.size() ? nullptr : &entries[pos];
+}
+void components::ContextBindingUpdates::record(ContextBindingUpdate update) {
+    const auto pos = position(*update.component, update.name);
+    if (pos != entries.size()) {
+        auto& pending = entries[pos];
         if (!update.reconnect && !update.disconnect) {
             update.connection = std::move(pending.connection);
             update.reconnect = pending.reconnect; update.disconnect = pending.disconnect;
@@ -1287,17 +1308,31 @@ void components::record_property_update(std::vector<ContextBindingUpdate>& updat
         pending = std::move(update);
         return;
     }
-    updates.push_back(std::move(update));
+    entries.push_back(std::move(update));
+    // Common one-property writes and small branches need no hash allocations.
+    constexpr size_t threshold = 16;
+    if (entries.size() < threshold) return;
+    const auto first = index ? pos : 0;
+    if (!index) {
+        index.emplace();
+        index->slots.reserve(threshold);
+    }
+    for (size_t i = first; i < entries.size(); ++i) {
+        const auto& entry = entries[i];
+        auto& component = *entry.component;
+        index->slots.emplace(&component.values.at(entry.name), i);
+        if (component.properties) index->models.emplace(component.properties.get(), &component);
+    }
 }
 namespace {
 const BindingValue* inherited_value(ui_node& host, const components::Type* type, const std::string& name,
-                                    const std::vector<components::ContextBindingUpdate>& updates) {
+                                    const components::ContextBindingUpdates& updates) {
     for (auto* node = host.inheritance_parent(); node; node = node->inheritance_parent()) {
         auto* parent = (type ? node->component : node->extended_properties).get();
         if (!parent || parent->type.get() != type) continue;
         auto found = parent->values.find(name);
         if (found == parent->values.end()) continue;
-        const auto* pending = components::pending_property(updates, *parent, name);
+        const auto* pending = updates.pending(*parent, name);
         const auto& layers = pending ? pending->layers : found->second.layers;
         if (!layers.values.empty()) return pending ? &pending->effective : &found->second;
     }
@@ -1337,13 +1372,13 @@ ui_result components::initialize_extension(ui_node& node, const ExtendedMetadata
     return UI_OK;
 }
 namespace components {
-static ui_result prepare_inherited(ui_node& node, ui_component& component, std::vector<ContextBindingUpdate>& updates) {
+static ui_result prepare_inherited(ui_node& node, ui_component& component, ContextBindingUpdates& updates) {
     if (component.changing_property) return UI_ERROR_INVALID_STATE;
     for (const auto& [name, stored] : component.values) {
         if (!(stored.metadata.flags & UI_PROPERTY_INHERITS)) continue;
         const auto& property = default_property(component, name);
         const auto* incoming = inherited_value(node, component.type.get(), name, updates);
-        const auto* pending = pending_property(updates, component, property.name);
+        const auto* pending = updates.pending(component, property.name);
         const auto& layers = pending ? pending->layers : stored.layers;
         const auto previous = std::find_if(layers.values.begin(), layers.values.end(), [](const auto& entry) {
             return entry.first == UI_PRECEDENCE_INHERITED;
@@ -1362,11 +1397,11 @@ static ui_result prepare_inherited(ui_node& node, ui_component& component, std::
             component.changing_property = true;
             if (auto status = effective_value(component, stored, update.effective); status != UI_OK) return status;
         }
-        record_property_update(updates, std::move(update));
+        updates.record(std::move(update));
     }
     return UI_OK;
 }
-static ui_result prepare_inherited_extensions(ui_node& node, std::vector<ContextBindingUpdate>& updates) {
+static ui_result prepare_inherited_extensions(ui_node& node, ContextBindingUpdates& updates) {
     // Walk parent before child, including nodes never queried through the API.
     // Stage the incoming layer separately from the default so a rejected
     // descendant cannot publish any of the proposed inherited values.
@@ -1383,14 +1418,14 @@ static ui_result prepare_inherited_extensions(ui_node& node, std::vector<Context
     }
     return node.extended_properties ? prepare_inherited(node, *node.extended_properties, updates) : UI_OK;
 }
-ui_result prepare_inherited_values(ui_node& node, std::vector<ContextBindingUpdate>& updates) {
+ui_result prepare_inherited_values(ui_node& node, ContextBindingUpdates& updates) {
     if (node.component) {
         if (auto status = prepare_inherited(node, *node.component, updates); status != UI_OK) return status;
     }
     return prepare_inherited_extensions(node, updates);
 }
 } // namespace components
-ui_result components::prepare_inherited_subtree(ui_node& node, std::vector<ContextBindingUpdate>& updates) {
+ui_result components::prepare_inherited_subtree(ui_node& node, ContextBindingUpdates& updates) {
     if (auto status = prepare_inherited_values(node, updates); status != UI_OK) return status;
     // A descendant callback may read its ancestors but cannot replace the
     // source being propagated while this plan is still being validated.
@@ -1400,7 +1435,7 @@ ui_result components::prepare_inherited_subtree(ui_node& node, std::vector<Conte
         if (auto status = prepare_inherited_subtree(*child, updates); status != UI_OK) return status;
     return UI_OK;
 }
-ui_result components::prepare_context_bindings(ui_component& component, ui_model* model, std::vector<ContextBindingUpdate>& updates) {
+ui_result components::prepare_context_bindings(ui_component& component, ui_model* model, ContextBindingUpdates& updates) {
     std::set<std::string> visiting, complete;
     const auto prepare = [&](auto& self, const std::string& name) -> ui_result {
         if (complete.contains(name)) return UI_OK;
@@ -1417,10 +1452,10 @@ ui_result components::prepare_context_bindings(ui_component& component, ui_model
         const auto* value = prepared_binding_value(updates, source, connection.path);
         if (source == connection.model && !value) { complete.insert(name); return UI_OK; }
         ContextBindingUpdate update;
-        const auto* pending = pending_property(updates, component, name);
+        const auto* pending = updates.pending(component, name);
         if (auto status = prepare_connection(component, name.c_str(), source, connection.path.c_str(), connection.mode,
             connection.uses_data_context, update, value, pending ? &pending->layers : nullptr); status != UI_OK) return status;
-        record_property_update(updates, std::move(update));
+        updates.record(std::move(update));
         complete.insert(name);
         return UI_OK;
     };
@@ -1503,8 +1538,8 @@ ui_result PreparedCommit::publish(std::vector<components::ContextBindingUpdate>&
 }
 } // namespace
 
-ui_result components::commit_context_bindings(std::vector<ContextBindingUpdate>& updates) {
-    return PreparedCommit(updates).publish(updates);
+ui_result components::commit_context_bindings(ContextBindingUpdates& updates) {
+    return PreparedCommit(updates.entries).publish(updates.entries);
 }
 ui_result components::prepare_extension_refresh(const std::vector<std::unique_ptr<ui_node>>& staged,
     const std::map<const ui_node*, ui_node*>& remap, std::function<ui_result()>& commit) {
@@ -1513,7 +1548,7 @@ ui_result components::prepare_extension_refresh(const std::vector<std::unique_pt
     // the proposed parent chain, but publish no values or observers until the
     // entire page is accepted. Weak model observers keep pointing at the same
     // holder and a rejected refresh only drops the temporary shared reference.
-    std::vector<ContextBindingUpdate> changes;
+    ContextBindingUpdates changes;
     for (auto& next : staged) {
         auto* previous = remap.at(next.get());
         if (previous != next.get() && previous->extended_properties) next->extended_properties = previous->extended_properties;
@@ -1522,17 +1557,17 @@ ui_result components::prepare_extension_refresh(const std::vector<std::unique_pt
         auto& holder = *next->extended_properties;
         if (auto status = prepare_context_bindings(holder, binding_data_context(*next), changes); status != UI_OK) return status;
     }
-    if (!changes.empty()) {
-        auto prepared = std::make_shared<PreparedCommit>(changes);
-        commit = [prepared, changes = std::move(changes)]() mutable { return prepared->publish(changes); };
+    if (!changes.entries.empty()) {
+        auto prepared = std::make_shared<PreparedCommit>(changes.entries);
+        commit = [prepared, changes = std::move(changes.entries)]() mutable { return prepared->publish(changes); };
     }
     return UI_OK;
 }
 ui_result components::bind_context_property(ui_component& component, const char* name, const char* path, ui_binding_mode mode) {
     if (auto status = check(&component); status != UI_OK) return status;
     try {
-        std::vector<ContextBindingUpdate> updates(1);
-        if (auto status = prepare_connection(component, name, binding_data_context(*component.host), path, mode, true, updates.front()); status != UI_OK) return status;
+        ContextBindingUpdates updates;
+        if (auto status = prepare_connection(component, name, binding_data_context(*component.host), path, mode, true, updates.entries.emplace_back()); status != UI_OK) return status;
         if (component.values.at(name).metadata.flags & UI_PROPERTY_INHERITS)
             if (auto status = prepare_inherited_subtree(*component.host, updates); status != UI_OK) return status;
         return commit_context_bindings(updates);
@@ -1545,8 +1580,8 @@ ui_result ui_component_bind_property(ui_component* component, const char* name, 
         return ui_node_bind_property(component->host, model, &options);
     }
     try {
-        std::vector<components::ContextBindingUpdate> updates(1);
-        if (auto status = prepare_connection(*component, name, model, path, mode, false, updates.front()); status != UI_OK) return status;
+        components::ContextBindingUpdates updates;
+        if (auto status = prepare_connection(*component, name, model, path, mode, false, updates.entries.emplace_back()); status != UI_OK) return status;
         if (component->values.at(name).metadata.flags & UI_PROPERTY_INHERITS)
             if (auto status = components::prepare_inherited_subtree(*component->host, updates); status != UI_OK) return status;
         return components::commit_context_bindings(updates);
