@@ -1,14 +1,14 @@
 # 安装式 SDK 与独立消费
 
-开发版新增[自定义属性、路由事件与动态子节点](dynamic-controls.md)，包含从 WPF 迁移的 C# 示例和 C、C++ 接口对照。
+SDK 1.3.5 新增[自定义属性、路由事件与动态子节点](dynamic-controls.md)，包含从 WPF 迁移的 C# 示例和 C、C++ 接口对照。
 
-**1.3.4 升级提示**　请先核对[迁移清单](sdk-migration.md#从-133-升级到-134)。表单可从 [NumericBox](#numericbox)、[日期选择](date-picker.md)、[可编辑选择](editable-choice.md) 和 [C++ 文本转换](text-converters.md) 开始。桌面交互见[键盘与焦点](#键盘焦点与文本选区)、[窗口状态](window-interop.md) 和[关闭确认](#窗口关闭确认)。
+**1.3.5 升级提示**　请先核对[迁移清单](sdk-migration.md#从-134-升级到-135)。表单可从 [NumericBox](#numericbox)、[日期选择](date-picker.md)、[可编辑选择](editable-choice.md) 和 [C++ 文本转换](text-converters.md) 开始。桌面交互见[键盘与焦点](#键盘焦点与文本选区)、[窗口状态](window-interop.md) 和[关闭确认](#窗口关闭确认)。
 
 模型、队列配置与各入口的边界见[容量与资源限制](limits.md)。
 
 框架和 SDK 的发布版本取自根 CMake 的 `PROJECT_VERSION`。VS Code 和 Visual Studio 扩展由开发工具仓库单独发布。安装包括 C/C++ 头文件、原生库、可选 `fleckc`、CMake 导出以及启用 C# 时的 .NET 10 程序集和原生共享库。
 
-SDK 1.3.4 沿用 API v5 和 Fleck 资源 v16。新增接口需要配套的原生库、托管程序集和页面编译器。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
+SDK 1.3.5 沿用 API v5 和 Fleck 资源 v16。新增接口需要配套的原生库、托管程序集和页面编译器。阅读 [SDK 迁移](sdk-migration.md) 了解兼容性和重建步骤。
 
 普通按钮与切换按钮默认居中，Auto 宽度按内容和密度测量。旧页面需要左对齐时请显式设置 `TextAlignment="Left"`。
 
@@ -107,7 +107,7 @@ Windows x64、Linux x64、macOS arm64 的发布流程都开启 `UI_BUILD_CSHARP=
 消费工程通过 `-DCMAKE_PREFIX_PATH=<SDK安装目录>` 找到 SDK：
 
 ```cmake
-find_package(Sunfleck 1.3.4 CONFIG REQUIRED)
+find_package(Sunfleck 1.3.5 CONFIG REQUIRED)
 target_link_libraries(MyApp PRIVATE Sunfleck::sunfleck)
 sunfleck_compile_page(page_bindings INPUT main.fleck OUTPUT bindings.hpp FORMAT cpp SYMBOL load_main)
 add_dependencies(MyApp page_bindings)

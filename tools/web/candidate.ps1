@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Dotnet,
     [string]$Python = 'python',
     [string]$OutputDirectory,
-    [string]$NativeBuildDirectory
+    [string]$NativeBuildDirectory,
+    [string]$ApiSupport = (Join-Path $PSScriptRoot '../../../docs/guides/web-api-support.md')
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -13,6 +14,10 @@ $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Candidate directory already exists. Choose a new directory.' }
 if (!$NativeBuildDirectory) { $NativeBuildDirectory = Join-Path $root 'out/web-native' }
 $native = (Resolve-Path -LiteralPath $NativeBuildDirectory).Path
+if (!(Test-Path -LiteralPath $ApiSupport -PathType Leaf)) {
+    throw "Missing Web API guide. Pass -ApiSupport with the path to the matching Docs guide."
+}
+$ApiSupport = (Resolve-Path -LiteralPath $ApiSupport).Path
 $compiler = (Get-Command cl.exe -ErrorAction Stop).Source
 function Invoke-Logged([string]$Program, [string[]]$Arguments, [string]$Log) {
     & $Program @Arguments *> $Log
@@ -36,7 +41,7 @@ try {
     & "$PSScriptRoot/build.ps1" -Target Dotnet -Font $Font -EmsdkRoot $EmsdkRoot -Dotnet $Dotnet -Publish *> "$buildLogs/dotnet.log"
     $sourceAfter = & $Python "$PSScriptRoot/release.py" fingerprint
     if ($LASTEXITCODE -or $sourceBefore -ne $sourceAfter) { throw 'Source changed during the build. Create a new candidate.' }
-    Invoke-Logged $Python @("$PSScriptRoot/release.py", 'freeze', $output, '--cpp', "$root/out/web-cpp-text/web", '--dotnet', "$root/web/dotnet/bin/Release/net10.0/publish/wwwroot") "$buildLogs/freeze.log"
+    Invoke-Logged $Python @("$PSScriptRoot/release.py", 'freeze', $output, '--api-support', $ApiSupport, '--cpp', "$root/out/web-cpp-text/web", '--dotnet', "$root/web/dotnet/bin/Release/net10.0/publish/wwwroot") "$buildLogs/freeze.log"
     Copy-Item -LiteralPath $buildLogs -Destination "$output/build-logs" -Recurse
     $environment = [ordered]@{
         dotnetSdk = (& $Dotnet --version | Out-String).Trim()

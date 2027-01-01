@@ -86,7 +86,9 @@ $env:SUNFLECK_BROWSER_TEST_MODULES = "$PWD/out/web-test"
   -OutputDirectory "$PWD/out/web-candidates/candidate-001"
 ```
 
-脚本执行：
+冻结候选包时，脚本默认从同级 Docs 仓库读取 `../docs/guides/web-api-support.md`。单独检出 Core 时，用 `-ApiSupport` 指定配套版本的指南文件。直接调用 `release.py freeze` 时使用 `--api-support`。接口清单和交付说明取自本次 Core 源码。
+
+脚本执行以下步骤
 
 1. 构建双宿主，比较构建前后源码指纹；修改源码会终止候选生成。
 2. 创建源码清单/快照和两套冻结静态站点，记录 Git HEAD 加包含未提交文件的内容指纹。快照范围含核心、绑定、示例、测试和构建工具；文档与 IDE 包不在源码身份内。

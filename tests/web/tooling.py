@@ -13,6 +13,18 @@ import release
 from serve import Handler, PreviewServer, package
 
 class Packaging(unittest.TestCase):
+    def test_candidate_uses_external_api_guide_and_local_contracts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            guide = Path(temp) / 'guide.md'
+            destination = Path(temp) / 'contracts'
+            with self.assertRaisesRegex(FileNotFoundError, '--api-support'):
+                release.copy_contracts(destination, guide)
+            guide.write_bytes(b'# Web API')
+            release.copy_contracts(destination, guide)
+            self.assertEqual((destination / 'web-api-support.md').read_bytes(), guide.read_bytes())
+            for name in ('web-api-inventory.json', 'web-delivery.md'):
+                self.assertEqual((destination / name).read_bytes(), (ROOT / 'docs' / name).read_bytes())
+
     def test_browser_matrix_requires_both_external_drop_cases(self):
         matrix = json.loads((ROOT / 'tests/web/matrix.json').read_text(encoding='utf-8'))
         cases = [dict(host=h, test=t, dpr=d, result='passed')

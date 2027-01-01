@@ -38,7 +38,7 @@ Sunfleck 自有源码采用 [MIT](../LICENSE)。MIT 不替代外部依赖、操�
 
 | 编辑器 | 下载文件 |
 | --- | --- |
-| VS Code · Windows x64 | `Sunfleck-VSCode-win32-x64.vsix` |
+| VS Code · Windows x64 | `Sunfleck-VSCode-win-x64.vsix` |
 | VS Code · Linux x64 | `Sunfleck-VSCode-linux-x64.vsix` |
 | VS Code · macOS Apple Silicon | `Sunfleck-VSCode-darwin-arm64.vsix` |
 | Visual Studio · Windows x64 | `Sunfleck-Visual-Studio-win-x64.vsix` |

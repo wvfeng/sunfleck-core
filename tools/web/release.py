@@ -54,15 +54,21 @@ def verify_assets(site):
         raise ValueError('Asset manifest is incomplete')
     return manifest
 
-def freeze(output, cpp, dotnet):
+def copy_contracts(destination, api_support):
+    if not api_support.is_file():
+        raise FileNotFoundError(f'Missing Web API guide: {api_support}. Set --api-support to the matching Docs guide.')
+    destination.mkdir()
+    shutil.copy2(api_support, destination / 'web-api-support.md')
+    for name in ('web-api-inventory.json', 'web-delivery.md'):
+        shutil.copy2(ROOT / 'docs' / name, destination / name)
+
+def freeze(output, cpp, dotnet, api_support):
     if any(output.is_relative_to(site) or site.is_relative_to(output) for site in (cpp, dotnet)):
         raise ValueError('Candidate and input site directories must be separate')
     output.mkdir(parents=True, exist_ok=False)
+    copy_contracts(output / 'contracts', api_support)
     records = sources()
     write_json(output / 'source-manifest.json', records)
-    (output / 'contracts').mkdir()
-    for name in ('web-api-support.md', 'web-api-inventory.json', 'web-delivery.md'):
-        shutil.copy2(ROOT / 'docs' / name, output / 'contracts' / name)
     with zipfile.ZipFile(output / 'source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
         for name in records:
             data = (ROOT / name).read_bytes()
@@ -147,6 +153,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['freeze', 'seal', 'fingerprint'])
     parser.add_argument('output', type=Path, nargs='?')
+    parser.add_argument('--api-support', type=Path, default=ROOT.parent / 'docs/guides/web-api-support.md')
     parser.add_argument('--cpp', type=Path)
     parser.add_argument('--dotnet', type=Path)
     args = parser.parse_args()
@@ -157,6 +164,6 @@ if __name__ == '__main__':
     elif args.operation == 'freeze':
         if not args.cpp or not args.dotnet:
             parser.error('freeze needs --cpp and --dotnet')
-        freeze(args.output.resolve(), args.cpp.resolve(), args.dotnet.resolve())
+        freeze(args.output.resolve(), args.cpp.resolve(), args.dotnet.resolve(), args.api_support.resolve())
     else:
         seal(args.output.resolve())

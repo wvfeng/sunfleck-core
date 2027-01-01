@@ -1,10 +1,19 @@
 # SDK 迁移
 
-使用开发版的[自定义属性、路由事件与动态子节点](dynamic-controls.md)时，请同步更新头文件、原生库和托管程序集。已发布的 1.3.4 SDK 不含这些入口。
-
-当前契约为 **SDK 1.3.4 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
+当前契约为 **SDK 1.3.5 / API v5 / Fleck 资源 v16**。版本常量见 [公共头文件](../include/sunfleck/ui.h)。
 
 沿用 1.2.3 的 Windows TextBox 分块排版。超长单行和无硬换行的多行文本仍使用原文 UTF-16 位置。应用无须手动插入换行或修改声明。
+
+## 从 1.3.4 升级到 1.3.5
+
+1.3.5 新增 84 个公开 C 入口。旧库可能通过版本握手，但在调用新接口时缺少符号。请将 SDK 安装到独立目录，再按[重建顺序](#重建顺序)更新应用、生成文件和部署目录。Web 项目需要同版本的 Wasm SDK 和桌面 `fleckc`。编辑器请使用配套的 1.3.5 语言服务，旧版缺少新控件与绑定模式的补全。
+
+| 受影响的项目 | 升级时的检查 |
+| --- | --- |
+| [项容器和模板](item-types.md) | 旧 ListItem 和 TreeItem 声明仍可用。ItemsSource 分别生成 ComboBoxItem、ListViewItem 和 TreeViewItem。检查类型判断和 ControlTemplate 的 TargetType。 |
+| [日期和数字](regional-settings.md) | 默认星期标题改用中文。需要特定地区格式时设置应用或控件地区，切换前先提交或取消编辑。核对首日、日期格式与小数分隔符。 |
+| [编辑与绑定](reverse-binding.md) | OneWayToSource 在初始化时不会写回。检查显式提交、双向 MultiBinding 的校验与失败回滚。MaxLength 按 UTF-16 代码单元计数，不会截短程序赋的值。 |
+| [自定义属性、路由事件与动态子节点](dynamic-controls.md) | 每个 App 分别注册。检查动态移除节点后的订阅释放、继承值和数据上下文。 |
 
 ## 从 1.3.3 升级到 1.3.4
 
@@ -130,7 +139,7 @@ Windows 11 上，Dock 主窗和浮窗的外框默认跟随系统。需要固定�
 ## 重建顺序
 
 1. 使用同一源码候选重建并安装原生库、头文件、C# 程序集、fleckc、组件生成器和开发工具。
-2. 使用新接口的项目应指定 `find_package(Sunfleck 1.3.4 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，要求 1.3.3 的项目也能使用 1.3.4。
+2. 使用新接口的项目应指定 `find_package(Sunfleck 1.3.5 CONFIG REQUIRED)`。CMake 按 `SameMinorVersion` 匹配版本，要求 1.3.4 的项目也能使用 1.3.5。
 3. 重新导出组件元数据并编译页面，更新 `.flkb`、生成 C/C++ 页面和内嵌组件资源。只重新链接旧生成页面不够。
 4. 重新编译应用并成套部署托管与原生产物。独立 Demos 的私有 SDK 和开发工具也需更新。
 5. 从安装后的 SDK 验证三语言消费，记录实际源码、库和资源身份；不要沿用旧候选的通过结论。
