@@ -161,6 +161,40 @@ struct RoutedEvent {
 };
 class RoutedSubscription;
 struct RoutedEventArgs;
+inline ui_document_page_settings documentPageSettings(uint32_t width, uint32_t height,
+                                                       uint32_t margin = 48, uint32_t dpi = 96) {
+    return {sizeof(ui_document_page_settings), 1, width, height, margin, margin, margin, margin, dpi};
+}
+
+class DocumentPages {
+    friend class Node;
+    std::unique_ptr<ui_document_pages, decltype(&ui_document_pages_destroy)> pages_;
+    uint32_t count_ = 0, width_ = 0, height_ = 0;
+    explicit DocumentPages(ui_document_pages* pages) : pages_(pages, ui_document_pages_destroy) {
+        detail::check(ui_document_pages_info(pages, &count_, &width_, &height_));
+    }
+public:
+    uint32_t count() const noexcept { return count_; }
+    uint32_t width() const noexcept { return width_; }
+    uint32_t height() const noexcept { return height_; }
+    void render(uint32_t index, std::span<uint8_t> pixels) const {
+        detail::check(ui_document_pages_render(pages_.get(), index, pixels.data(), pixels.size()));
+    }
+    std::vector<uint8_t> render(uint32_t index) const {
+        if (index >= count_) throw Error(UI_ERROR_INVALID_ARGUMENT);
+        std::vector<uint8_t> pixels(size_t(width_) * height_ * 4);
+        render(index, pixels);
+        return pixels;
+    }
+    void printRange(uint32_t start, uint32_t count, const char* printer,
+                    const char* title, const char* outputPath = nullptr) const {
+        detail::check(ui_document_pages_print(pages_.get(), printer, title, outputPath, start, count));
+    }
+    void print(const char* printer, const char* title, const char* outputPath = nullptr) const {
+        printRange(0, count_, printer, title, outputPath);
+    }
+};
+
 class Node {
 public:
     using Action = void (*)(ui_node*, void*) noexcept;
@@ -333,6 +367,11 @@ public:
     }
 
     void loadDocument(std::string_view json) const { detail::check(ui_document_load(node_,json.data(),json.size())); }
+    DocumentPages paginateDocument(const ui_document_page_settings& settings) const {
+        ui_document_pages* pages = nullptr;
+        detail::check(ui_document_paginate(node_, &settings, &pages));
+        return DocumentPages(pages);
+    }
     void scrollToHeading(const char* id) const { detail::check(ui_document_scroll_to(node_,id)); }
     void setDocumentScroll(int32_t offset) const { detail::check(ui_document_set_scroll(node_,offset)); }
     int32_t documentScroll() const { int32_t value=0;detail::check(ui_document_get_scroll(node_,&value));return value; }

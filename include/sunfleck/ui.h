@@ -193,6 +193,27 @@ ui_result ui_document_scroll_horizontal(ui_node* node, int32_t x, int32_t y, int
 /* Font bytes are copied; set before creating apps. 0=body, 1=code, 2=symbol fallback. */
 ui_result ui_document_set_font(uint32_t role, const void* bytes, size_t size);
 
+/* DocumentView print snapshots use integer DIPs (96 per inch) and a target DPI
+   of 96..600. A snapshot owns the layout and survives node replacement. Read
+   and render on its creating thread. Destroy once after all calls finish. */
+typedef struct ui_document_pages ui_document_pages;
+typedef struct ui_document_page_settings {
+    uint32_t struct_size, version;
+    uint32_t width, height, margin_left, margin_top, margin_right, margin_bottom, dpi;
+} ui_document_page_settings;
+ui_result ui_document_paginate(ui_node* node, const ui_document_page_settings* settings, ui_document_pages** pages);
+void ui_document_pages_destroy(ui_document_pages* pages);
+/* Page count and physical pixel dimensions. Empty documents have one blank page. */
+ui_result ui_document_pages_info(const ui_document_pages* pages, uint32_t* count, uint32_t* width, uint32_t* height);
+/* Zero-based index. The caller supplies at least width * height * 4 bytes for
+   top-down opaque RGBA. Rendering never changes the DocumentView or its selection. */
+ui_result ui_document_pages_render(const ui_document_pages* pages, uint32_t index, uint8_t* rgba, size_t capacity);
+/* Synchronous Windows output. Use an explicit UTF-8 queue name and job title.
+   output_path is NULL for a physical device or an absolute new file path.
+   start is zero-based, count must be positive. Other platforms return Unsupported. */
+ui_result ui_document_pages_print(const ui_document_pages* pages, const char* printer, const char* title,
+                                  const char* output_path, uint32_t start, uint32_t count);
+
 /* App-scoped fonts. Bytes are copied; IDs remain valid until unregister or App
    destruction. Calls require the owning UI thread. Failed registration leaves
    the previous collection and output ID unchanged. Windows supports TTF/OTF/TTC;

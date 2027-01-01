@@ -77,6 +77,7 @@ install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/docs/limits
   "${PROJECT_SOURCE_DIR}/docs/virtual-navigation.md" "${PROJECT_SOURCE_DIR}/docs/window-interop.md"
   "${PROJECT_SOURCE_DIR}/docs/editable-choice.md" "${PROJECT_SOURCE_DIR}/docs/text-converters.md"
   "${PROJECT_SOURCE_DIR}/docs/date-picker.md" "${PROJECT_SOURCE_DIR}/docs/pointer-capture.md"
+  "${PROJECT_SOURCE_DIR}/docs/document-print.md"
   "${PROJECT_SOURCE_DIR}/docs/uia-scroll.md"
   "${PROJECT_SOURCE_DIR}/docs/drag-feedback.md"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/sunfleck")

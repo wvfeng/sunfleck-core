@@ -10,6 +10,8 @@ int width(std::wstring_view text, unsigned dpi, unsigned flags = 0);
 int line_height(unsigned dpi, unsigned flags = 0);
 int height(std::wstring_view text, unsigned dpi, int width, unsigned flags = 0);
 size_t last_line_start(std::wstring_view text,unsigned dpi,double width);
+// Cumulative physical line ends for print pagination, including empty lines.
+std::vector<int> line_ends(std::wstring_view text,unsigned dpi,int width);
 double measure_width(std::wstring_view text, unsigned dpi);
 double measure_height(std::wstring_view text, unsigned dpi, double width);
 double measure_line_height(unsigned dpi);

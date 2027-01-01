@@ -1,4 +1,9 @@
 using Sunfleck;
+if (args is ["--document-pdf", var path])
+{
+    DocumentPageChecks.PrintPdf(path);
+    return;
+}
 if (args is ["--native-control-desktop"])
 {
     NativeControlChecks.Desktop();
@@ -25,6 +30,7 @@ ReverseBindingChecks.Run();
 ControlTemplateChecks.Run();
 ItemTypeChecks.Run();
 CollectionGroupChecks.Run();
+DocumentPageChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

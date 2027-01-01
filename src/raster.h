@@ -13,6 +13,10 @@ struct FillRectCommand {
 
 enum class PixelOrder { Rgba, Bgra };
 
+// Composite over an existing width * height RGBA/BGRA buffer without clearing it.
+void rasterize_over(std::uint8_t* pixels, int width, int height,
+                    std::span<const FillRectCommand> commands, PixelOrder order = PixelOrder::Rgba);
+
 void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
                std::span<const FillRectCommand> commands, PixelOrder order = PixelOrder::Rgba);
 

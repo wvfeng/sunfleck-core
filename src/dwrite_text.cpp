@@ -428,6 +428,22 @@ int line_height(unsigned dpi,unsigned flags) {
 int height(std::wstring_view text,unsigned dpi,int width,unsigned flags) {
     return int(std::ceil(cached(text,dpi,flags,std::max(1,width),false,false).metrics.height));
 }
+std::vector<int> line_ends(std::wstring_view text,unsigned dpi,int width) {
+    auto& layout=cached(text,dpi,0,std::max(1,width),false,false);
+    UINT32 count=layout.metrics.lineCount;
+    if (!count) return {};
+    std::vector<DWRITE_LINE_METRICS> lines(count);
+    checked(layout.object->GetLineMetrics(lines.data(),count,&count));
+    std::vector<int> result;
+    result.reserve(count);
+    double y=0;
+    for (const auto& line:lines) {
+        y+=line.height;
+        result.push_back(int(std::lround(y)));
+    }
+    result.back()=int(std::ceil(layout.metrics.height));
+    return result;
+}
 size_t last_line_start(std::wstring_view text,unsigned dpi,double width) {
     auto& layout=cached(text,dpi,0,width,false,false);
     if (layout.metrics.lineCount < 2) return 0;

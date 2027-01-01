@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
-static void draw_rects(std::uint8_t* pixels, int width, int height,
-                       std::span<const FillRectCommand> commands, PixelOrder order)
+void rasterize_over(std::uint8_t* pixels, int width, int height,
+                    std::span<const FillRectCommand> commands, PixelOrder order)
 {
     const auto stride = static_cast<std::size_t>(width) * 4;
     for (const auto& rect : commands) {
@@ -49,7 +49,7 @@ void rasterize(std::vector<std::uint8_t>& pixels, int width, int height,
                std::span<const FillRectCommand> commands, PixelOrder order)
 {
     pixels.assign(static_cast<std::size_t>(width) * height * 4, 0);
-    draw_rects(pixels.data(), width, height, commands, order);
+    rasterize_over(pixels.data(), width, height, commands, order);
 }
 
 void FramePixels::render(int width, int height, std::span<const FillRectCommand> commands, PixelOrder order)
@@ -65,7 +65,7 @@ void FramePixels::render(int width, int height, std::span<const FillRectCommand>
         }
     }
     storage.assign(static_cast<std::size_t>(width) * height, background);
-    draw_rects(reinterpret_cast<std::uint8_t*>(storage.data()), width, height, commands, order);
+    rasterize_over(reinterpret_cast<std::uint8_t*>(storage.data()), width, height, commands, order);
 }
 
 void drawing::transform(std::vector<FillRectCommand>& commands, size_t first,

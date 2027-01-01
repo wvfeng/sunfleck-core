@@ -2220,6 +2220,56 @@
       ]
     },
     {
+      "c": "ui_document_pages_destroy",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DocumentPages.cs"
+      ]
+    },
+    {
+      "c": "ui_document_pages_info",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DocumentPages.cs"
+      ]
+    },
+    {
+      "c": "ui_document_pages_print",
+      "status": "unsupported-operation",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DocumentPages.cs"
+      ]
+    },
+    {
+      "c": "ui_document_pages_render",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DocumentPages.cs"
+      ]
+    },
+    {
+      "c": "ui_document_paginate",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/DocumentPages.cs"
+      ]
+    },
+    {
       "c": "ui_document_scroll_horizontal",
       "status": "hosted-covered",
       "cppWrappers": [

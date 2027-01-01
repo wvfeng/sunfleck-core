@@ -252,6 +252,14 @@ int main(int argc, char** argv)
     if (std::string_view(argv[1]) == "--native-control-desktop") return native_control_desktop();
 #endif
     if (!native_control_headless()) return 28;
+    {
+        sunfleck::App app(UI_SOFTWARE,true);
+        auto article = app.createNode(UI_DOCUMENT_VIEW);
+        article.loadDocument(R"({"version":1,"blocks":[{"kind":"rule"}]})");
+        auto pages = article.paginateDocument(sunfleck::documentPageSettings(320,200,16));
+        auto pixels = pages.render(0);
+        if (pages.count()!=1 || pixels.size()!=320*200*4 || pixels[(16*320+16)*4]==255) return 29;
+    }
     if (!decimal_binding()) return 21;
     if (!input_and_close()) return 22;
     if (!calendar_and_input()) return 25;
