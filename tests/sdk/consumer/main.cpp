@@ -256,6 +256,11 @@ int main(int argc, char** argv)
         sunfleck::App app(UI_SOFTWARE,true);
         auto grid=app.createNode(UI_DATA_GRID);
         if (grid.accessibleGridSize().first!=0) return 30;
+        auto editor=app.createNode(UI_TEXT_BOX);
+        editor.setText("sample");
+        editor.selectAccessibleText(4,1);
+        ui_accessible_text_info range{};
+        if (editor.accessibleText(&range)!="sample" || range.anchor!=4 || range.caret!=1) return 31;
     }
     {
         sunfleck::App app(UI_SOFTWARE,true);

@@ -253,6 +253,13 @@ void EditorPages::measure(std::wstring_view text, unsigned new_dpi, double new_w
     }
 }
 
+layout::Box EditorPages::insertion(std::wstring_view text, unsigned new_dpi, double new_width, size_t index, bool trailing)
+{
+    measure(text, new_dpi, new_width, index, new_width, 0);
+    const auto point = caret_at(*owner(pages, index, trailing), text, dpi, width, index, trailing);
+    return {point.x,point.y,point.x+1,point.y+point.height};
+}
+
 void EditorPages::draw(std::wstring_view text, unsigned new_dpi, layout::Box paragraph, layout::Rect clip,
                        std::vector<FillRectCommand>& commands, std::array<uint8_t,4> color, EditorGeometry& editor)
 {

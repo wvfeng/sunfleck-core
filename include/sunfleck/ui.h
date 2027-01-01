@@ -578,6 +578,16 @@ ui_result ui_node_get_text(ui_node* node, char* utf8, uint32_t* size);
 typedef struct ui_text_selection { uint32_t start, end, backward; } ui_text_selection;
 ui_result ui_node_get_text_selection(ui_node* node, ui_text_selection* selection);
 ui_result ui_node_set_text_selection(ui_node* node, uint32_t start, uint32_t end, uint32_t backward);
+/* Accessibility text uses committed content and UTF-16 insertion offsets.
+   PasswordBox never supplies content. DocumentView requires a completed layout.
+   Size includes the UTF-8 terminator. A null buffer measures the required size. */
+typedef struct ui_accessible_text_info {
+    uint32_t length, anchor, caret, read_only, selectable;
+} ui_accessible_text_info;
+ui_result ui_node_get_accessible_text(ui_node* node, ui_accessible_text_info* info, char* utf8, size_t* size);
+ui_result ui_node_select_accessible_text(ui_node* node, uint32_t anchor, uint32_t caret);
+/* Reveal a range without changing selection. align_top is 0 (bottom) or 1 (top). */
+ui_result ui_node_scroll_text_into_view(ui_node* node, uint32_t start, uint32_t end, uint32_t align_top);
 ui_result ui_node_select_all(ui_node* node);
 /* TextBox user edits preserve the Text binding. MaxLength counts UTF-16 units,
    zero is unlimited. Selection replacement clips at a complete text cluster.

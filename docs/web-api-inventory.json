@@ -3485,6 +3485,16 @@
       ]
     },
     {
+      "c": "ui_node_get_accessible_text",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleText.cs"
+      ]
+    },
+    {
       "c": "ui_node_get_base_property",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -3938,6 +3948,26 @@
       ],
       "csharpInterop": [
         "bindings/csharp/VirtualNavigation.cs"
+      ]
+    },
+    {
+      "c": "ui_node_scroll_text_into_view",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleText.cs"
+      ]
+    },
+    {
+      "c": "ui_node_select_accessible_text",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleText.cs"
       ]
     },
     {

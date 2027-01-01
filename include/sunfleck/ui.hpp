@@ -490,6 +490,19 @@ public:
         return result;
     }
 
+    std::string accessibleText(ui_accessible_text_info* info = nullptr) const {
+        ui_accessible_text_info value{};
+        return detail::json([&](char* out, size_t* size) {
+            return ui_node_get_accessible_text(node_, info ? info : &value, out, size);
+        });
+    }
+    void selectAccessibleText(uint32_t anchor, uint32_t caret) const {
+        detail::check(ui_node_select_accessible_text(node_, anchor, caret));
+    }
+    void scrollTextIntoView(uint32_t start, uint32_t end, bool alignTop = true) const {
+        detail::check(ui_node_scroll_text_into_view(node_, start, end, alignTop));
+    }
+
     ui_text_selection textSelection() const
     {
         ui_text_selection result{};

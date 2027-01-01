@@ -54,6 +54,7 @@ struct EditorPages {
 
     void draw(std::wstring_view text, unsigned dpi, layout::Box paragraph, layout::Rect clip,
               std::vector<FillRectCommand>& commands, std::array<uint8_t,4> color, EditorGeometry& editor);
+    layout::Box insertion(std::wstring_view text, unsigned dpi, double width, size_t index, bool trailing);
     bool partial_line() const {
         return font.wrapping == UI_TEXT_NO_WRAP && pages.size() == 1 && pages.front().end < source.size()
                && pages.front().next == pages.front().end;

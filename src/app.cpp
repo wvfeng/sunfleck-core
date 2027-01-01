@@ -7,6 +7,7 @@
 #include "dwrite_text.h"
 #include "ui_tree.h"
 #include "accessible_grid.h"
+#include "accessible_text.h"
 #include "adorner_layer.h"
 #include "native_control_host.h"
 #include "command_options.h"
@@ -119,6 +120,8 @@ static bool editor_boundary(std::wstring_view text, size_t pos)
     return hosted_text::selection_boundary(text, pos);
 }
 #endif
+
+bool accessible_text::boundary(std::wstring_view text, size_t pos) { return editor_boundary(text,pos); }
 
 std::wstring ui_node::accessible_label() const
 {
@@ -4852,6 +4855,8 @@ static HRESULT access_window(void* context, accessibility::Request& request)
         auto& part=request.elements.emplace_back();
         return accessibility::describe_part(*target,request.part,origin,part,request.need_name);
     }
+    if(request.action==Action::text_range)
+        return accessibility::text_request(*target,request.range,app.window,origin);
     if(!target->is_enabled()) return UIA_E_ELEMENTNOTENABLED;
     switch(request.action) {
     case Action::scroll_item: {
@@ -8943,7 +8948,7 @@ static bool item_view(const ui_node* node) {
 }
 
 static bool scroll_viewport(const ui_node* node) {
-    return item_view(node) || (node && (node->kind == UI_SCROLL_VIEW || node->kind == UI_TREE_VIEW));
+    return item_view(node) || (node && (node->kind == UI_SCROLL_VIEW || node->kind == UI_TREE_VIEW || node->kind == UI_DOCUMENT_VIEW));
 }
 
 ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
@@ -8959,11 +8964,17 @@ ui_result ui_scroll_get_offset(const ui_node* node, double* left, double* top) {
 ui_result ui_scroll_to(ui_node* node, double left, double top) {
     if (!scroll_viewport(node) || !std::isfinite(left) || !std::isfinite(top)) return UI_ERROR_INVALID_ARGUMENT;
     if (auto status = check(node->owner); status != UI_OK) return status;
+    if (node->kind==UI_DOCUMENT_VIEW) {
+        if (!node->document) return UI_ERROR_INVALID_STATE;
+        node->document->pending_anchor.clear();
+    }
     if (!node->scroll_dpi) node->scroll_dpi = node->owner->dpi;
     const double scale = node->scroll_dpi/96.;
     if (node->scroll_state) node->scroll_state->origin |= UI_SCROLL_PROGRAMMATIC;
     node->horizontal_offset = node->kind == UI_SCROLL_VIEW || node->table ? std::max(0.,left*scale) : 0.;
     node->offset = std::max(0.,top*scale);
+    if (node->kind==UI_DOCUMENT_VIEW && node->document->width>=0)
+        node->offset=std::min(node->offset,node->scroll_limit);
     binding_app_dirty(node->owner);
     return UI_OK;
 }
@@ -14736,12 +14747,15 @@ ui_result ui_document_scroll_to(ui_node* node,const char* heading) {
     if(!heading) return UI_ERROR_INVALID_ARGUMENT;
     try {
         if(std::none_of(node->document->blocks.begin(),node->document->blocks.end(),[&](const auto& b){return b.id==heading;})) return UI_ERROR_INVALID_ARGUMENT;
+        if(node->scroll_state) node->scroll_state->origin|=UI_SCROLL_PROGRAMMATIC;
         node->document->pending_anchor=heading;binding_app_dirty(node->owner);return UI_OK;
     } catch(const std::bad_alloc&) {return UI_ERROR_OUT_OF_MEMORY;}
 }
 ui_result ui_document_set_scroll(ui_node* node,int32_t offset) {
     if(auto r=document_check(node);r!=UI_OK) return r;
     if(offset<0) return UI_ERROR_INVALID_ARGUMENT;
+    node->document->pending_anchor.clear();
+    if(node->scroll_state) node->scroll_state->origin|=UI_SCROLL_PROGRAMMATIC;
     node->offset=offset;binding_app_dirty(node->owner);return UI_OK;
 }
 ui_result ui_document_get_scroll(ui_node* node,int32_t* offset) {

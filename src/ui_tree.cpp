@@ -1499,6 +1499,7 @@ struct Painter {
             const double inset_y = std::clamp(std::floor(spare / 2), 0.0, scaled(4));
             const Box paragraph{logical_area.left, logical_area.top + inset_y,
                                 logical_area.right, logical_area.bottom - inset_y};
+            node.text_bounds = paragraph;
             if (node.text_pages) {
                 node.text_pages->draw(text, dpi, paragraph, clip, commands, text_color, editor);
                 return;
@@ -1661,16 +1662,16 @@ struct Painter {
             node.text_bounds = label;
             EditorGeometry geometry{node.text_stops, node.caret,
                 editing && caret_visible && !node.select_all};
-            auto* hosted = editing ? &node.hosted_editor : nullptr;
+            auto* hosted = editing || !node.hosted_editor.reveal ? &node.hosted_editor : nullptr;
             geometry.trailing=node.caret_trailing;
             if (hosted && !hosted->composing) {
                 const auto [first,last]=node.selection();
-                hosted->active=true; hosted->first=first; hosted->last=last; hosted->caret=node.caret;
+                hosted->active=editing; hosted->first=editing ? first : last; hosted->last=last; hosted->caret=node.caret;
             }
             const auto& displayed = hosted && hosted->composing ? hosted->draft : node.text;
             if (hosted) {
                 geometry.hosted = hosted; geometry.index = hosted->caret;
-                geometry.show = (caret_visible || hosted->composing) && hosted->first == hosted->last;
+                geometry.show = editing && (caret_visible || hosted->composing) && hosted->first == hosted->last;
                 geometry.selection = blue; geometry.selected_text = color(node, UI_THEME_ON_PRIMARY);
             }
             // A root document editor is the group's surface. The group owns
@@ -1964,10 +1965,12 @@ struct Painter {
         }
         if (node.kind == UI_LABEL && button_content(node)) {
             area.top += std::max(0, (area.bottom - area.top - text_line_height(dpi)) / 2);
+            node.text_bounds = area;
             append_text(commands, area, clip, control_ink(node, ink), dpi, node.display_text().c_str(), true, nullptr, false);
         } else if (node.kind == UI_LABEL && !glass_bar && label.right > label.left &&
                    (node.resolved_font.wrapping == UI_TEXT_NO_WRAP || !text_format::owner(node,UI_PROPERTY_TEXT_WRAPPING))) {
             label.top = area.top + std::max(0,(area.bottom-area.top-text_line_height(dpi))/2);
+            node.text_bounds = label;
             append_text(commands,label,clip,ink,dpi,node.display_text().c_str(),true);
         } else if (glass_bar) { append_centered_text(commands, {label.left, area.top, label.right, area.bottom}, clip, ink, dpi, node.display_text().c_str()); }
         else { append_text(commands, label, clip, ink, dpi, node.display_text().c_str()); }
@@ -2311,7 +2314,13 @@ struct Painter {
         }
         if (node.kind == UI_VIEWBOX) { viewbox(node,area,clip); return; }
         if (node.kind == UI_DOCUMENT_VIEW) {
+            if (node.scroll_dpi && node.scroll_dpi!=dpi) node.offset *= double(dpi)/node.scroll_dpi;
+            node.scroll_dpi = dpi;
             document::paint(node, area, clip, style, dpi, commands);
+            const double unit = 96. / dpi;
+            const double width = (area.right-area.left)*unit;
+            node.scrolling().metrics = {0,node.offset*unit,width,(area.bottom-area.top)*unit,
+                                        width,node.document->height*unit,0,node.scroll_limit*unit};
             if (!empty(node.scrollbar)) {
                 paint_scroll_bar(node, node.scrollbar, node.scrollbar_thumb, clip, false);
             }

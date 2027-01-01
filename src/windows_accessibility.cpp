@@ -166,6 +166,9 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
             return S_OK;
         });
     }
+    static bool has_text(ui_node_kind kind) {
+        return kind==UI_TEXT_BOX || kind==UI_LABEL || kind==UI_TEXT_BLOCK || kind==UI_DOCUMENT_VIEW;
+    }
     static int type(ui_node_kind k) {
         switch(k) {
         case UI_TOOL_BAR: return UIA_ToolBarControlTypeId;
@@ -218,6 +221,16 @@ public:
             if (pattern==UIA_TablePatternId && k==UI_DATA_GRID) *out=static_cast<ITableProvider*>(this);
             if (pattern==UIA_GridItemPatternId && e.grid_item().cell()) *out=static_cast<IGridItemProvider*>(this);
             if (pattern==UIA_TableItemPatternId && e.grid_item().cell()) *out=static_cast<ITableItemProvider*>(this);
+            if (pattern==UIA_TextPatternId && has_text(k)) {
+                return text_provider(static_cast<IRawElementProviderSimple*>(this),
+                    [source=bridge,target=id](TextRequest& range) {
+                        Request r;
+                        r.action=Action::text_range; r.target=target; r.range=std::move(range);
+                        const auto hr=send_request(source,r);
+                        range=std::move(r.range);
+                        return hr;
+                    },out);
+            }
             if (*out) (*out)->AddRef();
             return S_OK;
         });
@@ -246,6 +259,7 @@ public:
                 case UIA_IsGridPatternAvailablePropertyId: case UIA_IsTablePatternAvailablePropertyId: value=e.kind==UI_DATA_GRID; break;
                 case UIA_IsGridItemPatternAvailablePropertyId: case UIA_IsTableItemPatternAvailablePropertyId: value=e.grid_item().cell(); break;
                 case UIA_IsScrollItemPatternAvailablePropertyId: value=e.scroll_item; break;
+                case UIA_IsTextPatternAvailablePropertyId: value=has_text(e.kind); break;
                 case UIA_IsOffscreenPropertyId: value=e.screen.right<=e.screen.left || e.screen.bottom<=e.screen.top; break;
                 case UIA_IsScrollPatternAvailablePropertyId: value=e.scrollable(); break;
                 case UIA_ScrollHorizontallyScrollablePropertyId: value=e.horizontal.available(); break;
