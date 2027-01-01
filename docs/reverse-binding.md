@@ -56,6 +56,6 @@ model.Bind(input, PropertyTarget.Text, "Combined", PropertyBindingMode.TwoWay, U
 input.UpdateSource(PropertyTarget.Text);
 ```
 
-一次验证只执行一次反向转换。C# 返回的每项应与对应 CLR 字段类型匹配，数量或类型错误、转换时抛出 `FormatException` 等输入错误都会保留草稿，所有业务 setter 均不会执行。验证通过后批量提交，并在某个 setter 拒绝写入时按相反顺序恢复原值，包括已经修改后才失败的字段。setter 应能接受自己的原值，框架无法撤销 setter 中已产生的外部副作用。业务保存操作宜放在提交成功之后。
+一次验证只执行一次反向转换。C# 返回的每项应与对应 CLR 字段类型匹配，数量或类型错误、转换时抛出 `FormatException` 等输入错误都会保留草稿，所有业务 setter 均不会执行。框架在第一次写入前记录本次提议的各字段。某个 setter 拒绝写入时，先逆序恢复已尝试的字段，再按提议顺序核对同组字段，处理 setter 连带修改后续字段的情况。显式绑定组在校验期间拒绝重入写回，原草稿仍可修改或取消。setter 应能接受自己的原值，并避免字段间循环写入。框架无法撤销未加入事务的字段变化、文件或网络等外部副作用。业务保存操作宜放在提交成功之后。
 
 可在 `MultiBinding` 上设置 `BindingGroupName`。分组验证按输入路径提供各个候选值，整组提交共用一份回滚记录。子 `Binding` 只接受 `Path`，触发方式和模式统一设置在 `MultiBinding` 上。

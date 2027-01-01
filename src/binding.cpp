@@ -4,6 +4,7 @@
 #include "resource_limits.h"
 #include "components.h"
 #include "ui_tree.h"
+#include "tree_edit_scope.h"
 #include "template_states.h"
 #include "utf8_text.h"
 #include <algorithm>
@@ -3352,6 +3353,10 @@ static ui_result update_source(ui_node* node, ui_property property, bool interac
     if (const auto status = binding_app_check(node->owner); status != UI_OK) { return status; }
     auto found = std::find_if(node->bindings.begin(), node->bindings.end(), [&](const auto& b) { return b.property == canonical(property); });
     if (found == node->bindings.end() || !writes_source(active_binding(*found).mode)) { return UI_ERROR_INVALID_ARGUMENT; }
+    if (!preview) {
+        auto* group=binding_group_owner(*node,*found);
+        if (group && binding_group_busy(*group)) return UI_ERROR_INVALID_STATE;
+    }
     const auto slot = node->property_slots.find(canonical(property));
     if (slot == node->property_slots.end() || !slot->second.values.contains(UI_PRECEDENCE_ANIMATION)) {
         properties::capture(*node, property);
@@ -3624,6 +3629,10 @@ ui_result ui_node_update_source(ui_node* node, ui_property property)
 }
 ui_result ui_node_preview_source(ui_node* node,ui_property property)
 {
+    if (!node) return UI_ERROR_INVALID_ARGUMENT;
+    if (auto status=binding_app_check(node->owner);status!=UI_OK) return status;
+    // A validator can run before later proposal sources are read.
+    TreeEditScope scope(*node->owner);
     return update_source(node,property,false,true);
 }
 ui_result binding_preview_values(ui_node* node,ui_property property,std::vector<BindingValue>& proposals)

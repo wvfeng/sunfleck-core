@@ -71,6 +71,20 @@ static void source_only(bool compiled)
     CHECK(count == 31 && writes == 2);
     edit(app, other, "23");
     CHECK(count == 23 && writes == 3 && input.text() == "31");
+    OK(ui_node_set_binding_group(input.nativeHandle(), ""));
+    edit(app, input, "45");
+    auto nested = UI_OK;
+    auto reject = [](void* context, ui_node* root, ui_binding_group_phase phase, ui_model*, const char*) {
+        if (phase != UI_GROUP_VALIDATING) return UI_OK;
+        *static_cast<ui_result*>(context) = ui_node_update_source(root, UI_PROPERTY_TEXT);
+        return UI_ERROR_INVALID_ARGUMENT;
+    };
+    CHECK(ui_binding_group_validate_without_update(input.nativeHandle(), reject, &nested) == UI_ERROR_INVALID_ARGUMENT);
+    int dirty = 0;
+    OK(ui_binding_group_is_dirty(input.nativeHandle(), &dirty));
+    CHECK(nested == UI_ERROR_INVALID_STATE && dirty && count == 23 && writes == 3 && input.text() == "45");
+    OK(ui_binding_group_commit_edit(input.nativeHandle(), nullptr, nullptr));
+    CHECK(count == 45 && writes == 4 && label.text() == "45");
     const ui_binding_options invalid{sizeof(invalid), 1, UI_PROPERTY_TEXT, "Count",
                                     UI_BIND_ONE_WAY_TO_SOURCE, UI_UPDATE_EXPLICIT, ""};
     CHECK(ui_node_bind_property(label.nativeHandle(), model.nativeHandle(), &invalid) == UI_ERROR_INVALID_ARGUMENT);
@@ -113,7 +127,12 @@ static void multi(bool compiled)
     App app(UI_SOFTWARE, true);
     Pair pair;
     PropertyModel model(app);
-    model.property("First", [&] { return pair.first; }, [&](int value) { ++pair.writes; pair.first = value; });
+    model.property("First", [&] { return pair.first; }, [&](int value) {
+        ++pair.writes;
+        pair.first = value;
+        pair.second = 88; // Also mutates the sibling when restoring the original first value.
+        if (value == 22) throw std::runtime_error("reject after changing sibling");
+    });
     model.property("Second", [&] { return pair.second; }, [&](int value) {
         ++pair.writes;
         pair.second = value;
@@ -141,10 +160,16 @@ static void multi(bool compiled)
         model.notify("First");
         CHECK(pair.first == 7 && pair.second == 8 && pair.writes == 0 && input.text() == draft);
     }
-    edit(app, input, "11,99");
-    CHECK(ui_node_update_source(input.nativeHandle(), UI_PROPERTY_TEXT) == UI_ERROR_INVALID_STATE);
-    CHECK(model.takeError() && pair.first == 7 && pair.second == 8);
-    CHECK(input.text() == "11,99" && other.text() == "7,8");
+    for (const std::string draft : {"11,99", "22,12"}) {
+        edit(app, input, draft);
+        CHECK(ui_node_update_source(input.nativeHandle(), UI_PROPERTY_TEXT) == UI_ERROR_INVALID_STATE);
+        CHECK(model.takeError() && pair.first == 7 && pair.second == 8);
+        CHECK(input.text() == draft && other.text() == "7,8");
+    }
+    // The second proposal initially matches the model, but the first setter changes it.
+    edit(app, input, "23,8");
+    input.updateSource(UI_PROPERTY_TEXT);
+    CHECK(pair.first == 23 && pair.second == 8 && other.text() == "23,8");
     edit(app, input, "11,12");
     input.updateSource(UI_PROPERTY_TEXT);
     CHECK(pair.first == 11 && pair.second == 12 && other.text() == "11,12");
@@ -160,6 +185,12 @@ static void multi(bool compiled)
     CHECK(pair.conversions == before + 1 && pair.first == 13 && pair.second == 14);
     OK(ui_binding_group_commit_edit(input.nativeHandle(), nullptr, nullptr));
     CHECK(pair.conversions == before + 2 && pair.first == 21 && pair.second == 22 && other.text() == "21,22");
+    const auto writes = pair.writes;
+    OK(ui_binding_group_begin_edit(input.nativeHandle()));
+    edit(app, input, "021,022");
+    OK(ui_binding_group_update_sources(input.nativeHandle(), nullptr, nullptr));
+    OK(ui_binding_group_cancel_edit(input.nativeHandle()));
+    CHECK(pair.writes == writes && input.text() == "21,22");
     model.addConverter("Display", UI_VALUE_STRING, Pair::format, &pair);
     model.addMultiBinding("ReadOnly", "Display", paths);
     const ui_binding_options invalid{sizeof(invalid), 1, UI_PROPERTY_TEXT, "ReadOnly",

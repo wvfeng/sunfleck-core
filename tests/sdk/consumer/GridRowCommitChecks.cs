@@ -14,7 +14,8 @@ internal static class GridRowCommitChecks
             {
                 ++Writes;
                 first = value;
-                if (value == 21) { second = 99; }
+                second = 99;
+                if (value == 22) { throw new FormatException("Rejected after write."); }
             }
         }
         public int Second
@@ -111,5 +112,18 @@ internal static class GridRowCommitChecks
             }
             row.FinishRowEdit(false);
         }
+        Edit(first, "22");
+        Edit(second, "14");
+        try
+        {
+            row.FinishRowEdit(true);
+            throw new InvalidOperationException("A failed first setter was accepted.");
+        }
+        catch (FormatException error) when (error.Message == "Rejected after write.") { }
+        if ((values.First, values.Second) != (11, 12) || saved.Count != 1 || first.Text != "22" || second.Text != "14")
+        {
+            throw new InvalidOperationException("Row rollback missed the sibling changed by a failing setter.");
+        }
+        row.FinishRowEdit(false);
     }
 }

@@ -1,4 +1,5 @@
 #include "ui_tree.h"
+#include "tree_edit_scope.h"
 #include "utf8_text.h"
 #include <algorithm>
 #include <tuple>
@@ -18,6 +19,9 @@ struct Member {
     Field field;
     bool pending;
     size_t index;
+    // A callback can detach a binding backed by a transient model adapter.
+    // Keep its owner alive until previews, writes and rollback are complete.
+    std::shared_ptr<ui_model> adapter;
     bool operator==(const Member&) const = default;
 };
 
@@ -30,6 +34,7 @@ struct Proposal {
     const Member* member;
     Snapshot original;
     BindingValue value;
+    bool attempted = false;
 };
 
 ui_result check_group(ui_node* root)
@@ -50,7 +55,7 @@ void append_members(std::vector<Member>& result,ui_node& node,const PropertyBind
         const bool resolved=binding_proposal_source(binding,model,path,i) && model && path && model->properties.contains(*path);
         result.push_back({&node,binding.property,binding.expression_id,resolved ? model : nullptr,
             {resolved ? model->debug_id : 0,resolved ? model->properties.at(*path).receiver_revision : 0,
-             resolved ? *path : ""},binding.pending,i});
+             resolved ? *path : ""},binding.pending,i,binding.adapter_source});
     }
 }
 
@@ -268,7 +273,8 @@ struct Operation {
             if (!original.typed) {
                 if (auto rc=binding_read_value(*item.source,item.field.path,original.value);rc!=UI_OK) return rc;
                 if (property.is_null) { original.value={}; original.value.value.kind=UI_VALUE_MODEL; }
-                if (original.value.equals(value)) continue;
+                // Even an unchanged proposal can be modified by a preceding
+                // setter. Keep its snapshot until the whole batch is done.
                 if (original.value.value.kind==UI_VALUE_MODEL && original.value.value.model)
                     original.reference=original.value.value.model->debug_id;
             }
@@ -306,6 +312,19 @@ struct Operation {
         if (snapshot.reference && !binding_model_alive(root.owner,snapshot.value.value.model,snapshot.reference))
             return UI_ERROR_INVALID_STATE;
         return write(item,snapshot.value,phase);
+    }
+
+    // A setter can also write a sibling before the sibling's own turn.
+    // Compare at the leaf so a partially applied tuple is never formatted.
+    ui_result native_matches(const Member& item,const BindingValue& expected,bool& matches)
+    {
+        BindingValue current;
+        if (auto status=binding_read_value(*item.source,item.field.path,current);status!=UI_OK) return status;
+        const auto& property=item.source->properties.at(item.field.path);
+        if (property.unresolved || property.receiver_revision!=item.field.revision) return UI_ERROR_INVALID_STATE;
+        if (property.is_null) { current={}; current.value.kind=UI_VALUE_MODEL; }
+        matches=current.equals(expected);
+        return UI_OK;
     }
 
     ui_result refresh(bool all)
@@ -352,17 +371,25 @@ struct Operation {
         auto undo=state.originals;
         for (const auto& change:changes) {
             if (auto status=batch.add(change.member->source);status!=UI_OK) return status;
-            if (state.editing && !commit) undo.try_emplace(change.member->field,change.original);
+            if (state.editing && !commit && (change.original.typed || !change.original.value.equals(change.value)))
+                undo.try_emplace(change.member->field,change.original);
         }
-        size_t attempted=0;
+        bool attempted=false;
         ui_result result=UI_OK;
         try {
-            for (const auto& change:changes) {
+            for (auto& change:changes) {
                 const auto& item=*change.member;
                 if (failed_input) *failed_input = item.node;
                 if (!same_receiver(item)) { result=UI_ERROR_INVALID_STATE; break; }
+                if (!change.original.typed && change.original.value.equals(change.value)) {
+                    if (!attempted) continue;
+                    bool matches=false;
+                    result=native_matches(item,change.value,matches);
+                    if (result!=UI_OK) break;
+                    if (matches) continue;
+                }
                 // A setter can mutate its field before reporting a failure.
-                ++attempted;
+                attempted=change.attempted=true;
                 result=write(item,change.value,UI_GROUP_WRITE_TYPED);
                 if (result!=UI_OK) break;
             }
@@ -383,9 +410,24 @@ struct Operation {
           catch (...) { result=UI_ERROR_INVALID_STATE; }
         if (result!=UI_OK) {
             bool failed=false;
-            while (attempted) {
-                const auto& change=changes[--attempted];
-                if (restore(*change.member,change.original,UI_GROUP_ROLLBACK_TYPED)!=UI_OK) failed=true;
+            if (attempted) {
+                for (auto it=changes.rbegin();it!=changes.rend();++it) {
+                    if (it->attempted && restore(*it->member,it->original,UI_GROUP_ROLLBACK_TYPED)!=UI_OK) failed=true;
+                }
+            }
+            if (attempted && changes.size()>1) {
+                // A setter can mutate a later proposal both on failure and
+                // when restoring its own old value. Recheck every sibling
+                // in proposal order, including those already rolled back.
+                // Managed adapters compare CLR values in their rollback.
+                for (const auto& change:changes) {
+                    if (!change.original.typed) {
+                        bool matches=false;
+                        if (native_matches(*change.member,change.original.value,matches)!=UI_OK) { failed=true; continue; }
+                        if (matches) continue;
+                    }
+                    if (restore(*change.member,change.original,UI_GROUP_ROLLBACK_TYPED)!=UI_OK) failed=true;
+                }
             }
             if (failed) {
                 state.error="Binding group rollback failed";
@@ -431,6 +473,9 @@ ui_result ui_binding_group_execute(ui_node* root,ui_binding_group_action action,
     if (auto status=check_group(root);status!=UI_OK) return status;
     if (binding_group_busy(*root)) return UI_ERROR_INVALID_STATE;
     try {
+        // Explicit groups retain node/model pointers across user validation
+        // and setter callbacks, just like grid and MultiBinding transactions.
+        TreeEditScope scope(*root->owner);
         if (!root->binding_group_state) root->binding_group_state=std::make_shared<BindingGroupState>();
         auto& state=*root->binding_group_state;
         state.busy=true;
