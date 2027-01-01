@@ -156,6 +156,21 @@ function Test-TextPatterns {
     }
     if (!$retired) { throw 'An old text range survived replacement of its document' }
 
+    $accented = 'e' + [char]0x0301
+    $editor.GetCurrentPattern([ValuePattern]::Pattern).SetValue($accented + 'Z')
+    $cluster = $pattern.DocumentRange
+    if ($cluster.GetText(1).Length -ne 0 -or
+        ![string]::Equals($cluster.GetText(2), $accented, [StringComparison]::Ordinal)) {
+        throw 'GetText split a base letter from its combining mark'
+    }
+    $cluster.MoveEndpointByRange('End', $cluster, 'Start')
+    if ($cluster.MoveEndpointByUnit('End', 'Character', 1) -ne 1 -or
+        ![string]::Equals($cluster.GetText(-1), $accented, [StringComparison]::Ordinal) -or
+        $cluster.MoveEndpointByUnit('End', 'Character', -1) -ne -1 -or
+        $cluster.CompareEndpoints('Start', $cluster, 'End') -ne 0) {
+        throw 'Character motion did not preserve the combining sequence in both directions'
+    }
+
     $editor.GetCurrentPattern([ValuePattern]::Pattern).SetValue(('X' * 1800) + 'needle')
     $long = $pattern.DocumentRange
     $start = $long.Clone()
