@@ -439,8 +439,8 @@ void expand_node(components::Registry &registry, fleck::Element &node,
             if (tree_item) {
                 // Only the header is templated. Keep descendants outside the
                 // frame and allow each one to use the same item template.
-                for (const auto& branch : node.supplied_content) {
-                    node.children.push_back(branch);
+                for (auto& branch : node.supplied_content) {
+                    node.children.push_back(std::move(branch));
                     expand_node(registry, node.children.back(), stack, depth + 1, count);
                 }
             } else if (presenter) {
@@ -743,8 +743,12 @@ void components::prepare(ui_node &node, const fleck::Element &element,
     auto c = std::make_shared<ui_component>();
     c->host = &node;
     (void)inherited;
-    c->declaration = element;
-    c->declaration.children = std::move(c->declaration.supplied_content);
+    static_cast<fleck::ElementAttributes&>(c->declaration) = element;
+    // Panels keep their live items and a TreeViewItem only replaces its header.
+    // Other controls still need the original projection for re-expansion.
+    if (!button || (!fleck::items_template(element.kind) && element.kind != UI_TREE_VIEW_ITEM)) {
+        c->declaration.children = element.supplied_content;
+    }
     auto &r = registry(node.owner);
     const Key key = button ? Key{"urn:sunfleck:v1",devtools::control_name(element.kind)} : Key{element.type_namespace,element.type_name};
     const auto type = r.types.find(key);

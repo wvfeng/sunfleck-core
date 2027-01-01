@@ -137,12 +137,7 @@ public class Control : FrameworkElement
 {
     public static readonly ComponentProperty TemplateProperty = new("Template", typeof(string));
     public Node FindTemplatePart(string name) { SunfleckException.Check(Native.ComponentPart(Handle, App.Utf8(name), out var node)); return new Node(App, node); }
-    public void ApplyTemplate(string namespaceUri, string name)
-    {
-        var result = Native.ComponentTemplate(Handle, App.Utf8(namespaceUri), App.Utf8(name), out var diagnostic);
-        if (result != Result.Ok) { throw new SunfleckException(result, diagnostic.ToString()); }
-        App.InvalidateRetiredFleckObjects(App.Handle);
-    }
+    public void ApplyTemplate(string namespaceUri, string name) => App.ApplyTemplate(Handle, namespaceUri, name);
     protected internal virtual void OnTemplateApplied() { }
 }
 
@@ -240,8 +235,31 @@ internal sealed class ComponentValues : IDisposable
     public void Dispose() { Marshal.FreeCoTaskMem(text); text = 0; }
 }
 
+public sealed partial class Node
+{
+    /// <summary>Replace a control template, including on a realized item without a Fleck ID.</summary>
+    public void ApplyTemplate(string namespaceUri, string name)
+    {
+        SunfleckException.Check(Native.NodeComponent(Handle, out var component));
+        App.ApplyTemplate(component, namespaceUri, name);
+    }
+}
+
 public sealed partial class App
 {
+    internal void ApplyTemplate(nint component, string namespaceUri, string name)
+    {
+        var result = Native.ComponentTemplate(component, Utf8(namespaceUri), Utf8(name), out var diagnostic);
+        // A rejecting callback can expose staged parts before rollback. Invalidate
+        // their wrappers as well, before propagating the callback exception.
+        if (result is Result.Ok or Result.InvalidArgument)
+        {
+            InvalidateRetiredFleckObjects(Handle);
+        }
+        if (callbackDepth == 0) { ThrowCallbackError(); }
+        if (result != Result.Ok) { throw new SunfleckException(result, diagnostic.ToString()); }
+    }
+
     private readonly List<ComponentRegistration> componentRegistrations = [];
     internal readonly Dictionary<nint, Command> componentCommands = [];
     internal PropertyModel ResolveComponentModel(nint pointer) => propertyModels.GetValueOrDefault(pointer)

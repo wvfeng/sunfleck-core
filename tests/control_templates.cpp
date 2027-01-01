@@ -1,5 +1,6 @@
 #include <sunfleck/property_model.hpp>
 #include "../src/fleck.h"
+#include "../src/components.h"
 #include <cstdio>
 #include <span>
 #include <stdexcept>
@@ -166,9 +167,17 @@ static void collection_templates(bool compiled)
         const auto previous = panel->debugId();
         ui_component* component = nullptr;
         OK(ui_node_get_component(node.nativeHandle(),&component));
+        CHECK(component->declaration.children.empty() && component->declaration.supplied_content.empty());
+        auto frame = node.child(UI_VISUAL_TREE,0);
+        auto lease = std::make_shared<int>(0);
+        const std::weak_ptr<int> retained = lease;
+        frame.setRenderCallback([lease](DrawingContext&) {});
+        auto overlay = AdornerLayer::add(frame,[lease](DrawingContext&) {});
+        lease.reset();
         CHECK(ui_component_apply_template(component,"urn:views","missing",nullptr) != UI_OK);
-        CHECK(node.itemsPresenter()->debugId() == previous);
+        CHECK(node.itemsPresenter()->debugId() == previous && overlay.isAttached() && !retained.expired());
         OK(ui_component_apply_template(component,"urn:views",face,nullptr));
+        CHECK(!overlay.isAttached() && retained.expired());
         app.poll(0);
         CHECK(node.itemsPresenter()->debugId() != previous);
         CHECK(node.child(UI_LOGICAL_TREE,0).debugId() == first);
@@ -177,8 +186,10 @@ static void collection_templates(bool compiled)
     click(combo);
     click(combo.child(UI_LOGICAL_TREE,1));
     CHECK(selected == 1);
-    replace(combo,"ComboBoxFramed");
-    CHECK(combo.value() == 1);
+    for (int i = 0; i < 32; ++i) {
+        replace(combo, i % 2 ? "ComboBoxFramed" : "ComboBoxPlain");
+        CHECK(combo.value() == 1);
+    }
     combo.focus();
     CHECK(app.hostKeyDown(UI_KEY_UP) && selected == 0);
     selected = 1;

@@ -2,7 +2,38 @@ using Sunfleck;
 
 internal static class ControlTemplateChecks
 {
-    public sealed class Badge : Control { }
+    public sealed class Badge : Control
+    {
+        public bool RejectNext { get; set; }
+        public Node? RejectedPart { get; private set; }
+
+        protected override void OnTemplateApplied()
+        {
+            if (!RejectNext) { return; }
+            RejectNext = false;
+            RejectedPart = FindTemplatePart("level");
+            throw new InvalidOperationException("Reject staged badge.");
+        }
+    }
+
+    private static void CheckRetired(Node part)
+    {
+        try
+        {
+            _ = part.DebugId;
+            throw new Exception("A retired template part remained usable.");
+        }
+        catch (SunfleckException ex) when (ex.Result == Result.InvalidState) { }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Adorner TrackFrame(Node part, out WeakReference lifetime)
+    {
+        var target = new object();
+        lifetime = new WeakReference(target);
+        part.SetRenderCallback(_ => GC.KeepAlive(target));
+        return AdornerLayer.Add(part, _ => GC.KeepAlive(target));
+    }
 
     private static void ComponentStyle()
     {
@@ -22,7 +53,22 @@ internal static class ControlTemplateChecks
               <c:Badge Id="badge" Level="9"/>
             </Window>
             """);
+        app.OpenWindow();
         var badge = (Badge)app.FindComponent("badge");
+        var original = badge.FindTemplatePart("level");
+        badge.RejectNext = true;
+        try
+        {
+            badge.ApplyTemplate("urn:styles", "BadgeFace");
+            throw new Exception("Template rejection was ignored.");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "Reject staged badge.") { }
+        CheckRetired(badge.RejectedPart ?? throw new Exception("The callback did not receive a staged part."));
+        if (badge.FindTemplatePart("level").DebugId != original.DebugId)
+        {
+            throw new Exception("The original template was lost on rejection.");
+        }
+        app.Poll();
         badge.ClearLayer("Level", ValuePrecedence.Local);
         if (badge.Get<int>("Level") != 3 || badge.GetValueSource("Level") != PropertyValueSource.Style ||
             badge.FindTemplatePart("level").Text != "3")
@@ -63,6 +109,29 @@ internal static class ControlTemplateChecks
             control.FindTemplatePart("frame").GetChild(TreeKind.Visual, 0).DebugId != after.DebugId)
         {
             throw new Exception("Replacing a ComboBox template lost the live selection.");
+        }
+        CheckRetired(before);
+        for (var i = 0; i < 16; ++i)
+        {
+            var frame = control.FindTemplatePart("frame");
+            using var overlay = TrackFrame(frame, out var lifetime);
+            try
+            {
+                control.ApplyTemplate("urn:views", "Missing");
+                throw new Exception("A missing template was accepted.");
+            }
+            catch (SunfleckException ex) when (ex.Result == Result.InvalidArgument) { }
+            if (!overlay.IsAttached || !lifetime.IsAlive)
+            {
+                throw new Exception("An unsuccessful replacement detached the live callbacks.");
+            }
+            control.ApplyTemplate("urn:views", "Framed");
+            CheckRetired(frame);
+            GC.Collect();
+            if (overlay.IsAttached || lifetime.IsAlive || combo.ItemsPresenter!.GetChild(TreeKind.Visual, 1).DebugId != selected.DebugId)
+            {
+                throw new Exception("A replaced template retained callbacks or lost the selected item.");
+            }
         }
     }
 

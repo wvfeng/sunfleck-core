@@ -27,7 +27,9 @@ struct Binding {
 struct BindingScope;
 bool parse_priority(std::string_view encoded, std::vector<Binding>& inputs);
 std::string priority_path(ui_node_kind kind, ui_property target, std::string_view encoded);
-struct Element {
+// Component instances keep these fields when a template is replaced, without
+// copying the expanded visual tree or the live item containers.
+struct ElementAttributes {
     std::string type_namespace, type_name, template_namespace, template_name, source_uri;
     std::map<std::string, std::string> properties;
     ui_node_kind kind = UI_STACK_PANEL;
@@ -51,10 +53,12 @@ struct Element {
     double padding = 0;
     std::size_t offset = 0;
     devtools::Location location;
+    bool projected = false;
+};
+struct Element : ElementAttributes {
     std::vector<Element> children;
     // Expansion keeps the caller declaration for later template replacement.
     std::vector<Element> supplied_content;
-    bool projected = false;
     // Compiler-only information. Template XML and the binary wire format stay unchanged.
     std::shared_ptr<BindingScope> scope;
     BindingScope& binding_scope();

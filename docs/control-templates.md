@@ -17,6 +17,12 @@
 
 逻辑树从控件直接访问项，视觉树从模板根经 `ItemsPresenter` 访问已实现的项。可通过 C 的 `ui_node_get_items_presenter`、C++ 的 `Node::itemsPresenter()` 或 C# 的 `Node.ItemsPresenter` 查询当前承载节点，未使用集合模板时返回空。用 `ApplyTemplate` 更换同类型模板后需重新查询承载节点。原有项、选择和正在编辑的输入保留，替换失败时原模板继续生效。
 
+对已有控件模板的生成项，可通过 C++ 的 `Control(row).applyTemplate("urn:views", "Row")` 或 C# 的 `row.ApplyTemplate("urn:views", "Row")` 直接替换当前外框，无需给生成项指定 Fleck ID。承载 `ItemTemplate` 的外框必须保留一个空的 `ContentPresenter`。替换后投影节点、绑定、组合框的选中视图与树项的子分支保持原身份。项被回收并重新生成时仍按声明的样式选择模板。
+
+修改模板前请保存需要保留的业务数据。替换成功会释放旧部件的绘制回调和装饰，C++ 调用方应重新查找部件。若 C# 的 `OnTemplateApplied` 抛出异常，框架回退到原模板，并在本次调用中报告异常。回调中取得的临时部件随回退失效。
+
+要复测外框替换开销，可按 [性能基线](performance.md) 配置匹配当前 SDK 的构建目录，编译 `sunfleck_template_churn` 目标并运行。探针对 10、1,000 和 2,000 项的组合框各预热 8 次，再交替更换 100 次模板。计时仅含替换调用，每次调用后核对项数、选中位置和节点身份。
+
 ## 自定义类型样式
 
 在 `Window` 声明组件命名空间，例如 `xmlns:c="urn:styles"`。样式按命名空间 URI 和类型名匹配。同一类型可以使用不同前缀，同名但不同命名空间的类型各自匹配。

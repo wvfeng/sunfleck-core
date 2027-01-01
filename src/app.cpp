@@ -14724,9 +14724,6 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         saved = true;
         components::Key selected_template{namespace_uri, name};
         auto declaration = component->declaration;
-        // The live panel owns all items, including any appended after the Fleck page loaded.
-        // Expand only the replacement frame so the same items can move after validation.
-        if (host->items_presenter) { declaration.children.clear(); }
         declaration.template_namespace = namespace_uri; declaration.template_name = name;
         components::expand(app->component_registry, declaration);
         std::vector<std::unique_ptr<ui_node>> staged;
@@ -14747,20 +14744,38 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         };
         bind(bind, declaration.children.front());
         auto* new_presenter = items_destination(*host,*root);
+        // Generated rows project the live ItemTemplate into the frame after
+        // expansion. It is not part of the control declaration. The closed
+        // ComboBox selection, like tree descendants, lives beside the frame.
+        ui_node* projection = nullptr;
+        if (host->collection_item_id) {
+            for (auto& part : staged) part->collection_item_id = host->collection_item_id;
+            if (host->realized_template && !saved_children.empty()) {
+                projection = projected_child(*host, *saved_children.front());
+                if (!projection || !projection->parent || projection->parent->children.size() != 1)
+                    throw std::range_error("Missing projected item content");
+            }
+        }
         std::set<ui_node*> old;
         const bool transfer = new_presenter && host->items_presenter && new_presenter->children.empty();
         auto collect = [&](auto& self, ui_node* node) -> void {
+            if (node == projection) return;
             if (node->attached_by_app) throw std::range_error("Detach programmatic children before replacing their template");
             old.insert(node);
             if (transfer && node == host->items_presenter) return;
             for (auto* child : node->children) self(self,child);
         };
         const bool header = host->kind == UI_TREE_ITEM && host->tree_header;
-        for (auto* child : saved_children) {
-            if (!header || child == host->tree_header) collect(collect, child);
+        if (header || host->selection_visual()) {
+            collect(collect, saved_children.front());
+            host->children.front() = root;
+        } else {
+            for (auto* child : saved_children) collect(collect, child);
+            host->children = {root};
         }
-        if (header) host->children.front() = root;
-        else host->children = {root};
+        auto* destination = projection ? content_destination(*host) : nullptr;
+        if (destination && !destination->children.empty())
+            throw std::range_error("Static child conflicts with ItemTemplate");
         if (host->content_template && !content_destination(*host)->children.empty())
             throw std::range_error("Static child conflicts with ContentTemplate");
         for (const auto& part : component->type->parts) {
@@ -14786,6 +14801,11 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
             new_presenter->children.swap(host->items_presenter->children);
             for (auto* child : new_presenter->children) child->parent = new_presenter;
         }
+        if (projection) {
+            destination->children.swap(projection->parent->children);
+            projection->parent = destination;
+        }
+        host->layout_children.clear();
         if (header) host->tree_header = root;
         host->items_presenter = new_presenter;
         cancel_retired_capture(*app, [&](ui_node* node) { return old.contains(node); });
@@ -14793,8 +14813,7 @@ ui_result ui_component_apply_template(ui_component* component, const char* names
         retire_visual_nodes(app, old, page);
         for (auto& node : staged) { node->source = host->source; if (page) { page->nodes.push_back(node.get()); } app->nodes.push_back(std::move(node)); }
         if (page) { page->named.insert(page->named.end(), named.ordered.begin(), named.ordered.end()); }
-        declaration.children = transfer ? std::move(component->declaration.children)
-                                        : std::move(declaration.supplied_content);
+        declaration.children = std::move(declaration.supplied_content);
         component->declaration = std::move(declaration);
         component->selected_template = std::move(selected_template);
         if (host->content_template) {

@@ -1,4 +1,5 @@
 #include <sunfleck/property_model.hpp>
+#include <sunfleck/components.hpp>
 #include "../src/fleck.h"
 #include "../src/ui_tree.h"
 #include <cstdio>
@@ -153,6 +154,63 @@ static void declared_items(bool compiled)
     CHECK(presenter(row)->display_text() == L"Changed");
 }
 
+static void replace_generated_frame(bool compiled)
+{
+    App app(UI_SOFTWARE, true);
+    PropertyModel rows(app), item(app);
+    std::string text = "First";
+    item.property("Text", [&] { return text; });
+    rows.enableTextCollection();
+    const char* labels[] = {"One"};
+    ui_model* models[] = {item.nativeHandle()};
+    rows.spliceModels(0, 0, labels, models);
+    ui_fleck_diagnostic error{};
+    for (const std::string name : {"Row", "NoSlot"}) {
+        const auto xml = "<ControlTemplate xmlns='urn:sunfleck:v1' Namespace='urn:items' Class='" +
+            name + "' TargetType='ComboBoxItem'><Border>" +
+            (name == "Row" ? "<ContentPresenter Id='slot'/>" : "<TextBlock/>") +
+            "</Border></ControlTemplate>";
+        const auto file = name + ".fleck";
+        const ui_fleck_resource_entry resource{file.c_str(), xml.data(), xml.size()};
+        OK(ui_app_register_fleck_resources(app.nativeHandle(), &resource, 1, &error));
+    }
+    load(app, R"(<Window xmlns="urn:sunfleck:v1" xmlns:i="urn:items">
+      <Window.Resources>
+        <Style TargetType="ComboBoxItem"><Setter Property="Template" Value="i:Row"/></Style>
+      </Window.Resources>
+      <ComboBox Id="combo">
+        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}"/></DataTemplate></ComboBox.ItemTemplate>
+        <ComboBox.SelectionBoxItemTemplate><DataTemplate><TextBlock Text="Closed"/></DataTemplate></ComboBox.SelectionBoxItemTemplate>
+      </ComboBox>
+    </Window>)", nullptr, compiled);
+    auto combo = app.findFleckNode("combo");
+    combo.setItemsSource(rows.nativeHandle());
+    open(app);
+    auto row = combo.child(UI_VISUAL_TREE,0);
+    auto content = row.child(UI_LOGICAL_TREE,0);
+    auto closed = row.child(UI_VISUAL_TREE,1);
+    CHECK(content.text() == "First" && closed.text() == "Closed");
+    Control control(row);
+    for (int i = 0; i < 8; ++i) {
+        const auto previous = control.findTemplatePart("slot").debugId();
+        CHECK(ui_component_apply_template(control.nativeHandle(),"urn:items","NoSlot",&error) == UI_ERROR_INVALID_ARGUMENT);
+        CHECK(control.findTemplatePart("slot").debugId() == previous);
+        control.applyTemplate("urn:items","Row");
+        auto slot = control.findTemplatePart("slot");
+        CHECK(slot.debugId() != previous && slot.child(UI_VISUAL_TREE,0).nativeHandle() == content.nativeHandle());
+        CHECK(content.nativeHandle()->parent == slot.nativeHandle());
+        CHECK(row.child(UI_LOGICAL_TREE,0).nativeHandle() == content.nativeHandle());
+        CHECK(row.child(UI_VISUAL_TREE,1).nativeHandle() == closed.nativeHandle());
+    }
+    text = "Updated";
+    item.notify("Text");
+    app.poll(0);
+    CHECK(content.text() == text && closed.text() == "Closed");
+    click(app, combo);
+    click(app, row);
+    CHECK(!combo.nativeHandle()->expanded && combo.value() == 0);
+}
+
 static void generated_items(bool compiled)
 {
     App app(UI_SOFTWARE, true);
@@ -220,6 +278,7 @@ int main() try
     for (bool compiled : {false, true}) {
         declared_items(compiled);
         generated_items(compiled);
+        replace_generated_frame(compiled);
     }
     return 0;
 } catch (const std::exception& error) {

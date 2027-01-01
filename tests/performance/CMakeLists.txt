@@ -22,7 +22,7 @@ if(MSVC)
   target_compile_options(sunfleck_long_editor PRIVATE /utf-8)
 endif()
 
-foreach(probe IN ITEMS grid_rows shared_form)
+foreach(probe IN ITEMS grid_rows shared_form template_churn)
   add_executable(sunfleck_${probe} ${probe}.cpp)
   target_link_libraries(sunfleck_${probe} PRIVATE Sunfleck::sunfleck)
   if(MSVC)

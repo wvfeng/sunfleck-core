@@ -70,6 +70,62 @@ internal static class ItemTypeChecks
         CheckContainer(tree, NodeKind.TreeViewItem, "Replacement");
     }
 
+    private static void ReplaceGeneratedFrame()
+    {
+        using var app = new App(Renderer.Software, headless: true);
+        var text = "First";
+        using var item = app.CreatePropertyModel().Add("Text", () => text);
+        using var rows = app.CreatePropertyModel();
+        rows.EnableTextCollection();
+        rows.SpliceModels(0, 0, ("One", item));
+        app.RegisterFleckResources([
+            new("row.fleck", """
+                <ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:items" Class="Row" TargetType="ComboBoxItem">
+                  <Border><ContentPresenter/></Border>
+                </ControlTemplate>
+                """),
+            new("empty.fleck", """
+                <ControlTemplate xmlns="urn:sunfleck:v1" Namespace="urn:items" Class="Empty" TargetType="ComboBoxItem">
+                  <TextBlock Text="Missing slot"/>
+                </ControlTemplate>
+                """)]);
+        app.LoadFleck("""
+            <Window xmlns="urn:sunfleck:v1" xmlns:i="urn:items">
+              <Window.Resources>
+                <Style TargetType="ComboBoxItem"><Setter Property="Template" Value="i:Row"/></Style>
+              </Window.Resources>
+              <ComboBox Id="combo">
+                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}"/></DataTemplate></ComboBox.ItemTemplate>
+                <ComboBox.SelectionBoxItemTemplate><DataTemplate><TextBlock Text="Closed"/></DataTemplate></ComboBox.SelectionBoxItemTemplate>
+              </ComboBox>
+            </Window>
+            """);
+        var combo = app.FindFleckNode("combo");
+        combo.SetItemsSource(rows);
+        app.OpenWindow();
+        app.Poll();
+        var row = combo.GetChild(TreeKind.Visual, 0);
+        var content = row.GetChild(TreeKind.Logical, 0);
+        var closed = row.GetChild(TreeKind.Visual, 1);
+        var frame = row.GetChild(TreeKind.Visual, 0);
+        try
+        {
+            row.ApplyTemplate("urn:items", "Empty");
+            throw new Exception("Lost item content without a ContentPresenter.");
+        }
+        catch (SunfleckException ex) when (ex.Result == Result.InvalidArgument) { }
+        var id = frame.DebugId;
+        row.ApplyTemplate("urn:items", "Row");
+        text = "Updated";
+        item.NotifyPropertyChanged("Text");
+        app.Poll();
+        if (row.GetChild(TreeKind.Visual, 0).DebugId == id || row.GetChild(TreeKind.Logical, 0).DebugId != content.DebugId ||
+            row.GetChild(TreeKind.Visual, 1).DebugId != closed.DebugId || content.Text != text || closed.Text != "Closed")
+        {
+            throw new Exception("Item frame replacement lost its projected binding or closed selection.");
+        }
+    }
+
     private static void DeclaredItems()
     {
         using var app = new App(Renderer.Software, headless: true);
@@ -146,6 +202,7 @@ internal static class ItemTypeChecks
     public static void Run()
     {
         GeneratedItems();
+        ReplaceGeneratedFrame();
         DeclaredItems();
     }
 }
