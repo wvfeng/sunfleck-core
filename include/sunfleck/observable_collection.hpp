@@ -569,9 +569,11 @@ public:
         bool operator==(const Group&) const = default;
     };
     explicit CollectionView(Source& source) : source_(source),
-        subscription_(source.subscribeCollectionChanged([this](const auto& change) { updateSource(change); })),
+        subscription_(source.subscribeCollectionChanged([this](const auto& change) {
+            project([&] { updateSource(change); });
+        })),
         edits_(source.edits_.subscribe([this](const auto& items) {
-            if (items.size() == 1) update(items.front());
+            if (items.size() == 1) requestUpdate(items.front());
             else refresh();
             if (!rows_.adapters_.empty()) {
                 for (const auto& item : items) notifyVisible(item);
@@ -580,7 +582,7 @@ public:
         flush_(dirty_.subscribe([this](auto) {
             auto item = std::exchange(modified_,{});
             if (pending_) refresh();
-            else if (item && tracked_.contains(&item->value)) update(item);
+            else if (item && tracked_.contains(&item->value)) requestUpdate(item);
         })) {
         rows_.publishGroups_ = [this](PropertyModel& model) {
             if (!groups_.empty()) writeGroups(model,groups_);
@@ -596,7 +598,6 @@ public:
         watchFields_ = [=](T& row, const PropertyChangedHandler& notify, auto& connections) {
             (connections.push_back(std::invoke(fields,row).subscribePropertyChanged(notify)), ...);
         };
-        tracked_.clear();
         refresh();
     }
     size_t size() const { return rows_.size(); }
@@ -604,12 +605,12 @@ public:
     int64_t currentPosition() const noexcept { return rows_.currentPosition(); }
     bool isCurrentBeforeFirst() const noexcept { return rows_.isCurrentBeforeFirst(); }
     bool isCurrentAfterLast() const noexcept { return rows_.isCurrentAfterLast(); }
-    bool moveCurrentToPosition(int64_t position) { return rows_.moveCurrentToPosition(position); }
-    bool moveCurrentToFirst() { return rows_.moveCurrentToFirst(); }
-    bool moveCurrentToLast() { return rows_.moveCurrentToLast(); }
-    bool moveCurrentToNext() { return rows_.moveCurrentToNext(); }
-    bool moveCurrentToPrevious() { return rows_.moveCurrentToPrevious(); }
-    bool moveCurrentTo(const T& item) { return rows_.moveCurrentTo(item); }
+    bool moveCurrentToPosition(int64_t position) { return navigate([&] { return rows_.moveCurrentToPosition(position); }); }
+    bool moveCurrentToFirst() { return moveCurrentToPosition(size() ? 0 : -1); }
+    bool moveCurrentToLast() { return moveCurrentToPosition(int64_t(size())-1); }
+    bool moveCurrentToNext() { return moveCurrentToPosition(currentPosition() + !isCurrentAfterLast()); }
+    bool moveCurrentToPrevious() { return moveCurrentToPosition(currentPosition() - !isCurrentBeforeFirst()); }
+    bool moveCurrentTo(const T& item) { return navigate([&] { return rows_.moveCurrentTo(item); }); }
     [[nodiscard]] PropertyChangedConnection subscribeCurrentChanging(CurrentChangingHandler handler) {
         return rows_.subscribeCurrentChanging(std::move(handler));
     }
@@ -657,14 +658,45 @@ public:
     }
     void refresh() {
         pending_ = true;
-        if (depth_) return;
+        project([] {});
+    }
+private:
+    // A listener may edit another entity during collection or currency
+    // publication. Wait for the first edit to finish reindexing before
+    // evaluating any new keys or changing the published group ranges.
+    template<class F> void project(F change) {
+        if (depth_ || projecting_ || rows_.changing_) { pending_ = true; return; }
+        typename Source::Mutation guard(projecting_);
+        try {
+            if (!pending_) change();
+            while (pending_ && !depth_) {
+                pending_ = false;
+                refreshCore();
+            }
+        } catch (...) {
+            pending_ = true;
+            throw;
+        }
+    }
+    template<class F> bool navigate(F move) {
+        const bool moved = move();
+        if (pending_) refresh();
+        return moved;
+    }
+    void requestUpdate(const Item& item) {
+        if (source_.reconciling_) { pending_ = true; return; }
+        project([&] { update(item); });
+    }
+    void refreshCore() {
         typename Source::Mutation guard(rows_.changing_);
         std::vector<Item> next;
+        next.reserve(source_.size());
         tracked_.clear();
         for (size_t i = 0; i < source_.size(); ++i) {
-            const auto& item = source_.items_[i];
+            const auto item = source_.items_[i];
             track(item,i);
             if (!filter_ || filter_(item->value)) next.push_back(item);
+            if (pending_) return;
         }
         if (less_) std::stable_sort(next.begin(),next.end(),[&](const auto& a,const auto& b) {
             return less_(a->value,b->value);
@@ -695,7 +727,6 @@ public:
                 Source::publish(rows_.live(),[&](PropertyModel& model,size_t) { writeGroups(model,groups); },
                     [&] { groups_.swap(groups); });
             }
-            pending_ = false;
             return;
         }
         std::unordered_map<const void*,uint32_t> old;
@@ -717,7 +748,6 @@ public:
         },[&] {
             rows_.items_.swap(next);
             groups_.swap(groups);
-            pending_ = false;
             for (size_t j = 0; j < views.size(); ++j) views[j]->rows.swap(staged[j]);
         });
         rows_.changed(CollectionChangedEventArgs::reset(),next);
@@ -733,7 +763,7 @@ private:
     using GroupPath = std::vector<std::string>;
     std::vector<GroupKey> keys_;
     unsigned depth_ = 0;
-    bool pending_ = false;
+    bool pending_ = false, projecting_ = false;
     struct Tracked {
         size_t index = 0, visible = SIZE_MAX;
         GroupPath group;
@@ -751,7 +781,7 @@ private:
         PropertyChangedHandler changed = [this,weak = std::weak_ptr(item)](auto) {
             if (source_.reconciling_) return; // The snapshot publishes its edited rows after commit.
             if (auto row = weak.lock()) {
-                if (!detail::NotificationBatch::current) { update(row); return; }
+                if (!detail::NotificationBatch::current) { requestUpdate(row); return; }
                 // Several keys may already have changed. Binary search is only
                 // valid when removing one row restores the previous order.
                 if (modified_ && modified_ != row) pending_ = true;
@@ -839,8 +869,7 @@ private:
         reindex(at,size());
     }
     void update(const Item& item) {
-        if (depth_ || source_.reconciling_) { pending_ = true; return; }
-        if (pending_) { refresh(); return; }
+        if (pending_) return;
         auto& slot = tracked_.at(&item->value);
         auto& items = rows_.items_;
         const auto before = slot.visible;
@@ -864,6 +893,7 @@ private:
             if (earlier) low = mid+1;
             else high = mid;
         }
+        if (pending_) return;
         const bool regroup = slot.group != group;
         if (!visible || regroup) {
             if (visible) countGroup(slot.group,false);

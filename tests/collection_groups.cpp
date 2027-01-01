@@ -118,10 +118,44 @@ static void typed_projection()
     CHECK(view.groups().empty() && !bound->groupCount());
 }
 
+static void nested_notifications()
+{
+    ObservableCollection<Product> source;
+    for (int i=0; i<2048; ++i) source.emplaceBack("row","A","X",i);
+    CollectionView<Product> view(source);
+    int filters = 0, keys = 0, comparisons = 0;
+    view.deferRefresh([&] {
+        view.setFilter([&](const auto& row) { ++filters; return row.rank >= 0; });
+        view.setSort([&](const auto& a,const auto& b) { ++comparisons; return a.rank < b.rank; });
+        view.setGroupLevels({[&](const auto& row) { ++keys; return row.region; },
+                             [&](const auto& row) { ++keys; return row.kind; }});
+    });
+    filters = keys = comparisons = 0;
+    source[0].setRank(3000);
+    CHECK(filters == 1 && keys == 2 && comparisons < 32 && &view[2047] == &source[0]);
+    CHECK(view.moveCurrentToLast());
+    int events = 0;
+    auto changes = view.subscribeCollectionChanged([&](const auto&) {
+        if (++events == 1) source[1].setKind("Z");
+    });
+    source[0].setRank(0);
+    CHECK(events == 2 && &view[0] == &source[0] && &view[2047] == &source[1]);
+    CHECK(view.currentItem() == &source[0] && view.currentPosition() == 0);
+    CHECK(view.groups()[0].children.size() == 2 && view.groups()[0].children[1].first == 2047);
+    bool edited = false;
+    auto currency = view.subscribeCurrentChanged([&] {
+        if (!std::exchange(edited,true)) source[1].setKind("X");
+    });
+    CHECK(view.moveCurrentToLast());
+    CHECK(edited && view.currentItem() == &source[1] && view.currentPosition() == 1);
+    CHECK(view.groups()[0].children.size() == 1 && view.groups()[0].children[0].count == 2048);
+}
+
 int main() try {
     native_paths();
     virtual_headers();
     typed_projection();
+    nested_notifications();
     return 0;
 } catch (const std::exception& error) {
     std::fprintf(stderr,"Collection groups: %s\n",error.what());

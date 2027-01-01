@@ -34,6 +34,12 @@ view.setGroupLevels({
 
 已有 `PropertyModel` 集合视图可用 `setGroupPaths({"Region","Department"})`、`SetGroupPaths("Region", "Department")` 或 `ui_collection_set_group_paths` 指定模型属性路径。键按文本比较。原有 `setGroupByLabel` 仍按标签首次出现的顺序分组。原生 `ui_collection_group_at` 按先序返回分组、层级和全局行范围。自定义投影可用 `ui_collection_set_group_ranges` 发布已排好序的范围，每一层同级范围须连续且完整覆盖父组。应将行更新与范围更新放在同一批次内。
 
+## 实时更新与性能验证
+
+C# 视图在各行均为独立的可通知对象时，只对发生变化的行重新筛选、提取组键，并按组和排序规则二分定位。排序相等时保留源次序。移动、增删和跨组仍会更新受影响的行位置和组范围。重复引用、混合通知能力、延迟刷新和重入通知使用完整投影。筛选或排序依赖行外状态时，修改该状态后应显式调用 `Refresh()`。C++ 和 C# 均会在当前通知完成后处理通知中触发的另一次行变动。
+
+从 Core 根目录运行 `dotnet run --project tests/performance/collection_view/CollectionView.csproj -c Release -p:SunfleckSdkRoot=<本地安装目录>`，或先设置同名环境变量。探针分别测量 10,000 行独立视图和绑定原生模型的 2,000 行视图。每种变更预热 8 次，再取 20 次耗时的中位数，输出当前线程的每次平均托管分配、筛选、组键和比较次数。分配量不含原生堆。
+
 ## 呈现和选择
 
 单列 ListView 和使用视图顺序的 DataGrid 自动显示带缩进的组名与数量。标题参与滚动范围和定位计算，不参与选择、当前项位置或数据行索引。滚动时只绘制视口内的标题。多列平铺列表、网格另行排序或使用行层级时不显示这些标题，以免显示错位的分组。需要排序的分组网格应在集合视图上排序。

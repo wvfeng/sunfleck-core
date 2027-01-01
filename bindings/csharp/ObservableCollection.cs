@@ -613,6 +613,7 @@ public sealed partial class PropertyModel
             try
             {
                 owner.App.CheckBindingResult(Native.CollectionMove(owner.Handle, (uint)from, (uint)count, (uint)to));
+                (source as IGroupedRows)?.PublishGroups(owner);
                 contexts.RemoveRange(from, count);
                 contexts.InsertRange(to, range);
                 RefreshCurrency();
@@ -643,6 +644,11 @@ public sealed partial class PropertyModel
                             Splice(from, old.Count, next);
                             return;
                         case NotifyCollectionChangedAction.Move when from >= 0 && to >= 0 && change.OldItems is { } moved:
+                            if (label is not null && source is IGroupedRows)
+                            {
+                                Reconcile();
+                                return;
+                            }
                             Move(from, to, moved.Count);
                             return;
                     }
