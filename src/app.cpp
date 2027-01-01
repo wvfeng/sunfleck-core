@@ -4730,6 +4730,15 @@ static void register_drop_targets(ui_app& app)
     }
 }
 
+static bool accessible_scroll_metrics(const ui_node& node, ui_scroll_metrics& metrics)
+{
+    if (!node.scroll_state) return false;
+    metrics = node.scroll_state->metrics;
+    // A client can request another increment before the next paint. Use the
+    // current logical offset with limits from the last completed layout.
+    return ui_scroll_get_offset(&node, &metrics.left, &metrics.top) == UI_OK;
+}
+
 static HRESULT access_window(void* context, accessibility::Request& request)
 {
     using accessibility::Action;
@@ -4782,7 +4791,8 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                 }
             }
             if (is_interactive(node.kind) || (node.kind == UI_ICON && !node.accessible_name.empty()) || node.kind==UI_LABEL || node.kind==UI_TEXT_BLOCK || node.kind==UI_PROGRESS_BAR ||
-                node.kind==UI_TREE_VIEW || node.kind==UI_TAB_VIEW || node.kind==UI_LIST_VIEW || node.kind==UI_DOCUMENT_VIEW) {
+                node.kind==UI_TREE_VIEW || node.kind==UI_TAB_VIEW || node.kind==UI_LIST_VIEW || node.kind==UI_DOCUMENT_VIEW ||
+                node.kind==UI_SCROLL_VIEW || node.kind==UI_DATA_GRID) {
                 if (node.debug_id==request.target) target=&node;
                 if (inspect) {
                     accessibility::Element e;
@@ -4791,6 +4801,9 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                     e.enabled=node.is_enabled(); e.focusable=focusable; e.focused=app.focused && app.focus==&node;
                     e.expanded=node.expanded;
                     e.read_only=node.read_only;
+                    ui_scroll_metrics metrics{};
+                    if (accessible_scroll_metrics(node, metrics))
+                        e.describe_scroll(metrics, node.resolved_font.flow == UI_FLOW_RIGHT_TO_LEFT);
                     e.selected=node.kind==UI_RADIO_BUTTON ? node.value!=0 : node.kind==UI_TREE_ITEM ? node.tree_selected :
                         (is_list_item_or_row(node.kind) || node.kind==UI_TAB_ITEM) && node.is_selected_item();
                     e.screen={origin.x+r.left,origin.y+r.top,origin.x+r.right,origin.y+r.bottom};
@@ -4822,6 +4835,15 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     if(!target) return UIA_E_ELEMENTNOTAVAILABLE;
     if(!target->is_enabled()) return UIA_E_ELEMENTNOTENABLED;
     switch(request.action) {
+    case Action::scroll: {
+        ui_scroll_metrics metrics{};
+        if (!accessible_scroll_metrics(*target, metrics)) return UIA_E_INVALIDOPERATION;
+        double left{}, top{};
+        const auto status = request.scroll_offsets(metrics, target->resolved_font.flow == UI_FLOW_RIGHT_TO_LEFT, left, top);
+        if (FAILED(status)) return status;
+        if (left == metrics.left && top == metrics.top) return S_OK;
+        return ui_scroll_to(target, left, top) == UI_OK ? S_OK : UIA_E_INVALIDOPERATION;
+    }
     case Action::focus:
         if(std::find(app.interactive.begin(),app.interactive.end(),target)==app.interactive.end()) return UIA_E_INVALIDOPERATION;
         SetFocus(app.window); app.assign_focus(target); app.keyboard_focus=true; app.dirty=true; break;

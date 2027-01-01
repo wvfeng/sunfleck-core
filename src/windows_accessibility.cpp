@@ -8,6 +8,50 @@
 #include <mutex>
 using Microsoft::WRL::ComPtr;
 namespace accessibility {
+namespace {
+bool valid_percent(double value) {
+    return value == UIA_ScrollPatternNoScroll || (std::isfinite(value) && value >= 0 && value <= 100);
+}
+
+bool valid_amount(ScrollAmount amount) {
+    return amount >= ScrollAmount_LargeDecrement && amount <= ScrollAmount_SmallIncrement;
+}
+
+ScrollAxis describe_axis(double offset, double limit, double viewport, double extent, bool reverse) {
+    if (limit <= 0 || viewport <= 0 || extent <= 0) return {};
+    const double percent = std::clamp(offset / limit, 0., 1.) * 100;
+    return {reverse ? 100 - percent : percent, std::clamp(viewport / extent, 0., 1.) * 100};
+}
+
+HRESULT move_axis(const ScrollChange& change, double offset, double limit, double viewport, bool reverse, double& next) {
+    next = offset;
+    if (change.percent == UIA_ScrollPatternNoScroll && change.amount == ScrollAmount_NoAmount) return S_OK;
+    if (limit <= 0 || viewport <= 0) return UIA_E_INVALIDOPERATION;
+    if (change.percent != UIA_ScrollPatternNoScroll) {
+        next = (reverse ? 100 - change.percent : change.percent) / 100 * limit;
+        return S_OK;
+    }
+    // The host's wheel step is 24 DIP. Large increments use the actual
+    // viewport after reserving scrollbars, headers and frozen columns.
+    const bool large = change.amount == ScrollAmount_LargeIncrement || change.amount == ScrollAmount_LargeDecrement;
+    const bool increment = change.amount == ScrollAmount_LargeIncrement || change.amount == ScrollAmount_SmallIncrement;
+    const double delta = large ? viewport : std::min(24., viewport);
+    next = std::clamp(offset + (increment != reverse ? delta : -delta), 0., limit);
+    return S_OK;
+}
+}
+
+void Element::describe_scroll(const ui_scroll_metrics& metrics, bool rtl) {
+    horizontal = describe_axis(metrics.left, metrics.max_left, metrics.viewport_width, metrics.extent_width, rtl);
+    vertical = describe_axis(metrics.top, metrics.max_top, metrics.viewport_height, metrics.extent_height, false);
+}
+
+HRESULT Request::scroll_offsets(const ui_scroll_metrics& metrics, bool rtl, double& left, double& top) const {
+    const auto result = move_axis(horizontal, metrics.left, metrics.max_left, metrics.viewport_width, rtl, left);
+    if (FAILED(result)) return result;
+    return move_axis(vertical, metrics.top, metrics.max_top, metrics.viewport_height, false, top);
+}
+
 class Bridge {
 public:
     HWND hwnd;
@@ -34,7 +78,8 @@ LRESULT dispatch(const Window& window, WPARAM ticket, void* app, Handler handler
 
 class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
     IRawElementProviderSimple, IRawElementProviderFragmentRoot, IRawElementProviderFragment,
-    IInvokeProvider, IToggleProvider, IRangeValueProvider, IValueProvider, IExpandCollapseProvider, ISelectionItemProvider, ISelectionProvider> {
+    IInvokeProvider, IToggleProvider, IRangeValueProvider, IValueProvider, IExpandCollapseProvider, ISelectionItemProvider, ISelectionProvider,
+    IScrollProvider> {
     std::weak_ptr<Bridge> bridge;
     uint64_t id;
 
@@ -72,6 +117,18 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
             return send(r);
         } catch (...) { return E_OUTOFMEMORY; }
     }
+    HRESULT scroll(ScrollChange horizontal, ScrollChange vertical) noexcept {
+        try {
+            Request r;
+            r.action=Action::scroll; r.target=id;
+            r.horizontal=horizontal; r.vertical=vertical;
+            return send(r);
+        } catch (...) { return E_OUTOFMEMORY; }
+    }
+    template<class T, class F> HRESULT read_scroll(T* out, F get) const noexcept {
+        if (!out) return E_POINTER;
+        return read([&](const Element& e,const auto&) { *out=get(e); return S_OK; });
+    }
     template<class I> HRESULT element(uint64_t target,I** out) const {
         auto p = Microsoft::WRL::Make<Provider>(bridge,target);
         return p ? p.CopyTo(out) : E_OUTOFMEMORY;
@@ -89,6 +146,8 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
         case UI_COMBO_BOX: return UIA_ComboBoxControlTypeId;
         case UI_TEXT_BOX: case UI_PASSWORD_BOX: return UIA_EditControlTypeId;
         case UI_LIST_VIEW: return UIA_ListControlTypeId;
+        case UI_SCROLL_VIEW: return UIA_PaneControlTypeId;
+        case UI_DATA_GRID: return UIA_DataGridControlTypeId;
         case UI_DATA_GRID_ROW: return UIA_DataItemControlTypeId;
         case UI_LIST_ITEM: return UIA_ListItemControlTypeId;
         case UI_TAB_VIEW: return UIA_TabControlTypeId;
@@ -120,6 +179,7 @@ public:
             if (pattern==UIA_ExpandCollapsePatternId && (k==UI_TREE_ITEM || k==UI_COMBO_BOX || k==UI_EXPANDER || k==UI_COMMAND_BAR)) *out=static_cast<IExpandCollapseProvider*>(this);
             if (pattern==UIA_SelectionItemPatternId && (k==UI_LIST_ITEM || k==UI_DATA_GRID_ROW || k==UI_RADIO_BUTTON || k==UI_TAB_ITEM || k==UI_TREE_ITEM)) *out=static_cast<ISelectionItemProvider*>(this);
             if (pattern==UIA_SelectionPatternId && (k==UI_LIST_VIEW || k==UI_TREE_VIEW || k==UI_TAB_VIEW || k==UI_COMBO_BOX)) *out=static_cast<ISelectionProvider*>(this);
+            if (pattern==UIA_ScrollPatternId && e.scrollable()) *out=static_cast<IScrollProvider*>(this);
             if (*out) (*out)->AddRef();
             return S_OK;
         });
@@ -128,6 +188,14 @@ public:
         VariantInit(out);
         return read([&](const Element& e,const auto&) -> HRESULT {
             if (property==UIA_ControlTypePropertyId) { out->vt=VT_I4; out->lVal=id ? type(e.kind) : UIA_WindowControlTypeId; }
+            else if (e.scrollable() && (property==UIA_ScrollHorizontalScrollPercentPropertyId || property==UIA_ScrollVerticalScrollPercentPropertyId ||
+                property==UIA_ScrollHorizontalViewSizePropertyId || property==UIA_ScrollVerticalViewSizePropertyId)) {
+                out->vt=VT_R8;
+                if (property==UIA_ScrollHorizontalScrollPercentPropertyId) out->dblVal=e.horizontal.percent;
+                if (property==UIA_ScrollVerticalScrollPercentPropertyId) out->dblVal=e.vertical.percent;
+                if (property==UIA_ScrollHorizontalViewSizePropertyId) out->dblVal=e.horizontal.view;
+                if (property==UIA_ScrollVerticalViewSizePropertyId) out->dblVal=e.vertical.view;
+            }
             else if (property==UIA_NamePropertyId || property==UIA_AutomationIdPropertyId || property==UIA_FrameworkIdPropertyId) {
                 out->vt=VT_BSTR;
                 out->bstrVal=SysAllocString(property==UIA_NamePropertyId ? e.name.c_str() : property==UIA_AutomationIdPropertyId ? e.automation_id.c_str() : L"Sunfleck");
@@ -136,6 +204,9 @@ public:
                 bool value;
                 switch(property) {
                 case UIA_IsEnabledPropertyId: value=e.enabled; break;
+                case UIA_IsScrollPatternAvailablePropertyId: value=e.scrollable(); break;
+                case UIA_ScrollHorizontallyScrollablePropertyId: value=e.horizontal.available(); break;
+                case UIA_ScrollVerticallyScrollablePropertyId: value=e.vertical.available(); break;
                 case UIA_IsKeyboardFocusablePropertyId: value=e.focusable; break;
                 case UIA_HasKeyboardFocusPropertyId: value=e.focused; break;
                 case UIA_IsPasswordPropertyId: value=id && e.kind==UI_PASSWORD_BOX; break;
@@ -194,6 +265,32 @@ public:
         });
     }
     IFACEMETHODIMP Invoke() override {return action(Action::invoke);}
+    IFACEMETHODIMP Scroll(ScrollAmount horizontal, ScrollAmount vertical) override {
+        if (!valid_amount(horizontal) || !valid_amount(vertical)) return E_INVALIDARG;
+        return scroll({horizontal}, {vertical});
+    }
+    IFACEMETHODIMP SetScrollPercent(double horizontal, double vertical) override {
+        if (!valid_percent(horizontal) || !valid_percent(vertical)) return E_INVALIDARG;
+        return scroll({ScrollAmount_NoAmount, horizontal}, {ScrollAmount_NoAmount, vertical});
+    }
+    IFACEMETHODIMP get_HorizontallyScrollable(BOOL* out) override {
+        return read_scroll(out, [](const Element& e) { return e.horizontal.available(); });
+    }
+    IFACEMETHODIMP get_VerticallyScrollable(BOOL* out) override {
+        return read_scroll(out, [](const Element& e) { return e.vertical.available(); });
+    }
+    IFACEMETHODIMP get_HorizontalScrollPercent(double* out) override {
+        return read_scroll(out, [](const Element& e) { return e.horizontal.percent; });
+    }
+    IFACEMETHODIMP get_VerticalScrollPercent(double* out) override {
+        return read_scroll(out, [](const Element& e) { return e.vertical.percent; });
+    }
+    IFACEMETHODIMP get_HorizontalViewSize(double* out) override {
+        return read_scroll(out, [](const Element& e) { return e.horizontal.view; });
+    }
+    IFACEMETHODIMP get_VerticalViewSize(double* out) override {
+        return read_scroll(out, [](const Element& e) { return e.vertical.view; });
+    }
     IFACEMETHODIMP Toggle() override {return action(Action::toggle);}
     IFACEMETHODIMP get_ToggleState(ToggleState* out) override {return read([&](const Element& e,const auto&){
         *out=(e.kind==UI_CHECK_BOX || e.kind==UI_TOGGLE_BUTTON) && e.number==2 ? ToggleState_Indeterminate : e.number ? ToggleState_On : ToggleState_Off;
