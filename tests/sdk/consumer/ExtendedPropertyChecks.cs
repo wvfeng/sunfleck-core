@@ -1,8 +1,69 @@
+using System.ComponentModel;
 using Sunfleck;
 using Sunfleck.Elements;
 
 internal static class ExtendedPropertyChecks
 {
+    private sealed class ObservedSource : INotifyPropertyChanged
+    {
+        public string Caption => "from source";
+        internal int Listeners;
+        public event PropertyChangedEventHandler? PropertyChanged
+        {
+            add { ++Listeners; }
+            remove { --Listeners; }
+        }
+    }
+
+    private static void CheckBindingLifetime(App app)
+    {
+        var button = app.CreateNode(NodeKind.Button);
+        var content = button.ResolveProperty("Content");
+        var source = new ObservedSource();
+        using var model = app.CreatePropertyModel().Add("Caption", () => "replacement");
+        button.DataContext = model;
+        foreach (Action replace in new Action[]
+        {
+            () => button.SetProperty(content, "local"),
+            () => button.ClearProperty(content),
+            () => button.BindProperty(content, model, "Caption"),
+            () => button.BindContext(content, "Caption")
+        })
+        {
+            button.SetBinding(PropertyTarget.Content, new Binding("Caption") { Source = source });
+            if (source.Listeners != 1 || button.Text != source.Caption)
+            {
+                throw new Exception("The managed binding did not attach exactly once.");
+            }
+            replace();
+            if (source.Listeners != 0)
+            {
+                throw new Exception("A registered property replacement retained its previous binding source.");
+            }
+        }
+
+        var calls = 0;
+        var caption = app.RegisterProperty(NodeKind.Button, "Caption", new PropertyMetadata<string>("",
+            Coerce: (_, value) =>
+            {
+                ++calls;
+                return value;
+            }));
+        try
+        {
+            button.BindProperty(caption, model, "Caption", trigger: UpdateSourceTrigger.LostFocus);
+            throw new Exception("An extension accepted an unsupported update trigger.");
+        }
+        catch (SunfleckException error) when (error.Result == Result.InvalidArgument)
+        {
+            app.OverridePropertyMetadata(caption, NodeKind.Button, new PropertyMetadata<string>("unused"));
+        }
+        if (calls != 0 || button.GetProperty(caption) != "unused")
+        {
+            throw new Exception("A rejected binding initialized the extension or sealed its metadata.");
+        }
+    }
+
     public static void Run()
     {
         int shutdownChanges = 0;
@@ -73,6 +134,7 @@ internal static class ExtendedPropertyChecks
             }
 
             CheckChangedWrites(app, button.Node);
+            CheckBindingLifetime(app);
             CheckDisposal(app, app.CreateCommand(_ => { }));
             CheckDisposal(app, app.CreatePropertyModel());
             CheckPostedChange(app);

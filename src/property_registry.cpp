@@ -121,7 +121,26 @@ struct Target {
     ui_component* holder = nullptr;
     const ExtendedProperty* extension = nullptr;
 };
-ui_result resolve(ui_node* node, ui_property_id id, Target& target) {
+
+const ExtendedMetadata* metadata_for(const ui_node& node, ExtendedProperty& entry,
+                                     const ui_registered_binding_options* binding) {
+    const auto owner = owner_of(node);
+    auto match = entry.owners.find(owner);
+    if (match == entry.owners.end()) {
+        if (!entry.attached) return nullptr;
+        match = entry.owners.find(entry.declaring);
+    }
+    if (binding) {
+        const auto flags = match->second.defaults.metadata.flags;
+        if (!(flags & UI_PROPERTY_BINDABLE) ||
+            (binding->mode == UI_BIND_TWO_WAY && !(flags & UI_PROPERTY_TWO_WAY))) return nullptr;
+    }
+    entry.sealed.insert(owner);
+    if (owner != match->first) entry.sealed.insert(match->first);
+    return &match->second;
+}
+
+ui_result resolve(ui_node* node, ui_property_id id, Target& target, const ui_registered_binding_options* binding = nullptr) {
     if (!node || !id) return UI_ERROR_INVALID_ARGUMENT;
     if (auto result = binding_app_check(node->owner); result != UI_OK) return result;
     if (node->component && node->component->destroyed) return UI_ERROR_INVALID_STATE;
@@ -130,6 +149,11 @@ ui_result resolve(ui_node* node, ui_property_id id, Target& target) {
         ui_property_descriptor descriptor{sizeof(descriptor), 1};
         return ui_property_describe(node->kind, target.builtin, &descriptor);
     }
+    // Lazy extension initialization seals metadata and can run application
+    // callbacks. Reject unsupported options before the first value access.
+    if (binding && (!binding->path || binding->mode < UI_BIND_ONE_WAY || binding->mode > UI_BIND_DEFAULT ||
+                    binding->trigger != UI_UPDATE_PROPERTY_CHANGED || (binding->string_format && *binding->string_format)))
+        return UI_ERROR_INVALID_ARGUMENT;
     if (node->component) for (const auto& property : node->component->type->properties) {
         if (property.id == id) { target.custom = &property; target.holder = node->component.get(); return UI_OK; }
     }
@@ -138,7 +162,8 @@ ui_result resolve(ui_node* node, ui_property_id id, Target& target) {
     if (found == extensions.end()) return UI_ERROR_INVALID_ARGUMENT;
     try {
         auto& entry = found->second;
-        const auto* metadata = components::extension_metadata(*node, entry);
+        if (binding && !binding_path(binding->path)) return UI_ERROR_INVALID_ARGUMENT;
+        const auto* metadata = metadata_for(*node, entry, binding);
         if (!metadata) return UI_ERROR_INVALID_ARGUMENT;
         if (auto status = components::initialize_extension(*node, *metadata); status != UI_OK) return status;
         target.custom = &metadata->defaults;
@@ -150,15 +175,7 @@ ui_result resolve(ui_node* node, ui_property_id id, Target& target) {
 }
 
 const components::ExtendedMetadata* components::extension_metadata(const ui_node& node, ExtendedProperty& entry) {
-    const auto owner = owner_of(node);
-    auto match = entry.owners.find(owner);
-    if (match == entry.owners.end()) {
-        if (!entry.attached) return nullptr;
-        match = entry.owners.find(entry.declaring);
-    }
-    entry.sealed.insert(owner);
-    entry.sealed.insert(match->first);
-    return &match->second;
+    return metadata_for(node, entry, nullptr);
 }
 
 ui_result ui_app_register_property(ui_app* app, const char* ns, const char* owner, const char* name,
@@ -235,24 +252,28 @@ ui_result ui_node_describe_registered_property(ui_node* node, ui_property_id pro
 }
 
 ui_result ui_node_get_registered_property(ui_node* node, ui_property_id property, ui_binding_value* value) {
+    if (!value) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     if (auto result = resolve(node, property, target); result != UI_OK) return result;
     return target.custom ? ui_component_get_property(target.holder, target.custom->name.c_str(), value)
                          : ui_node_get_property(node, target.builtin, value);
 }
 ui_result ui_node_get_registered_base_property(ui_node* node, ui_property_id property, ui_binding_value* value) {
+    if (!value) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     if (auto result = resolve(node, property, target); result != UI_OK) return result;
     return target.custom ? ui_component_get_base_property(target.holder, target.custom->name.c_str(), value)
                          : ui_node_get_base_property(node, target.builtin, value);
 }
 ui_result ui_node_get_registered_property_source(ui_node* node, ui_property_id property, ui_property_source* source) {
+    if (!source) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     if (auto result = resolve(node, property, target); result != UI_OK) return result;
     return target.custom ? ui_component_get_property_source(target.holder, target.custom->name.c_str(), source)
                          : ui_node_get_property_source(node, target.builtin, source);
 }
 ui_result ui_node_set_registered_property(ui_node* node, ui_property_id property, ui_value_precedence precedence, const ui_binding_value* value) {
+    if (!value || precedence < UI_PRECEDENCE_INHERITED || precedence > UI_PRECEDENCE_ANIMATION) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     if (auto result = resolve(node, property, target); result != UI_OK) return result;
     if (target.custom && target.custom->read_only) return UI_ERROR_INVALID_ARGUMENT;
@@ -260,6 +281,7 @@ ui_result ui_node_set_registered_property(ui_node* node, ui_property_id property
                          : ui_node_set_property_layer(node, target.builtin, precedence, value);
 }
 ui_result ui_node_clear_registered_property(ui_node* node, ui_property_id property, ui_value_precedence precedence) {
+    if (precedence < UI_PRECEDENCE_INHERITED || precedence > UI_PRECEDENCE_ANIMATION) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
     if (auto result = resolve(node, property, target); result != UI_OK) return result;
     if (target.custom && target.custom->read_only) return UI_ERROR_INVALID_ARGUMENT;
@@ -269,11 +291,10 @@ ui_result ui_node_clear_registered_property(ui_node* node, ui_property_id proper
 ui_result ui_node_bind_registered_property(ui_node* node, ui_model* model, const ui_registered_binding_options* options) {
     if (!options || options->struct_size != sizeof(*options)) return UI_ERROR_INVALID_ARGUMENT;
     if (options->version != 1) return UI_ERROR_VERSION_MISMATCH;
+    if (!node || !model || model->owner != node->owner) return UI_ERROR_INVALID_ARGUMENT;
     Target target;
-    if (auto result = resolve(node, options->property, target); result != UI_OK) return result;
+    if (auto result = resolve(node, options->property, target, options); result != UI_OK) return result;
     if (target.custom) {
-        if (options->trigger != UI_UPDATE_PROPERTY_CHANGED || (options->string_format && *options->string_format))
-            return UI_ERROR_INVALID_ARGUMENT;
         return ui_component_bind_property(target.holder, target.custom->name.c_str(), model, options->path, options->mode);
     }
     const ui_binding_options binding{sizeof(binding), 1, target.builtin, options->path, options->mode, options->trigger, options->string_format};
@@ -284,10 +305,8 @@ ui_result ui_node_bind_registered_context_property(ui_node* node, const ui_regis
     if (!options || options->struct_size != sizeof(*options)) return UI_ERROR_INVALID_ARGUMENT;
     if (options->version != 1) return UI_ERROR_VERSION_MISMATCH;
     Target target;
-    if (auto result = resolve(node, options->property, target); result != UI_OK) return result;
+    if (auto result = resolve(node, options->property, target, options); result != UI_OK) return result;
     if (target.custom) {
-        if (options->trigger != UI_UPDATE_PROPERTY_CHANGED || (options->string_format && *options->string_format))
-            return UI_ERROR_INVALID_ARGUMENT;
         return components::bind_context_property(*target.holder, target.custom->name.c_str(), options->path, options->mode);
     }
     const ui_binding_options binding{sizeof(binding), 1, target.builtin, options->path, options->mode, options->trigger, options->string_format};

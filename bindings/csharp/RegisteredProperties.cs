@@ -10,6 +10,16 @@ public sealed record RegisteredPropertyDescriptor(RegisteredProperty Property, s
 
 public sealed partial class Node
 {
+    private void ReleaseBuiltInBindingSource(RegisteredProperty property)
+    {
+        // Built-in IDs are one-based PropertyTarget values. App-local
+        // extension and component IDs start at 2^32 and have their own bindings.
+        if (property.Id is > 0 and <= uint.MaxValue)
+        {
+            App.ReplaceBindingSource(DebugId, (PropertyTarget)(property.Id - 1));
+        }
+    }
+
     public RegisteredProperty ResolveProperty(string name) {
         ArgumentNullException.ThrowIfNull(name);
         SunfleckException.Check(Native.ResolveProperty(Handle, App.Utf8(name), out var id));
@@ -48,10 +58,20 @@ public sealed partial class Node
         });
         using var encoded = new ComponentValues(value, type);
         App.CheckBindingResult(Native.SetRegisteredProperty(Handle, property.Id, precedence, in encoded.Value));
+        if (precedence == ValuePrecedence.Local)
+        {
+            ReleaseBuiltInBindingSource(property);
+        }
     }
     public void ClearProperty(RegisteredProperty property) => ClearPropertyLayer(property, ValuePrecedence.Local);
     public void ClearPropertyLayer(RegisteredProperty property, ValuePrecedence precedence)
-        => App.CheckBindingResult(Native.ClearRegisteredProperty(Handle, property.Id, precedence));
+    {
+        App.CheckBindingResult(Native.ClearRegisteredProperty(Handle, property.Id, precedence));
+        if (precedence == ValuePrecedence.Local)
+        {
+            ReleaseBuiltInBindingSource(property);
+        }
+    }
     public void BindProperty(RegisteredProperty property, PropertyModel model, string path,
         PropertyBindingMode mode = PropertyBindingMode.Default,
         UpdateSourceTrigger trigger = UpdateSourceTrigger.PropertyChanged, string? stringFormat = null) {
@@ -64,6 +84,7 @@ public sealed partial class Node
             Format = App.Utf8(stringFormat ?? "")
         };
         App.CheckBindingResult(Native.BindRegisteredProperty(Handle, model.Handle, in options));
+        ReleaseBuiltInBindingSource(property);
     }
     public void BindContext(RegisteredProperty property, string path,
         PropertyBindingMode mode = PropertyBindingMode.Default,
@@ -76,6 +97,7 @@ public sealed partial class Node
             Format = App.Utf8(stringFormat ?? "")
         };
         App.CheckBindingResult(Native.BindRegisteredContextProperty(Handle, in options));
+        ReleaseBuiltInBindingSource(property);
     }
 }
 

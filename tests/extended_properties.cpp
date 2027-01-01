@@ -71,6 +71,38 @@ static void owners() {
     CHECK(ui_node_get_registered_property(custom.findNode("caption").nativeHandle(), units.id, &out) == UI_ERROR_INVALID_ARGUMENT);
 }
 
+static void rejectedAccess() {
+    App app(UI_SOFTWARE, true);
+    auto button = app.createNode(UI_BUTTON);
+    PropertyModel model(app);
+    model.property("Count", [] { return 3; });
+    int calls = 0;
+    auto metadata = propertyMetadata(number(1), UI_PROPERTY_BINDABLE);
+    metadata.context = &calls;
+    metadata.coerce = [](ui_node*, const ui_binding_value* input, ui_binding_value* output, void* context) {
+        ++*static_cast<int*>(context);
+        *output = *input;
+        return UI_OK;
+    };
+    auto level = app.registerAttachedProperty("Layout", "Level", metadata);
+    auto* node = button.nativeHandle();
+    CHECK(ui_node_get_registered_property(node, level.id, nullptr) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(ui_node_get_registered_base_property(node, level.id, nullptr) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(ui_node_get_registered_property_source(node, level.id, nullptr) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(ui_node_set_registered_property(node, level.id, UI_PRECEDENCE_LOCAL, nullptr) == UI_ERROR_INVALID_ARGUMENT);
+    ui_registered_binding_options options{sizeof(options), 1, level.id, "Count", UI_BIND_ONE_WAY, UI_UPDATE_LOST_FOCUS, nullptr};
+    CHECK(ui_node_bind_registered_property(node, model.nativeHandle(), &options) == UI_ERROR_INVALID_ARGUMENT);
+    options.trigger = UI_UPDATE_PROPERTY_CHANGED;
+    options.string_format = "{0}";
+    CHECK(ui_node_bind_registered_context_property(node, &options) == UI_ERROR_INVALID_ARGUMENT);
+    options.string_format = nullptr;
+    options.mode = UI_BIND_TWO_WAY;
+    CHECK(ui_node_bind_registered_property(node, model.nativeHandle(), &options) == UI_ERROR_INVALID_ARGUMENT);
+    CHECK(calls == 0);
+    app.overridePropertyMetadata(level, "Button", propertyMetadata(number(2), UI_PROPERTY_BINDABLE));
+    CHECK(button.propertyValue(level).integer == 2 && calls == 0);
+}
+
 static void inherited() {
     App app(UI_SOFTWARE, true);
     auto panel = app.createNode(UI_STACK_PANEL);
@@ -504,6 +536,7 @@ static void refresh() {
 
 int main() try {
     owners();
+    rejectedAccess();
     inherited();
     inheritedBeforeFirstRead();
     coercedWriteback();
