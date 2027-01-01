@@ -6,6 +6,7 @@
 #include "gallery.h"
 #include "dwrite_text.h"
 #include "ui_tree.h"
+#include "accessible_grid.h"
 #include "adorner_layer.h"
 #include "native_control_host.h"
 #include "command_options.h"
@@ -4811,7 +4812,21 @@ static HRESULT access_window(void* context, accessibility::Request& request)
                     e.name=is_editor(node.kind) ? e.automation_id : node.accessible_label();
                     if (e.name.empty()) e.name=e.automation_id;
                     if (is_editor(node.kind) && node.kind!=UI_PASSWORD_BOX) e.value=node.display_text();
+                    if (node.kind==UI_DATA_GRID)
+                        ui_data_grid_accessible_size(&node,&e.rows,&e.columns);
+                    e.scroll_item=node.kind==UI_DATA_GRID_ROW || node.kind==UI_LIST_ITEM || node.kind==UI_TREE_ITEM;
+                    if (is_editor(node.kind) || node.kind==UI_COMBO_BOX) {
+                        if (auto* row=node.grid_row()) {
+                            auto* grid=row->item_owner();
+                            if (grid && accessible_grid::locate(*grid,&node,e.editor_cell.row,e.editor_cell.column)) {
+                                e.editor_grid=grid->debug_id;
+                                e.scroll_item=true;
+                            }
+                        }
+                    }
                     request.elements.push_back(std::move(e));
+                    if (node.kind==UI_DATA_GRID && request.include_cells)
+                        accessibility::visible_parts(node,origin,request.elements);
                 }
                 parent=node.debug_id;
             }
@@ -4833,8 +4848,39 @@ static HRESULT access_window(void* context, accessibility::Request& request)
     }
     if(inspect) return S_OK;
     if(!target) return UIA_E_ELEMENTNOTAVAILABLE;
+    if(request.action==Action::grid_part) {
+        auto& part=request.elements.emplace_back();
+        return accessibility::describe_part(*target,request.part,origin,part,request.need_name);
+    }
     if(!target->is_enabled()) return UIA_E_ELEMENTNOTENABLED;
     switch(request.action) {
+    case Action::scroll_item: {
+        if(request.part.cell()) {
+            accessibility::Element current;
+            auto status=accessibility::describe_part(*target,request.part,origin,current,false);
+            if(FAILED(status)) return status;
+            return ui_data_grid_scroll_cell_into_view(target,request.part.row,request.part.column)==UI_OK
+                ? S_OK : UIA_E_INVALIDOPERATION;
+        }
+        if(auto* row=target->grid_row()) {
+            auto* grid=row->item_owner();
+            uint32_t index{},column{};
+            if(grid && accessible_grid::locate(*grid,target,index,column))
+                return ui_data_grid_scroll_cell_into_view(grid,index,column)==UI_OK ? S_OK : UIA_E_INVALIDOPERATION;
+        }
+        auto* host=target->item_owner();
+        if(host && target->collection_item_id && (host->kind==UI_DATA_GRID || host->kind==UI_LIST_VIEW))
+            return ui_node_reveal_item(host,target->collection_item_id,UINT32_MAX,UI_REVEAL_ONLY)==UI_OK
+                ? S_OK : UIA_E_INVALIDOPERATION;
+        while(host && !host->scroll_state) host=host->parent;
+        ui_scroll_metrics metrics{};
+        if(!host || !accessible_scroll_metrics(*host,metrics)) return UIA_E_INVALIDOPERATION;
+        const auto r=target->bounds;
+        const auto v=host->visible;
+        const double delta=r.top<v.top ? r.top-v.top : std::max(0.,double(r.bottom-v.bottom));
+        return ui_scroll_to(host,metrics.left,metrics.top+delta*96/std::max(1u,host->scroll_dpi))==UI_OK
+            ? S_OK : UIA_E_INVALIDOPERATION;
+    }
     case Action::scroll: {
         ui_scroll_metrics metrics{};
         if (!accessible_scroll_metrics(*target, metrics)) return UIA_E_INVALIDOPERATION;
@@ -10022,6 +10068,13 @@ static ui_result update_grid_order(DataGridState& table, const TextCollection& r
     table.sorted_revision=rows.revision;
     return UI_OK;
 }
+
+ui_result accessible_grid::prepare_order(ui_node& grid)
+{
+    return update_grid_order(*grid.table,*grid.items_source->collection);
+}
+
+bool& accessible_grid::reading_cell(ui_app& app) { return app.reading_cell; }
 
 void notify_grid_change(ui_node& node, ui_grid_change change, uint32_t column)
 {

@@ -10,7 +10,7 @@
 
 namespace accessibility {
 constexpr UINT request_message = WM_APP + 0x365;
-enum class Action { inspect, focus, invoke, expand, collapse, select, toggle, number, text, scroll };
+enum class Action { inspect, focus, invoke, expand, collapse, select, toggle, number, text, scroll, grid_part, scroll_item };
 struct ScrollAxis {
     double percent = UIA_ScrollPatternNoScroll;
     double view = 100;
@@ -20,7 +20,23 @@ struct ScrollChange {
     ScrollAmount amount = ScrollAmount_NoAmount;
     double percent = UIA_ScrollPatternNoScroll;
 };
+// Virtual cells outlive a recycled visual. Match both the collection domain
+// and the identity at the requested view position before every operation.
+struct GridPart {
+    uint32_t row=UINT32_MAX, column=UINT32_MAX;
+    uint64_t identity{}, source{};
+    bool active() const { return column!=UINT32_MAX; }
+    bool header() const { return active() && row==UINT32_MAX; }
+    bool cell() const { return active() && row!=UINT32_MAX; }
+    bool operator==(const GridPart&) const = default;
+};
 struct Element {
+    GridPart part{};
+    uint64_t editor_grid{};
+    GridPart editor_cell{};
+    const GridPart& grid_item() const { return editor_grid ? editor_cell : part; }
+    uint32_t rows{}, columns{};
+    bool scroll_item{};
     uint64_t id{}, parent{};
     ui_node_kind kind{};
     RECT screen{};
@@ -38,9 +54,13 @@ struct Request {
     double number{};
     std::wstring text;
     std::vector<Element> elements;
+    GridPart part{};
+    bool include_cells{}, need_name{};
     ScrollChange horizontal, vertical;
     HRESULT scroll_offsets(const ui_scroll_metrics& metrics, bool rtl, double& left, double& top) const;
 };
+HRESULT describe_part(ui_node& grid, GridPart part, POINT origin, Element& out, bool with_text);
+void visible_parts(ui_node& grid, POINT origin, std::vector<Element>& out);
 class Bridge;
 using Window = std::shared_ptr<Bridge>;
 Window create(HWND window);

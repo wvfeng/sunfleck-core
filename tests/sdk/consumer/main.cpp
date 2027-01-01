@@ -254,6 +254,11 @@ int main(int argc, char** argv)
     if (!native_control_headless()) return 28;
     {
         sunfleck::App app(UI_SOFTWARE,true);
+        auto grid=app.createNode(UI_DATA_GRID);
+        if (grid.accessibleGridSize().first!=0) return 30;
+    }
+    {
+        sunfleck::App app(UI_SOFTWARE,true);
         auto article = app.createNode(UI_DOCUMENT_VIEW);
         article.loadDocument(R"({"version":1,"blocks":[{"kind":"rule"}]})");
         auto pages = article.paginateDocument(sunfleck::documentPageSettings(320,200,16));

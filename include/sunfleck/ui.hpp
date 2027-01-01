@@ -313,6 +313,29 @@ public:
     void setOrientation(ui_orientation value) const { detail::check(ui_node_set_orientation(nativeHandle(),value)); }
     void setCanvasPosition(double left, double top) const { detail::check(ui_node_set_canvas_position(nativeHandle(), left, top)); }
     void setZIndex(int32_t value) const { detail::check(ui_node_set_z_index(nativeHandle(),value)); }
+    std::pair<uint32_t, uint32_t> accessibleGridSize() const {
+        uint32_t rows = 0, columns = 0;
+        detail::check(ui_data_grid_accessible_size(node_, &rows, &columns));
+        return {rows, columns};
+    }
+    std::string accessibleColumnHeader(uint32_t column, ui_rect* bounds = nullptr) const {
+        return detail::json([&](char* out, size_t* size) {
+            return ui_data_grid_accessible_header(node_, column, out, size, bounds);
+        });
+    }
+    std::string accessibleCell(uint32_t row, uint32_t column, ui_grid_accessible_cell* info = nullptr) const {
+        return detail::json([&](char* out, size_t* size) {
+            return ui_data_grid_accessible_cell(node_, row, column, out, size, info);
+        });
+    }
+    ui_grid_accessible_cell accessibleCellInfo(uint32_t row, uint32_t column) const {
+        ui_grid_accessible_cell info{};
+        detail::check(ui_data_grid_accessible_cell(node_, row, column, nullptr, nullptr, &info));
+        return info;
+    }
+    void scrollCellIntoView(uint32_t row, uint32_t column) const {
+        detail::check(ui_data_grid_scroll_cell_into_view(node_, row, column));
+    }
     void setGridCell(unsigned row, unsigned column, unsigned rowSpan=1, unsigned columnSpan=1) const {
         detail::check(ui_node_set_grid_cell(nativeHandle(),row,column,rowSpan,columnSpan));
     }

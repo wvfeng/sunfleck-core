@@ -489,7 +489,8 @@ typedef struct ui_data_grid_column {
 } ui_data_grid_column;
 /* An empty definition enables automatic columns from the first object item. */
 /* Read-only, explicit columns. For collection entries without a model, the UI thread
-   requests only realized cells. Return borrowed UTF-8 valid until the next call,
+   requests realized cells and individual offscreen values explicitly requested
+   by accessibility. Return borrowed UTF-8 valid until the next call,
    or NULL for empty. Do not reenter the UI. Re-register to invalidate cached cells.
    The context is borrowed until replacement, clearing columns or grid destruction. */
 typedef const char* (*ui_data_grid_cell_provider)(void* context, uint64_t identity, uint32_t index, const char* path);
@@ -1613,6 +1614,20 @@ typedef enum ui_dock_state { UI_DOCK_DOCKED, UI_DOCK_FLOATING, UI_DOCK_AUTO_HIDD
 enum { UI_DOCK_CAN_CLOSE = 1, UI_DOCK_CAN_FLOAT = 2, UI_DOCK_CAN_AUTO_HIDE = 4,
        UI_DOCK_DEFAULT_CAPABILITIES = 7 };
 typedef struct ui_rect { int32_t x, y, width, height; } ui_rect;
+/* DataGrid accessibility uses zero-based view rows and logical columns
+   (including hidden columns). Bounds are clipped client-area device pixels.
+   For UTF-8 queries, size includes the terminator. Pass text=NULL to measure,
+   or text=NULL and size=NULL to request only bounds or cell state. */
+typedef struct ui_grid_accessible_cell {
+    uint64_t identity;
+    ui_rect bounds;
+    uint32_t selected, frozen, editing, visible;
+} ui_grid_accessible_cell;
+ui_result ui_data_grid_accessible_size(ui_node* grid, uint32_t* rows, uint32_t* columns);
+ui_result ui_data_grid_accessible_header(ui_node* grid, uint32_t column, char* text, size_t* size, ui_rect* bounds);
+ui_result ui_data_grid_accessible_cell(ui_node* grid, uint32_t row, uint32_t column, char* text, size_t* size, ui_grid_accessible_cell* info);
+/* Requests realization on the next layout pass without changing selection. */
+ui_result ui_data_grid_scroll_cell_into_view(ui_node* grid, uint32_t row, uint32_t column);
 typedef struct ui_dock_item_options {
     uint32_t struct_size, version;
     const char* id;

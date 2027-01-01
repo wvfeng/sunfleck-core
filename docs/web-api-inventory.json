@@ -1496,6 +1496,36 @@
       "csharpInterop": []
     },
     {
+      "c": "ui_data_grid_accessible_cell",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleGrid.cs"
+      ]
+    },
+    {
+      "c": "ui_data_grid_accessible_header",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleGrid.cs"
+      ]
+    },
+    {
+      "c": "ui_data_grid_accessible_size",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleGrid.cs"
+      ]
+    },
+    {
       "c": "ui_data_grid_begin_edit",
       "status": "not-in-web-acceptance",
       "cppWrappers": [
@@ -1600,6 +1630,16 @@
         "include/sunfleck/ui.hpp"
       ],
       "csharpInterop": []
+    },
+    {
+      "c": "ui_data_grid_scroll_cell_into_view",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": [
+        "bindings/csharp/AccessibleGrid.cs"
+      ]
     },
     {
       "c": "ui_data_grid_select_cell",

@@ -31,6 +31,7 @@ ControlTemplateChecks.Run();
 ItemTypeChecks.Run();
 CollectionGroupChecks.Run();
 DocumentPageChecks.Run();
+AccessibleGridChecks.Run();
 ModalWindowChecks.Run();
 NavigationChecks.Run();
 EditableChoiceChecks.Run();

@@ -79,12 +79,13 @@ LRESULT dispatch(const Window& window, WPARAM ticket, void* app, Handler handler
 class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
     IRawElementProviderSimple, IRawElementProviderFragmentRoot, IRawElementProviderFragment,
     IInvokeProvider, IToggleProvider, IRangeValueProvider, IValueProvider, IExpandCollapseProvider, ISelectionItemProvider, ISelectionProvider,
-    IScrollProvider> {
+    IScrollProvider, IScrollItemProvider, IGridProvider, ITableProvider, IGridItemProvider, ITableItemProvider> {
+    GridPart part;
     std::weak_ptr<Bridge> bridge;
     uint64_t id;
 
-    HRESULT send(Request& r) const {
-        auto window = bridge.lock();
+    static HRESULT send_request(const std::weak_ptr<Bridge>& source, Request& r) {
+        auto window = source.lock();
         if (!window) return UIA_E_ELEMENTNOTAVAILABLE;
         static std::atomic<UINT_PTR> next{1};
         const auto ticket = next.fetch_add(1);
@@ -101,18 +102,25 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
         r = std::move(*request);
         return static_cast<HRESULT>(result);
     }
-    template<class F> HRESULT read(F f) const noexcept {
+    HRESULT send(Request& r) const { return send_request(bridge,r); }
+    template<class F> HRESULT read(F f,bool tree=false,bool need_name=false) const noexcept {
         try {
             Request r;
+            r.include_cells=tree;
+            if (part.active() && !tree) {
+                r.action=Action::grid_part; r.target=id; r.part=part; r.need_name=need_name;
+            }
             const auto status = send(r);
             if (FAILED(status)) return status;
-            for (const auto& e : r.elements) if (e.id == id) return f(e,r.elements);
+            for (const auto& e : r.elements) if (e.id==id && (!part.active() ? !e.part.active() :
+                (e.part.row==part.row && e.part.column==part.column && e.part.identity==part.identity &&
+                 (!part.source || e.part.source==part.source)))) return f(e,r.elements);
             return UIA_E_ELEMENTNOTAVAILABLE;
         } catch (...) { return E_OUTOFMEMORY; }
     }
     HRESULT action(Action a, double number = 0, LPCWSTR text = nullptr) noexcept {
         try {
-            Request r; r.action=a; r.target=id; r.number=number;
+            Request r; r.action=a; r.target=id; r.number=number; r.part=part;
             if (text) r.text=text;
             return send(r);
         } catch (...) { return E_OUTOFMEMORY; }
@@ -129,9 +137,34 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
         if (!out) return E_POINTER;
         return read([&](const Element& e,const auto&) { *out=get(e); return S_OK; });
     }
-    template<class I> HRESULT element(uint64_t target,I** out) const {
-        auto p = Microsoft::WRL::Make<Provider>(bridge,target);
+    template<class I> HRESULT element(uint64_t target,I** out,GridPart address={}) const {
+        auto p = Microsoft::WRL::Make<Provider>(bridge,target,address);
         return p ? p.CopyTo(out) : E_OUTOFMEMORY;
+    }
+    HRESULT grid_element(GridPart address,IRawElementProviderSimple** out) const {
+        Request r;
+        r.action=Action::grid_part; r.target=id; r.part=address;
+        const auto status=send(r);
+        if (FAILED(status)) return status;
+        return element(id,out,r.elements.front().part);
+    }
+    HRESULT headers(SAFEARRAY** out,bool column) const noexcept {
+        if (!out) return E_POINTER;
+        *out=nullptr;
+        return read([&](const Element& e,const auto&) -> HRESULT {
+            const auto count=column ? (e.grid_item().cell() ? 1u : e.columns) : 0u;
+            auto* array=SafeArrayCreateVector(VT_UNKNOWN,0,count);
+            if (!array) return E_OUTOFMEMORY;
+            for (LONG i=0;i<LONG(count);++i) {
+                ComPtr<IRawElementProviderSimple> header;
+                const auto col=e.grid_item().cell() ? e.grid_item().column : uint32_t(i);
+                HRESULT hr=element(e.editor_grid ? e.editor_grid : id,header.GetAddressOf(),{UINT32_MAX,col});
+                if (SUCCEEDED(hr)) hr=SafeArrayPutElement(array,&i,header.Get());
+                if (FAILED(hr)) { SafeArrayDestroy(array); return hr; }
+            }
+            *out=array;
+            return S_OK;
+        });
     }
     static int type(ui_node_kind k) {
         switch(k) {
@@ -161,7 +194,7 @@ class Provider final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::Runti
         }
     }
 public:
-    Provider(std::weak_ptr<Bridge> b,uint64_t target) : bridge(std::move(b)), id(target) {}
+    Provider(std::weak_ptr<Bridge> b,uint64_t target,GridPart address={}) : part(address), bridge(std::move(b)), id(target) {}
     IFACEMETHODIMP get_ProviderOptions(ProviderOptions* out) override { *out=ProviderOptions_ServerSideProvider; return S_OK; }
     IFACEMETHODIMP get_HostRawElementProvider(IRawElementProviderSimple** out) override {
         *out=nullptr; if(id) return S_OK;
@@ -180,6 +213,11 @@ public:
             if (pattern==UIA_SelectionItemPatternId && (k==UI_LIST_ITEM || k==UI_DATA_GRID_ROW || k==UI_RADIO_BUTTON || k==UI_TAB_ITEM || k==UI_TREE_ITEM)) *out=static_cast<ISelectionItemProvider*>(this);
             if (pattern==UIA_SelectionPatternId && (k==UI_LIST_VIEW || k==UI_TREE_VIEW || k==UI_TAB_VIEW || k==UI_COMBO_BOX)) *out=static_cast<ISelectionProvider*>(this);
             if (pattern==UIA_ScrollPatternId && e.scrollable()) *out=static_cast<IScrollProvider*>(this);
+            if (pattern==UIA_ScrollItemPatternId && e.scroll_item) *out=static_cast<IScrollItemProvider*>(this);
+            if (pattern==UIA_GridPatternId && k==UI_DATA_GRID) *out=static_cast<IGridProvider*>(this);
+            if (pattern==UIA_TablePatternId && k==UI_DATA_GRID) *out=static_cast<ITableProvider*>(this);
+            if (pattern==UIA_GridItemPatternId && e.grid_item().cell()) *out=static_cast<IGridItemProvider*>(this);
+            if (pattern==UIA_TableItemPatternId && e.grid_item().cell()) *out=static_cast<ITableItemProvider*>(this);
             if (*out) (*out)->AddRef();
             return S_OK;
         });
@@ -187,7 +225,8 @@ public:
     IFACEMETHODIMP GetPropertyValue(PROPERTYID property,VARIANT* out) override {
         VariantInit(out);
         return read([&](const Element& e,const auto&) -> HRESULT {
-            if (property==UIA_ControlTypePropertyId) { out->vt=VT_I4; out->lVal=id ? type(e.kind) : UIA_WindowControlTypeId; }
+            if (property==UIA_ControlTypePropertyId) { out->vt=VT_I4; out->lVal=e.part.header() ? UIA_HeaderItemControlTypeId :
+                e.part.cell() ? UIA_DataItemControlTypeId : id ? type(e.kind) : UIA_WindowControlTypeId; }
             else if (e.scrollable() && (property==UIA_ScrollHorizontalScrollPercentPropertyId || property==UIA_ScrollVerticalScrollPercentPropertyId ||
                 property==UIA_ScrollHorizontalViewSizePropertyId || property==UIA_ScrollVerticalViewSizePropertyId)) {
                 out->vt=VT_R8;
@@ -204,6 +243,10 @@ public:
                 bool value;
                 switch(property) {
                 case UIA_IsEnabledPropertyId: value=e.enabled; break;
+                case UIA_IsGridPatternAvailablePropertyId: case UIA_IsTablePatternAvailablePropertyId: value=e.kind==UI_DATA_GRID; break;
+                case UIA_IsGridItemPatternAvailablePropertyId: case UIA_IsTableItemPatternAvailablePropertyId: value=e.grid_item().cell(); break;
+                case UIA_IsScrollItemPatternAvailablePropertyId: value=e.scroll_item; break;
+                case UIA_IsOffscreenPropertyId: value=e.screen.right<=e.screen.left || e.screen.bottom<=e.screen.top; break;
                 case UIA_IsScrollPatternAvailablePropertyId: value=e.scrollable(); break;
                 case UIA_ScrollHorizontallyScrollablePropertyId: value=e.horizontal.available(); break;
                 case UIA_ScrollVerticallyScrollablePropertyId: value=e.vertical.available(); break;
@@ -216,47 +259,56 @@ public:
                 out->vt=VT_BOOL; out->boolVal=value ? VARIANT_TRUE : VARIANT_FALSE;
             }
             return S_OK;
-        });
+        },false,property==UIA_NamePropertyId);
     }
     IFACEMETHODIMP Navigate(NavigateDirection dir,IRawElementProviderFragment** out) override {
+        if (!out) return E_POINTER;
         *out=nullptr;
+        if (dir==NavigateDirection_Parent && part.active())
+            return read([&](const Element&,const auto&){return element(id,out);});
         return read([&](const Element& e,const auto& nodes) -> HRESULT {
             if(dir==NavigateDirection_Parent) return id ? element(e.parent,out) : S_OK;
             const Element* found=nullptr;
             for(const auto& candidate:nodes) {
                 if (!candidate.id) continue;
                 if(dir==NavigateDirection_FirstChild || dir==NavigateDirection_LastChild) {
-                    if(candidate.parent==id) { found=&candidate; if(dir==NavigateDirection_FirstChild) break; }
+                    if (!part.active() && candidate.parent==id) {
+                        found=&candidate;
+                        if(dir==NavigateDirection_FirstChild) break;
+                    }
                 } else if(id && candidate.parent==e.parent) {
-                    if(dir==NavigateDirection_PreviousSibling && candidate.id==id) break;
+                    if(dir==NavigateDirection_PreviousSibling && &candidate==&e) break;
                     if(dir==NavigateDirection_NextSibling && found) {found=&candidate; break;}
-                    if(dir==NavigateDirection_PreviousSibling || candidate.id==id) found=&candidate;
+                    if(dir==NavigateDirection_PreviousSibling || &candidate==&e) found=&candidate;
                 }
             }
-            return found && found->id!=id ? element(found->id,out) : S_OK;
-        });
+            return found && found!=&e ? element(found->id,out,found->part) : S_OK;
+        },true);
     }
     IFACEMETHODIMP GetRuntimeId(SAFEARRAY** out) override {
         *out=nullptr; if (!id) return S_OK;
-        auto a=SafeArrayCreateVector(VT_I4,0,3); if(!a) return E_OUTOFMEMORY;
-        LONG values[]={UiaAppendRuntimeId,static_cast<LONG>(id>>32),static_cast<LONG>(id)};
-        for(LONG i=0;i<3;++i) SafeArrayPutElement(a,&i,&values[i]);
+        LONG values[]={UiaAppendRuntimeId,static_cast<LONG>(id>>32),static_cast<LONG>(id),
+            LONG(part.source>>32),LONG(part.source),LONG(part.identity>>32),LONG(part.identity),
+            LONG(part.row),LONG(part.column)};
+        const LONG count=part.active() ? LONG(std::size(values)) : 3;
+        auto a=SafeArrayCreateVector(VT_I4,0,count); if(!a) return E_OUTOFMEMORY;
+        for(LONG i=0;i<count;++i) SafeArrayPutElement(a,&i,&values[i]);
         *out=a; return S_OK;
     }
     IFACEMETHODIMP get_BoundingRectangle(UiaRect* out) override {
         return read([&](const Element& e,const auto&) {auto r=e.screen; *out={double(r.left),double(r.top),double(r.right-r.left),double(r.bottom-r.top)};return S_OK;});
     }
     IFACEMETHODIMP GetEmbeddedFragmentRoots(SAFEARRAY** out) override {*out=nullptr;return S_OK;}
-    IFACEMETHODIMP SetFocus() override {return action(Action::focus);}
+    IFACEMETHODIMP SetFocus() override {return part.active() ? UIA_E_INVALIDOPERATION : action(Action::focus);}
     IFACEMETHODIMP get_FragmentRoot(IRawElementProviderFragmentRoot** out) override {return element(0,out);}
     IFACEMETHODIMP ElementProviderFromPoint(double x,double y,IRawElementProviderFragment** out) override {
         *out=nullptr;
         return read([&](const Element&,const auto& nodes) -> HRESULT {
             for(auto it=nodes.rbegin();it!=nodes.rend();++it) {
-                auto r=it->screen; if(x>=r.left && x<r.right && y>=r.top && y<r.bottom) return element(it->id,out);
+                auto r=it->screen; if(x>=r.left && x<r.right && y>=r.top && y<r.bottom) return element(it->id,out,it->part);
             }
             return S_OK;
-        });
+        },true);
     }
     IFACEMETHODIMP GetFocus(IRawElementProviderFragment** out) override {
         *out=nullptr; return read([&](const Element&,const auto& nodes) -> HRESULT {
@@ -291,6 +343,44 @@ public:
     IFACEMETHODIMP get_VerticalViewSize(double* out) override {
         return read_scroll(out, [](const Element& e) { return e.vertical.view; });
     }
+    IFACEMETHODIMP get_RowCount(int* out) override {
+        return read_scroll(out,[](const Element& e) { return int(e.rows); });
+    }
+    IFACEMETHODIMP get_ColumnCount(int* out) override {
+        return read_scroll(out,[](const Element& e) { return int(e.columns); });
+    }
+    IFACEMETHODIMP GetItem(int row,int column,IRawElementProviderSimple** out) override {
+        if (!out) return E_POINTER;
+        *out=nullptr;
+        if (row<0 || column<0) return E_INVALIDARG;
+        return read([&](const Element& e,const auto&) -> HRESULT {
+            if (uint32_t(row)>=e.rows || uint32_t(column)>=e.columns) return E_INVALIDARG;
+            return grid_element({uint32_t(row),uint32_t(column)},out);
+        });
+    }
+    IFACEMETHODIMP get_RowOrColumnMajor(RowOrColumnMajor* out) override {
+        if (!out) return E_POINTER;
+        *out=RowOrColumnMajor_RowMajor;
+        return S_OK;
+    }
+    IFACEMETHODIMP GetColumnHeaders(SAFEARRAY** out) override { return headers(out,true); }
+    IFACEMETHODIMP GetRowHeaders(SAFEARRAY** out) override { return headers(out,false); }
+    IFACEMETHODIMP GetColumnHeaderItems(SAFEARRAY** out) override { return headers(out,true); }
+    IFACEMETHODIMP GetRowHeaderItems(SAFEARRAY** out) override { return headers(out,false); }
+    IFACEMETHODIMP get_Row(int* out) override {
+        return read_scroll(out,[](const Element& e){return int(e.grid_item().row);});
+    }
+    IFACEMETHODIMP get_Column(int* out) override {
+        return read_scroll(out,[](const Element& e){return int(e.grid_item().column);});
+    }
+    IFACEMETHODIMP get_RowSpan(int* out) override { return read_scroll(out,[](const Element&){return 1;}); }
+    IFACEMETHODIMP get_ColumnSpan(int* out) override { return read_scroll(out,[](const Element&){return 1;}); }
+    IFACEMETHODIMP get_ContainingGrid(IRawElementProviderSimple** out) override {
+        if (!out) return E_POINTER;
+        *out=nullptr;
+        return read([&](const Element& e,const auto&){return element(e.editor_grid ? e.editor_grid : id,out);});
+    }
+    IFACEMETHODIMP ScrollIntoView() override { return action(Action::scroll_item); }
     IFACEMETHODIMP Toggle() override {return action(Action::toggle);}
     IFACEMETHODIMP get_ToggleState(ToggleState* out) override {return read([&](const Element& e,const auto&){
         *out=(e.kind==UI_CHECK_BOX || e.kind==UI_TOGGLE_BUTTON) && e.number==2 ? ToggleState_Indeterminate : e.number ? ToggleState_On : ToggleState_Off;
