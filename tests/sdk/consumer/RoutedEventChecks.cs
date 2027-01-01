@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Sunfleck;
 using Sunfleck.Elements;
 
@@ -6,6 +7,29 @@ internal static class RoutedEventChecks
     private sealed class Editor : UserControl
     {
         public void Save() => Raise("Saved", "内容");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RemoveDuringRaise(Button source, RoutedEvent routed, out IDisposable retained)
+    {
+        var marker = new object();
+        var calls = 0;
+        IDisposable? subscription = null;
+        subscription = source.AddHandler(routed, (_, _) =>
+        {
+            ++calls;
+            subscription!.Dispose();
+            source.RaiseEvent(routed);
+            GC.KeepAlive(marker);
+        });
+        source.RaiseEvent(routed);
+        source.RaiseEvent(routed);
+        if (calls != 1)
+        {
+            throw new InvalidOperationException("An unsubscribed callback ran in a nested or subsequent raise.");
+        }
+        retained = subscription;
+        return new WeakReference(marker);
     }
 
     public static void Run()
@@ -17,6 +41,15 @@ internal static class RoutedEventChecks
             var child = new Button(app);
             panel.Children.Add(child);
             var saved = app.RegisterRoutedEvent("Order.Saved");
+            var target = RemoveDuringRaise(child, saved, out var disposed);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            if (target.IsAlive)
+            {
+                throw new InvalidOperationException("A disposed subscription retained its callback target.");
+            }
+            GC.KeepAlive(disposed);
             var seen = new List<string>();
             retained = panel.AddHandler(saved, EventPhase.Preview, (sender, e) =>
             {

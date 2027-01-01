@@ -17,6 +17,7 @@
 #include <functional>
 #include <exception>
 #include <future>
+#include <thread>
 
 namespace sunfleck {
 inline double resolve_corner_radius(double parent, double base, double distance, ui_corner_mode mode) {
@@ -794,31 +795,34 @@ struct RoutedEventArgs {
 class RoutedSubscription {
     friend class App;
     friend class Node;
-    struct State : std::enable_shared_from_this<State> {
-        Node::RoutedHandler handler;
-        explicit State(Node::RoutedHandler callback) : handler(std::move(callback)) {}
-    };
     static int invoke(ui_node* sender, const ui_routed_event_args* args, void* context) {
-        // A callback may destroy its own subscription.
-        auto state = static_cast<State*>(context)->shared_from_this();
-        return state->handler(Node(sender), {Node(args->source), {args->event_id}, args->phase, args->handled != 0, args->value});
+        auto& handler = *static_cast<Node::RoutedHandler*>(context);
+        return handler(Node(sender), {Node(args->source), {args->event_id}, args->phase, args->handled != 0, args->value});
     }
-    std::shared_ptr<State> state_;
+    std::unique_ptr<Node::RoutedHandler> state_;
+    const std::thread::id thread_ = std::this_thread::get_id();
     ui_routed_subscription* token_ = nullptr;
     explicit RoutedSubscription(Node::RoutedHandler handler) {
         if (!handler) throw Error(UI_ERROR_INVALID_ARGUMENT);
-        state_ = std::make_shared<State>(std::move(handler));
+        state_ = std::make_unique<Node::RoutedHandler>(std::move(handler));
+    }
+    void release() noexcept {
+        if (!token_) return;
+        // Native dispatch owns each invocation until it returns, including
+        // when a callback drops its own token or waits for a worker to do so.
+        state_.release();
+        ui_routed_subscription_release(std::exchange(token_, nullptr),
+            [](void* context) { delete static_cast<Node::RoutedHandler*>(context); });
     }
 public:
     RoutedSubscription(RoutedSubscription&& other) noexcept
-        : state_(std::move(other.state_)), token_(std::exchange(other.token_, nullptr)) {}
+        : state_(std::move(other.state_)), thread_(other.thread_), token_(std::exchange(other.token_, nullptr)) {}
     RoutedSubscription(const RoutedSubscription&) = delete;
     void reset() {
-        detail::check(ui_routed_subscription_destroy(token_));
-        token_ = nullptr;
-        state_.reset();
+        if (token_ && thread_ != std::this_thread::get_id()) throw Error(UI_ERROR_WRONG_THREAD);
+        release();
     }
-    ~RoutedSubscription() { (void)ui_routed_subscription_destroy(token_); }
+    ~RoutedSubscription() { release(); }
 };
 
 inline RoutedSubscription Node::addHandler(RoutedEvent event, ui_event_phase phase,

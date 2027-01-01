@@ -78,7 +78,8 @@ app.AddPropertyOwner(units, NodeKind.TextBox, new PropertyMetadata<int>(2));
 - 同一应用中用相同名称注册会得到相同事件。自定义组件已声明的事件可用 `component.GetRoutedEvent("Saved")` 启用路由，本地订阅先执行。
 - `RaiseEvent` 同步沿逻辑树分发。`Preview` 从根到源，`Direct` 只在源执行，`Bubble` 从源到根。`AddHandler` 默认监听冒泡。参数中的 `Source` 是源节点，回调的第一个参数是当前监听节点，`Value` 可携带组件值。
 - 同节点同阶段先调用 `app.RegisterClassHandler(NodeKind.Button, saved, EventPhase.Direct, handler)` 注册的类型处理器，再调用实例处理器。`Handled = true` 跳过后续普通处理器，`handledEventsToo: true` 可以继续观察。`RaiseEvent` 返回最终处理状态。
-- 保存订阅，结束监听时调用 `Dispose()`。分发过程中取消订阅立即生效，新增订阅和换父从下一次事件起生效。
+- 保存订阅，结束监听时在 UI 线程调用 C# 的 `Dispose()` 或 C++ 的 `reset()`。分发过程中取消订阅立即生效，新增订阅和换父从下一次事件起生效。C# 释放后的订阅对象不会再保留处理器和应用。
+- C++ 的 `RoutedSubscription` 可以移交给工作线程析构。已进入的回调会运行到结束，捕获对象可能在释放线程上销毁，请勿在析构中直接访问 UI。C 调用方可用 `ui_routed_subscription_release` 同时移交上下文释放函数，每个订阅只调用一次 `release` 或 `destroy`。
 
 ## 运行时修改节点树
 

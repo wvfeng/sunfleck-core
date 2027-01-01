@@ -740,6 +740,10 @@ ui_result ui_app_register_class_handler(ui_app* app, ui_node_kind kind, ui_route
 /* Destroy once on the UI thread. Safe after node/App destruction. Removed
    handlers are skipped even during an active raise. */
 ui_result ui_routed_subscription_destroy(ui_routed_subscription* subscription);
+/* Alternative to destroy for owned callback contexts. Consumes the token
+   on any thread. Calls release(context) once, on the releasing thread or
+   after the last in-flight invocation returns. Do not also call destroy. */
+void ui_routed_subscription_release(ui_routed_subscription* subscription, void (*release)(void* context));
 /* Optional value and handled output. The value is copied synchronously. */
 ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id event_id, const ui_binding_value* value, uint32_t* handled);
 

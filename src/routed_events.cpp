@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <atomic>
 #include <limits>
+#include <list>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -14,12 +16,19 @@ struct Handler {
     bool listen_handled;
     ui_routed_event_handler callback;
     void* context;
-    bool active = true;
+    std::atomic<bool> active{true};
+    void (*release)(void*) = nullptr;
+
+    Handler(ui_routed_event_id id, ui_event_phase route, bool handled, ui_routed_event_handler fn, void* data)
+        : event_id(id), phase(route), listen_handled(handled), callback(fn), context(data) {}
+    ~Handler() { if (release) release(context); }
 };
 
 struct Handlers {
+    using Entries = std::list<std::shared_ptr<Handler>>;
     const std::thread::id thread = std::this_thread::get_id();
-    std::vector<std::shared_ptr<Handler>> entries;
+    std::mutex mutex;
+    Entries entries;
 };
 
 using Names = std::map<std::string, ui_routed_event_id, std::less<>>;
@@ -33,7 +42,8 @@ struct Registry {
 
 struct ui_routed_subscription {
     std::weak_ptr<routed_events::Handlers> list;
-    routed_events::Handler* entry;
+    std::shared_ptr<routed_events::Handler> handler;
+    routed_events::Handlers::Entries::iterator entry;
 };
 
 namespace {
@@ -83,11 +93,13 @@ ui_result subscribe(ui_app* app, ui_node* node, ui_node_kind kind, ui_routed_eve
     try {
         auto& list = node ? node->routed_handlers : registry->classes[kind];
         if (!list) list = std::make_shared<Handlers>();
-        auto entry = std::make_shared<Handler>(Handler{id, phase, listen_handled != 0, callback, context});
         auto token = std::make_unique<ui_routed_subscription>();
         token->list = list;
-        token->entry = entry.get();
-        list->entries.push_back(std::move(entry));
+        token->handler = std::make_shared<Handler>(id, phase, listen_handled != 0, callback, context);
+        // A stable position keeps registration order and removes a subscription
+        // in constant time, even during a nested raise.
+        std::lock_guard guard(list->mutex);
+        token->entry = list->entries.insert(list->entries.end(), token->handler);
         *out = token.release();
         return UI_OK;
     } catch (const std::bad_alloc&) { return UI_ERROR_OUT_OF_MEMORY; }
@@ -162,11 +174,23 @@ ui_result ui_routed_subscription_destroy(ui_routed_subscription* token)
         // Scoped subscriptions may be dropped during painting or teardown.
         // Removing a handler touches no layout or application state.
         if (list->thread != std::this_thread::get_id()) return UI_ERROR_WRONG_THREAD;
-        token->entry->active = false;
-        std::erase_if(list->entries, [&](const auto& e) { return e.get() == token->entry; });
     }
-    delete token;
+    ui_routed_subscription_release(token, nullptr);
     return UI_OK;
+}
+
+void ui_routed_subscription_release(ui_routed_subscription* token, void (*release)(void*))
+{
+    if (!token) return;
+    token->handler->release = release;
+    token->handler->active.store(false, std::memory_order_release);
+    if (auto list = token->list.lock()) {
+        std::lock_guard guard(list->mutex);
+        list->entries.erase(token->entry);
+    }
+    // The token and any active dispatches hold the last strong references.
+    // Never run the context destructor or a user callback under the list lock.
+    delete token;
 }
 
 ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id id, const ui_binding_value* value, uint32_t* handled)
@@ -195,6 +219,7 @@ ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id id, const ui_b
         auto collect = [&](ui_node* sender, ui_event_phase phase) {
             auto append = [&](const std::shared_ptr<Handlers>& list) {
                 if (!list) return;
+                std::lock_guard guard(list->mutex);
                 for (const auto& entry : list->entries) {
                     if (entry->event_id != id || entry->phase != phase) continue;
                     if (!sender->routed_handlers) sender->routed_handlers = std::make_shared<Handlers>();
@@ -215,7 +240,8 @@ ui_result ui_node_raise_event(ui_node* source, ui_routed_event_id id, const ui_b
         for (const auto& delivery : deliveries) {
             if (lifetime.expired()) break;
             auto entry = delivery.handler.lock();
-            if (!entry || !entry->active || delivery.lifetime.expired() || (args.handled && !entry->listen_handled)) continue;
+            if (!entry || !entry->active.load(std::memory_order_acquire) || delivery.lifetime.expired() ||
+                (args.handled && !entry->listen_handled)) continue;
             args.phase = entry->phase;
             if (entry->callback(delivery.sender, &args, entry->context)) args.handled = 1;
         }

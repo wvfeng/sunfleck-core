@@ -117,25 +117,31 @@ public sealed partial class App
     private sealed class RoutedSubscription(App app, nint target, ulong id, Action<Node, RoutedEventArgs> handler)
         : IDisposable
     {
+        private App? owner = app;
+        private Action<Node, RoutedEventArgs>? callback = handler;
         internal GCHandle Context;
         internal nint Token;
 
         internal unsafe int Invoke(nint sender, Native.RoutedArgs args)
         {
-            app.EnterBindingCallback();
+            // Keep this invocation alive even if the listener disposes itself.
+            var current = owner;
+            var invoke = callback;
+            if (current is null || invoke is null) { return 0; }
+            current.EnterBindingCallback();
             try
             {
-                var value = args.Value is null ? null : ComponentValues.Decode(*args.Value, null, app);
-                var e = new RoutedEventArgs(new(args.Event), new Node(app, args.Source), args.Phase, value, args.Handled != 0);
-                handler(new Node(app, sender), e);
+                var value = args.Value is null ? null : ComponentValues.Decode(*args.Value, null, current);
+                var e = new RoutedEventArgs(new(args.Event), new Node(current, args.Source), args.Phase, value, args.Handled != 0);
+                invoke(new Node(current, sender), e);
                 return e.Handled ? 1 : 0;
             }
             catch (Exception error)
             {
-                app.CaptureBindingError(error);
+                current.CaptureBindingError(error);
                 return 1;
             }
-            finally { app.ExitBindingCallback(); }
+            finally { current.ExitBindingCallback(); }
         }
 
         internal bool IsRetired(nint nativeApp) => target != 0 &&
@@ -143,14 +149,18 @@ public sealed partial class App
 
         public void Dispose()
         {
+            var current = owner;
+            if (current is null) { return; }
             if (Token != 0)
             {
-                app.CheckThread();
+                current.CheckThread();
                 SunfleckException.Check(Native.DestroyRoutedSubscription(Token));
                 Token = 0;
             }
             if (Context.IsAllocated) { Context.Free(); }
-            app.routedSubscriptions.Remove(this);
+            current.routedSubscriptions.Remove(this);
+            callback = null;
+            owner = null;
         }
     }
 }

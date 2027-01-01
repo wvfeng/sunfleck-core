@@ -4499,12 +4499,18 @@
     {
       "c": "ui_routed_subscription_destroy",
       "status": "not-in-web-acceptance",
-      "cppWrappers": [
-        "include/sunfleck/ui.hpp"
-      ],
+      "cppWrappers": [],
       "csharpInterop": [
         "bindings/csharp/RoutedEvents.cs"
       ]
+    },
+    {
+      "c": "ui_routed_subscription_release",
+      "status": "not-in-web-acceptance",
+      "cppWrappers": [
+        "include/sunfleck/ui.hpp"
+      ],
+      "csharpInterop": []
     },
     {
       "c": "ui_scroll_get_metrics",

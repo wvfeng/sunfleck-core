@@ -3,6 +3,7 @@
 #include <optional>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 using namespace sunfleck;
 #define CHECK(expr) do { if (!(expr)) throw std::runtime_error(std::to_string(__LINE__) + ": " #expr); } while (false)
@@ -80,6 +81,72 @@ static void route_and_mutation()
     source.detach();
     trace.clear();
     CHECK(!source.raiseEvent(saved) && trace == "C");
+}
+
+static void repeated_subscriptions()
+{
+    App app(UI_SOFTWARE, true);
+    auto source = app.createNode(UI_BUTTON);
+    const auto event = app.registerRoutedEvent("Order.Repeated");
+    std::vector<int> seen;
+    for (int cycle = 0; cycle < 4; ++cycle) {
+        CHECK(app.registerRoutedEvent("Order.Repeated") == event);
+        std::vector<RoutedSubscription> tokens;
+        for (int i = 0; i < 512; ++i) {
+            auto record = [&, i](Node, const RoutedEventArgs&) { seen.push_back(i); return false; };
+            tokens.push_back(i % 2 ? source.addHandler(event, UI_EVENT_DIRECT, record)
+                                   : app.registerClassHandler(UI_BUTTON, event, UI_EVENT_DIRECT, record));
+        }
+        for (size_t i = 0; i < tokens.size(); i += 3) tokens[i].reset();
+        CHECK(!source.raiseEvent(event));
+        size_t index = 0;
+        for (int parity : {0, 1}) for (int i = parity; i < 512; i += 2)
+            if (i % 3) CHECK(index < seen.size() && seen[index++] == i);
+        CHECK(index == seen.size());
+        tokens.clear();
+        seen.clear();
+        CHECK(!source.raiseEvent(event) && seen.empty());
+    }
+}
+
+static void worker_destruction()
+{
+    std::optional<RoutedSubscription> retained;
+    std::weak_ptr<int> reference;
+    {
+        App app(UI_SOFTWARE, true);
+        auto source = app.createNode(UI_BUTTON);
+        const auto event = app.registerRoutedEvent("Worker.Release");
+        auto marker = std::make_shared<int>(0);
+        reference = marker;
+        retained.emplace(source.addHandler(event, UI_EVENT_DIRECT, [&, marker](Node, const RoutedEventArgs&) {
+            CHECK(++*marker == 1);
+            // Joining here must not deadlock. The handler still uses its captures.
+            std::thread worker([&] { retained.reset(); });
+            worker.join();
+            CHECK(!reference.expired() && *marker == 1);
+            CHECK(!source.raiseEvent(event));
+            return true;
+        }));
+        marker.reset();
+        ui_result status = UI_OK;
+        std::thread worker([&] {
+            try { retained->reset(); }
+            catch (const Error& error) { status = error.result(); }
+        });
+        worker.join();
+        CHECK(status == UI_ERROR_WRONG_THREAD);
+        CHECK(source.raiseEvent(event) && reference.expired());
+        CHECK(!source.raiseEvent(event));
+
+        marker = std::make_shared<int>(1);
+        reference = marker;
+        retained.emplace(app.registerClassHandler(UI_BUTTON, event, UI_EVENT_DIRECT,
+            [marker](Node, const RoutedEventArgs&) { return *marker == 1; }));
+    }
+    std::thread worker([&] { retained.reset(); });
+    worker.join();
+    CHECK(reference.expired());
 }
 
 static void lifetime_and_errors()
@@ -200,6 +267,8 @@ static void component_bridge()
 int main() try
 {
     route_and_mutation();
+    repeated_subscriptions();
+    worker_destruction();
     lifetime_and_errors();
     component_bridge();
     return 0;
